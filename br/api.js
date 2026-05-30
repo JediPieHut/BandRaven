@@ -1,0 +1,49 @@
+/* BandRaven — API layer for Hono+Drizzle backend */
+window.API = {
+  me: function () {
+    return fetch("/me", { credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, status: r.status, data: data }; }); });
+  },
+  login: function(emailOrUsername, password) {
+    return fetch("/auth/login", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ emailOrUsername: emailOrUsername, password: password })
+    }).then(function(r) { return r.json().then(function(data) { return { ok: r.ok, status: r.status, data: data }; }); });
+  },
+  register: function(email, username, password, displayName) {
+    return fetch("/auth/register", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: email, username: username, password: password, displayName: displayName })
+    }).then(function(r) { return r.json().then(function(data) { return { ok: r.ok, status: r.status, data: data }; }); });
+  },
+  logout: function() {
+    return fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+  },
+  ingestArtists: function(names) {
+    return fetch("/library/artists/ingest", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ names: Array.isArray(names) ? names.join("\n") : names })
+    }).then(function(r) { return r.json(); });
+  },
+  getArtists: function() {
+    return fetch("/library/artists", { credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
+  updateArtist: function(artistId, fields) {
+    return fetch("/library/artists/" + encodeURIComponent(artistId), {
+      method: "PATCH", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(fields)
+    }).then(function(r) { return r.json(); });
+  },
+  deleteArtists: function(ids) {
+    return fetch("/library/artists", {
+      method: "DELETE", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: ids })
+    }).then(function(r) { return r.json(); });
+  },
+};

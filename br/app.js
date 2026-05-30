@@ -158,8 +158,24 @@ window.BR = (function () {
   function boot() {
     setAccent(state.accent);
     bindKeys();
-    BR.showAuth(); // auth.js
-    initTweaks();
+    // Check for existing session — skip auth if logged in
+    if (window.API) {
+      window.API.me().then(function(res) {
+        if (res.ok && res.data.user) {
+          state.user = res.data.user;
+          enterApp();
+        } else {
+          BR.showAuth();
+        }
+        initTweaks();
+      }).catch(function() {
+        BR.showAuth();
+        initTweaks();
+      });
+    } else {
+      BR.showAuth();
+      initTweaks();
+    }
   }
 
   /* ── tweaks (self-contained, host-aware) ──── */

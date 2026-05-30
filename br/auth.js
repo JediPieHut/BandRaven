@@ -51,7 +51,7 @@
       const fEmail = $("#afEmail").closest(".field"), fPass = $("#afPass").closest(".field");
       [fEmail, fPass].forEach(f => f.classList.remove("error"));
       const err = $("#authErr");
-      // demo validation
+      const btn = document.querySelector("#authSubmit");
       if (!email.includes("@") || pass.length < 4) {
         [fEmail, fPass].forEach(f => { f.classList.add("error", "flash"); setTimeout(() => f.classList.remove("flash"), 240); });
         err.textContent = "Wrong email or password"; err.classList.add("show");
@@ -59,8 +59,27 @@
         return;
       }
       err.classList.remove("show");
-      if (mode === "register") BR.showOnboarding();
-      else BR.enterApp();
+      if (btn) { btn.disabled = true; btn.textContent = "\u2026"; }
+
+      if (mode === "register") {
+        var username = email.split("@")[0].replace(/[^a-z0-9]/gi, "").slice(0, 20).toLowerCase() || "user";
+        window.API.register(email, username, pass, email.split("@")[0]).then(function(res) {
+          if (res.ok) { BR.state.user = res.data.user; BR.toast("Welcome", "", "ok"); BR.enterApp(); }
+          else { showErr(err, res.data.error); }
+          if (btn) { btn.disabled = false; btn.textContent = "Create account"; }
+        }).catch(function() { showErr(err, "Connection error"); if (btn) { btn.disabled = false; btn.textContent = "Create account"; } });
+      } else {
+        window.API.login(email, pass).then(function(res) {
+          if (res.ok) { BR.state.user = res.data.user; BR.toast("Signed in", "", "ok"); BR.enterApp(); }
+          else { showErr(err, res.data.error); }
+          if (btn) { btn.disabled = false; btn.textContent = "Sign in"; }
+        }).catch(function() { showErr(err, "Connection error"); if (btn) { btn.disabled = false; btn.textContent = "Sign in"; } });
+      }
+    }
+    function showErr(el, msg) {
+      el.textContent = (msg || "Login failed").replace(/_/g, " ");
+      el.classList.add("show");
+      $("#authCard").classList.add("shake"); setTimeout(function() { $("#authCard").classList.remove("shake"); }, 440);
     }
     draw();
   };
