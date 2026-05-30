@@ -47,7 +47,7 @@ app.get("/me", (c) => {
 });
 
 // Serve frontend SPA
-const publicDir = isProduction ? resolve(__dirname, "..", "public") : resolve(__dirname, "..", "..");
+const publicDir = isProduction ? resolve(__dirname, "..") : resolve(__dirname, "..", "..");
 app.use("/br/*", serveStatic({ root: publicDir }));
 app.get("/app", (c) => c.redirect("/app.html"));
 app.get("/app.html", (c) => {
