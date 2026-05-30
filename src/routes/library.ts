@@ -107,24 +107,24 @@ library.get("/library/releases", async (c) => {
 library.post("/library/releases/sync", async (c) => {
   const userId = c.var.userId;
 
-  // Get all artists for this user
+  // Get artists
   const artists = await db.select().from(watchlistArtists)
     .where(eq(watchlistArtists.userId, userId));
 
-  if (!artists.length) {
-    return c.json({ ok: true, total: 0, matched: 0, added: 0 });
-  }
+  // Respond immediately
+  const total = artists.length;
+  c.json({ ok: true, total, added: 0 });
 
-  // Respond immediately, process in background
-  c.json({ ok: true, total: artists.length, matched: 0, added: 0 });
+  // Process in background (don't await in handler)
+  processReleases(userId, artists).catch(e => console.error("[sync] background error:", e));
+});
 
-  // Process each artist
+async function processReleases(userId: string, artists: any[]) {
   let addedCount = 0;
   for (const artist of artists) {
     try {
       const results = await searchAllReleases(artist.name);
       for (const r of results) {
-        // Check if release already exists for this user+artist+title
         const [existing] = await db.select({ id: releases.id })
           .from(releases)
           .where(and(
@@ -157,11 +157,9 @@ library.post("/library/releases/sync", async (c) => {
     } catch (e) {
       console.warn("[sync] error for artist:", artist.name, e);
     }
-    // Small delay between artists
     await new Promise(r => setTimeout(r, 200));
   }
-
   console.log(`[sync] User ${userId}: added ${addedCount} releases from ${artists.length} artists`);
-});
+}
 
 export { library as libraryRoutes };

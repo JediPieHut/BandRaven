@@ -33,6 +33,13 @@ async function getAppleDevToken(): Promise<string | null> {
     }
     // Clean PEM
     keyPem = keyPem.trim().replace(/^['"]|['"]$/g, "").replace(/\\n/g, "\n").trim();
+    // Try base64 decode if not valid PEM
+    if (!keyPem.includes("BEGIN PRIVATE KEY")) {
+      try {
+        const decoded = Buffer.from(keyPem, "base64").toString("utf-8");
+        if (decoded.includes("BEGIN PRIVATE KEY")) keyPem = decoded;
+      } catch (_) {}
+    }
     if (!keyPem.includes("BEGIN PRIVATE KEY")) throw new Error("Invalid PEM");
 
     // Simple JWT signing for ES256
