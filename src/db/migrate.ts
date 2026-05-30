@@ -1,0 +1,59 @@
+import { pool } from "./index.js";
+
+export async function migrate() {
+  const client = await pool.connect();
+  try {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        email VARCHAR(320) NOT NULL UNIQUE,
+        username VARCHAR(64) NOT NULL UNIQUE,
+        display_name VARCHAR(128) NOT NULL,
+        password_hash TEXT NOT NULL,
+        is_admin BOOLEAN NOT NULL DEFAULT false,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users (LOWER(email));
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users (LOWER(username));
+
+      CREATE TABLE IF NOT EXISTS sessions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        user_agent TEXT,
+        ip VARCHAR(64),
+        expires_at TIMESTAMPTZ NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+      CREATE TABLE IF NOT EXISTS watchlist_artists (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        normalized_name TEXT NOT NULL,
+        track_count INTEGER NOT NULL DEFAULT 0,
+        sync_enabled BOOLEAN NOT NULL DEFAULT true,
+        match_status TEXT NOT NULL DEFAULT 'unmatched',
+        matched_provider TEXT,
+        matched_provider_id TEXT,
+        matched_name TEXT,
+        matched_artwork TEXT,
+        matched_genre TEXT,
+        matched_links JSONB,
+        match_confidence DOUBLE PRECISION,
+        ambiguous_candidates JSONB,
+        locked_identity BOOLEAN NOT NULL DEFAULT false,
+        library_genre TEXT,
+        discogs_id INTEGER,
+        last_checked TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_wl_artists_user_name ON watchlist_artists(user_id, normalized_name);
+      CREATE INDEX IF NOT EXISTS idx_wl_artists_user ON watchlist_artists(user_id);
+      CREATE INDEX IF NOT EXISTS idx_wl_artists_match ON watchlist_artists(user_id, match_status);
+    `);
+    console.log("[migrate] Schema up-to-date");
+  } finally {
+    client.release();
+  }
+}
