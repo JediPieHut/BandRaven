@@ -166,11 +166,14 @@
 
     var playerHTML = "";
     if (bandcampUrl) {
-      // Extract Bandcamp album ID from URL
       var bcMatch = bandcampUrl.match(/bandcamp\.com\/(?:album\/)?([^/]+)/);
       if (bcMatch) {
         playerHTML = '<iframe style="border:0;width:100%;height:340px" src="https://bandcamp.com/EmbeddedPlayer/album=' + encodeURIComponent(bcMatch[1]) + '/size=large/bgcol=080808/linkcol=6366f1/tracklist=true/artwork=small/transparent=true/" seamless></iframe>';
       }
+    }
+    if (!playerHTML && (rel.amEmbedUrl || rel.am_embed_url)) {
+      var embedUrl = rel.amEmbedUrl || rel.am_embed_url;
+      playerHTML = '<iframe allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" frameborder="0" height="450" style="width:100%;overflow:hidden;border-radius:10px" sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation" src="' + embedUrl + '"></iframe>';
     }
     if (!playerHTML && appleUrl) {
       playerHTML = '<div style="padding:20px;text-align:center"><a href="' + esc(appleUrl) + '" target="_blank" class="btn btn-primary btn-lg" style="width:100%">' + IC.apple + ' Open in Apple Music</a></div>';

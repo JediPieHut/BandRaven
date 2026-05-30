@@ -1,0 +1,192 @@
+import { getAppleDevToken } from "./releaseSearch.js";
+// Re-export for use by artist matching
+export { getAppleDevToken };
+
+interface ArtistMatchCandidate {
+  provider: "apple_music" | "discogs" | "spotify";
+  providerId: string;
+  name: string;
+  artworkUrl: string | null;
+  genre: string | null;
+  externalUrl: string;
+  nameScore: number;
+}
+
+interface ArtistMatchResult {
+  status: "matched" | "ambiguous" | "not_found";
+  match?: {
+    provider: string;
+    providerId: string;
+    name: string;
+    artworkUrl: string | null;
+    genre: string | null;
+    confidence: number;
+    links: Record<string, string>;
+  };
+  candidates?: ArtistMatchCandidate[];
+}
+
+function normalize(s: string): string {
+  return s.toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s&]/g, " ")
+    .replace(/\s+/g, " ").trim()
+    .replace(/\band\b/g, "&")
+    .replace(/\bfeat\.?\s.*/i, "")
+    .replace(/\bft\.?\s.*/i, "");
+}
+
+function nameScore(search: string, candidate: string): number {
+  const s = search.toLowerCase().trim();
+  const c = candidate.toLowerCase().trim();
+  if (s === c) return 1.0;
+  if (c.includes(s) || s.includes(c)) return 0.9;
+  const sw = new Set(s.split(/\s+/));
+  const cw = new Set(c.split(/\s+/));
+  let overlap = 0;
+  for (const w of sw) if (cw.has(w)) overlap++;
+  return sw.size > 0 ? overlap / Math.max(sw.size, cw.size) : 0;
+}
+
+export async function matchArtist(artistName: string): Promise<ArtistMatchResult> {
+  const [appleResults, discogsResults] = await Promise.all([
+    searchAppleArtists(artistName).catch(() => []),
+    searchDiscogsArtists(artistName).catch(() => []),
+  ]);
+
+  const candidates: ArtistMatchCandidate[] = [...appleResults, ...discogsResults];
+  if (!candidates.length) return { status: "not_found" };
+
+  // Group by normalized name
+  const groups = new Map<string, ArtistMatchCandidate[]>();
+  for (const c of candidates) {
+    const n = normalize(c.name);
+    if (!groups.has(n)) groups.set(n, []);
+    groups.get(n)!.push(c);
+  }
+
+  // Best candidate per group
+  const bestPerGroup = Array.from(groups.values()).map(g => {
+    return g.sort((a, b) => {
+      const p = (x: string) => x === "apple_music" ? 0 : x === "spotify" ? 1 : 2;
+      const pa = p(a.provider), pb = p(b.provider);
+      return pa !== pb ? pa - pb : b.nameScore - a.nameScore;
+    })[0];
+  });
+
+  if (bestPerGroup.length === 1) {
+    const b = bestPerGroup[0];
+    // Collect all provider links from the group
+    const links: Record<string, string> = {};
+    for (const c of groups.get(normalize(b.name)) || []) {
+      links[c.provider] = c.externalUrl;
+    }
+    return {
+      status: "matched",
+      match: {
+        provider: b.provider,
+        providerId: b.providerId,
+        name: b.name,
+        artworkUrl: b.artworkUrl,
+        genre: b.genre,
+        confidence: 0.8,
+        links,
+      },
+    };
+  }
+
+  // Multiple distinct artists — ambiguous
+  const viable = bestPerGroup.filter(c => c.nameScore >= 0.5);
+  if (viable.length === 1) {
+    const b = viable[0];
+    const links: Record<string, string> = {};
+    for (const c of groups.get(normalize(b.name)) || []) {
+      links[c.provider] = c.externalUrl;
+    }
+    return {
+      status: "matched",
+      match: {
+        provider: b.provider,
+        providerId: b.providerId,
+        name: b.name,
+        artworkUrl: b.artworkUrl,
+        genre: b.genre,
+        confidence: 0.6,
+        links,
+      },
+    };
+  }
+
+  return {
+    status: "ambiguous",
+    candidates: viable.slice(0, 5),
+  };
+}
+
+async function searchAppleArtists(artistName: string): Promise<ArtistMatchCandidate[]> {
+  const token = await getAppleDevToken();
+  if (!token) return [];
+
+  const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de").split(",").map(s => s.trim());
+
+  for (const sf of storefronts) {
+    try {
+      const res = await fetch(
+        `https://api.music.apple.com/v1/catalog/${sf}/search?term=${encodeURIComponent(artistName)}&types=artists&limit=5`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (!res.ok) continue;
+
+      const data = await res.json();
+      const artists = data.results?.artists?.data || [];
+      return artists.map((a: any) => ({
+        provider: "apple_music" as const,
+        providerId: a.id || "",
+        name: a.attributes?.name || "Unknown",
+        artworkUrl: a.attributes?.artwork?.url?.replace("{w}", "300").replace("{h}", "300") || null,
+        genre: a.attributes?.genreNames?.[0] || null,
+        externalUrl: a.attributes?.url || `https://music.apple.com/${sf}/artist/${a.id}`,
+        nameScore: nameScore(artistName, a.attributes?.name || ""),
+      }));
+    } catch (e) {
+      continue;
+    }
+  }
+
+  return [];
+}
+
+async function searchDiscogsArtists(artistName: string): Promise<ArtistMatchCandidate[]> {
+  const token = process.env.DISCOGS_TOKEN;
+  if (!token) return [];
+
+  try {
+    const res = await fetch(
+      `https://api.discogs.com/database/search?type=artist&q=${encodeURIComponent(artistName)}&per_page=5`,
+      {
+        headers: {
+          Authorization: `Discogs token=${token}`,
+          "User-Agent": "BandRaven/2.0 (+https://bandraven.com)",
+        },
+      }
+    );
+    if (!res.ok) return [];
+
+    const data = await res.json();
+    const results = data.results || [];
+    return results
+      .filter((r: any) => r.id && r.title)
+      .slice(0, 3)
+      .map((r: any) => ({
+        provider: "discogs" as const,
+        providerId: String(r.id),
+        name: r.title,
+        artworkUrl: r.cover_image || r.thumb || null,
+        genre: null,
+        externalUrl: `https://www.discogs.com/artist/${r.id}`,
+        nameScore: nameScore(artistName, r.title),
+      }));
+  } catch (e) {
+    return [];
+  }
+}

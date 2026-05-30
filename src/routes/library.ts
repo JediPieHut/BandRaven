@@ -5,8 +5,9 @@ import crypto from "node:crypto";
 import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases } from "../db/schema.js";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, inArray } from "drizzle-orm";
 import { searchAllReleases } from "../services/releaseSearch.js";
+import { matchArtist } from "../services/artistMatch.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
 
@@ -93,6 +94,102 @@ library.delete("/library/artists", zValidator("json", deleteSchema), async (c) =
   return c.json({ ok: true });
 });
 
+/* ── POST /library/artists/sync (match identities) ── */
+library.post("/library/artists/sync", async (c) => {
+  const userId = c.var.userId;
+
+  // Get unmatched/ambiguous artists
+  const artists = await db.select().from(watchlistArtists)
+    .where(and(
+      eq(watchlistArtists.userId, userId),
+      inArray(watchlistArtists.matchStatus, ["unmatched", "not_found", "ambiguous"])
+    ));
+
+  if (!artists.length) return c.json({ ok: true, total: 0, matched: 0, ambiguous: 0 });
+
+  // Respond immediately, process in background
+  const total = artists.length;
+  processArtistMatching(userId, artists).catch(e => console.error("[artistSync] background error:", e));
+  return c.json({ ok: true, total });
+});
+
+async function processArtistMatching(userId: string, artists: any[]) {
+  let matched = 0, ambiguous = 0, notFound = 0;
+  for (const artist of artists) {
+    try {
+      await db.update(watchlistArtists)
+        .set({ matchStatus: "matching" })
+        .where(eq(watchlistArtists.id, artist.id));
+
+      const result = await matchArtist(artist.name);
+
+      if (result.status === "matched" && result.match) {
+        await db.update(watchlistArtists).set({
+          matchStatus: "matched",
+          matchedProvider: result.match.provider,
+          matchedProviderId: result.match.providerId,
+          matchedName: result.match.name,
+          matchedArtwork: result.match.artworkUrl,
+          matchedGenre: result.match.genre,
+          matchedLinks: result.match.links,
+          matchConfidence: Math.round(result.match.confidence * 100),
+          lockedIdentity: true,
+          ambiguousCandidates: null,
+        }).where(eq(watchlistArtists.id, artist.id));
+        matched++;
+      } else if (result.status === "ambiguous") {
+        await db.update(watchlistArtists).set({
+          matchStatus: "ambiguous",
+          ambiguousCandidates: result.candidates,
+        }).where(eq(watchlistArtists.id, artist.id));
+        ambiguous++;
+      } else {
+        await db.update(watchlistArtists).set({
+          matchStatus: "not_found",
+        }).where(eq(watchlistArtists.id, artist.id));
+        notFound++;
+      }
+    } catch (e) {
+      console.warn("[artistSync] error for:", artist.name, e);
+    }
+    await new Promise(r => setTimeout(r, 200));
+  }
+  console.log(`[artistSync] User ${userId}: ${matched} matched, ${ambiguous} ambiguous, ${notFound} not_found`);
+}
+
+/* ── POST /library/artists/:id/resolve ──────── */
+const resolveSchema = z.object({ candidateIndex: z.number().int().min(0) });
+
+library.post("/library/artists/:id/resolve", zValidator("json", resolveSchema), async (c) => {
+  const userId = c.var.userId;
+  const artistId = c.req.param("id");
+  const { candidateIndex } = c.req.valid("json");
+
+  const [artist] = await db.select().from(watchlistArtists)
+    .where(and(eq(watchlistArtists.id, artistId), eq(watchlistArtists.userId, userId)))
+    .limit(1);
+
+  if (!artist || !artist.ambiguousCandidates || !artist.ambiguousCandidates[candidateIndex]) {
+    return c.json({ error: "Artist not found or invalid candidate" }, 404);
+  }
+
+  const chosen = artist.ambiguousCandidates[candidateIndex];
+  await db.update(watchlistArtists).set({
+    matchStatus: "matched",
+    matchedProvider: chosen.provider,
+    matchedProviderId: chosen.providerId,
+    matchedName: chosen.name,
+    matchedArtwork: chosen.artworkUrl,
+    matchedGenre: chosen.genre,
+    matchedLinks: { [chosen.provider]: chosen.externalUrl },
+    matchConfidence: 100,
+    lockedIdentity: true,
+    ambiguousCandidates: null,
+  }).where(eq(watchlistArtists.id, artistId));
+
+  return c.json({ ok: true });
+});
+
 /* ── GET /library/releases ──────────────────── */
 library.get("/library/releases", async (c) => {
   const userId = c.var.userId;
@@ -148,6 +245,7 @@ async function processReleases(userId: string, artists: any[]) {
           genre: r.genre,
           deepLinks: r.deepLinks,
           tracks: r.tracks,
+          amEmbedUrl: r.amEmbedUrl,
           isNew: true,
         });
         addedCount++;

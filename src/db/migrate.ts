@@ -66,6 +66,7 @@ export async function migrate() {
         genre TEXT,
         deep_links JSONB,
         tracks JSONB,
+        am_embed_url TEXT,
         is_new BOOLEAN DEFAULT false,
         dismissed BOOLEAN DEFAULT false,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

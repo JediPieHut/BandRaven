@@ -15,10 +15,11 @@ interface ReleaseResult {
   label: string | null;
   genre: string | null;
   deepLinks: Record<string, string>;
-  tracks: Array<{ n: number; name: string; dur?: string }>;
+  tracks: Array<{ n: number; name: string; dur?: string; previewUrl?: string }>;
+  amEmbedUrl: string | null;
 }
 
-async function getAppleDevToken(): Promise<string | null> {
+export async function getAppleDevToken(): Promise<string | null> {
   const teamId = process.env.APPLE_TEAM_ID;
   const keyId = process.env.APPLE_KEY_ID;
   const keyPath = process.env.APPLE_PRIVATE_KEY_PATH;
@@ -87,18 +88,23 @@ export async function searchAppleReleases(artistName: string): Promise<ReleaseRe
           const rd = new Date(a.attributes.releaseDate);
           return rd >= threeMonthsAgo && rd <= now;
         })
-        .map((a: any) => ({
-          artistName,
-          title: a.attributes?.name || "Unknown",
-          releaseDate: a.attributes?.releaseDate?.slice(0, 10) || "",
-          releaseType: a.attributes?.isSingle ? "Single" : a.attributes?.isEP ? "EP" : "Album",
-          source: "apple_music",
-          coverUrl: a.attributes?.artwork?.url?.replace("{w}", "600").replace("{h}", "600") || null,
-          label: a.attributes?.recordLabel || null,
-          genre: a.attributes?.genreNames?.[0] || null,
-          deepLinks: { apple_music: a.attributes?.url || "" },
-          tracks: (a.attributes?.trackCount || 0) > 0 ? [] : [], // tracks fetched separately if needed
-        }));
+        .map((a: any) => {
+          const catalogId = a.id || "";
+          const storefront = sf;
+          return {
+            artistName,
+            title: a.attributes?.name || "Unknown",
+            releaseDate: a.attributes?.releaseDate?.slice(0, 10) || "",
+            releaseType: a.attributes?.isSingle ? "Single" : "EP",
+            source: "apple_music",
+            coverUrl: a.attributes?.artwork?.url?.replace("{w}", "600").replace("{h}", "600") || null,
+            label: a.attributes?.recordLabel || null,
+            genre: a.attributes?.genreNames?.[0] || null,
+            deepLinks: { apple_music: a.attributes?.url || `https://music.apple.com/${sf}/album/${catalogId}` },
+            amEmbedUrl: `https://embed.music.apple.com/${sf}/album/${catalogId}`,
+            tracks: [],
+          };
+        });
     } catch (e) {
       continue;
     }
@@ -163,6 +169,7 @@ export async function searchDiscogsReleases(artistName: string): Promise<Release
         label: r.label || null,
         genre: r.genre?.[0] || null,
         deepLinks: { discogs: `https://www.discogs.com/release/${r.id}` },
+        amEmbedUrl: null,
         tracks: [],
       }));
   } catch (e) {

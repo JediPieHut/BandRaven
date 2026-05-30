@@ -51,7 +51,9 @@
           '<div style="flex:1;min-width:0"><p class="eyebrow">Your radar</p><h1>The <i>library</i></h1><p><span class="count" id="libCount">' + total + '</span> artists tracked</p></div>' +
           '<div class="page-head-actions" style="flex-shrink:0;display:flex;flex-direction:column;gap:8px;align-items:flex-end">' +
             '<div class="search" style="width:220px"><span>' + IC.search + '</span><input class="input" id="libSearch" placeholder="Search artists   /" value="' + esc(q) + '" /></div>' +
-            '<div style="display:flex;gap:8px"><label class="btn btn-sm" style="cursor:pointer">' + IC.plus + ' Upload playlist<input type="file" id="libUpload" accept=".txt,.m3u,.m3u8,.xml" style="display:none" /></label>' +
+            '<div style="display:flex;gap:8px">' +
+              '<button class="btn btn-sm btn-primary" id="libSyncIdentities">' + IC.sync + ' Match identities</button>' +
+              '<label class="btn btn-sm" style="cursor:pointer">' + IC.plus + ' Upload playlist<input type="file" id="libUpload" accept=".txt,.m3u,.m3u8,.xml" style="display:none" /></label>' +
               '<span style="font-size:10px;color:var(--text-3);line-height:28px">.txt .m3u8 .xml</span></div>' +
           '</div>' +
         '</div>' +
@@ -76,6 +78,25 @@
 
       var s = $("#libSearch", node); if (s) s.oninput = function() { state._libQ = s.value; filterLists(node); };
       var sb = $("#libSortArt", node); if (sb) sb.onclick = function() { state._libSort = (state._libSort === "za") ? "az" : "za"; reRender(node); };
+
+      // Sync identities button
+      var syncBtn = $("#libSyncIdentities", node);
+      if (syncBtn) syncBtn.onclick = function() {
+        syncBtn.disabled = true; syncBtn.textContent = "\u2026 Matching";
+        window.API.syncArtists().then(function() {
+          // Poll for results
+          var attempts = 0;
+          function poll() {
+            attempts++;
+            loadFromAPI(node);
+            if (attempts < 8) setTimeout(poll, 1500);
+            else { if (syncBtn) { syncBtn.disabled = false; syncBtn.textContent = IC.sync + " Match identities"; } }
+          }
+          setTimeout(poll, 1500);
+        }).catch(function() {
+          if (syncBtn) { syncBtn.disabled = false; syncBtn.textContent = IC.sync + " Match identities"; }
+        });
+      };
 
       var u = $("#libUpload", node);
       if (u) u.onchange = function() {
@@ -158,8 +179,20 @@
         if (!det) return;
         var open = det.style.display !== "none";
         det.style.display = open ? "none" : "";
-        row.classList.toggle("expanded", !open);
+      row.classList.toggle("expanded", !open);
       };
+
+      // Ambiguous chip click → resolve dialog
+      var chip = row.querySelector(".chip.warn");
+      if (chip) chip.onclick = function(e) {
+        e.stopPropagation();
+        var key = row.dataset.key;
+        var idx = parseInt(key.split(":")[1]);
+        var artist = state.libArtists[idx];
+        if (!artist || !artist.candidates || !artist.candidates.length) return;
+        showResolveDialog(artist);
+      };
+
       var wrap = row.closest(".lib-row-wrap");
       var det = wrap.querySelector(".lib-detail");
       if (!det) return;
@@ -193,5 +226,44 @@
     if (ids.length) window.API.deleteArtists(ids);
     ["artist", "label"].forEach(function(k) { byKind[k].sort(function(a, b) { return b - a; }).forEach(function(i) { listFor(k).splice(i, 1); }); });
     state.selected.clear(); reRender(node); BR.persist(); BR.toast("Removed", keys.length + " items", "ok");
+  }
+
+  function showResolveDialog(artist) {
+    var candidates = artist.candidates || [];
+    var html = '<h3 style="margin-bottom:4px">Which "' + esc(artist.name) + '"?</h3>' +
+      '<p style="color:var(--text-3);font-size:13px;margin-bottom:16px">Multiple matches found. Pick the correct one.</p>' +
+      candidates.map(function(c, i) {
+        var provLabel = c.provider === "apple_music" ? "Apple Music" : c.provider === "spotify" ? "Spotify" : "Discogs";
+        return '<div class="svc" data-ci="' + i + '" style="margin-bottom:8px;display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:8px;cursor:pointer">' +
+          (c.artworkUrl ? '<img src="' + esc(c.artworkUrl) + '" style="width:36px;height:36px;border-radius:6px;object-fit:cover" />' : '<span style="width:36px;height:36px;border-radius:6px;background:var(--surface-2);display:grid;place-items:center;color:var(--text-4)">' + IC.discogs + '</span>') +
+          '<div style="flex:1"><div style="font-size:13px;font-weight:500">' + esc(c.name) + '</div><div style="font-size:11px;color:var(--text-3)">' + provLabel + (c.genre ? ' \u00b7 ' + esc(c.genre) : '') + '</div></div>' +
+          '<span class="svc-check" style="display:none;color:var(--accent)">' + IC.check + '</span></div>';
+      }).join("") +
+      '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn btn-primary btn-lg" id="resolveConfirm" disabled>Confirm</button><button class="btn btn-ghost" id="resolveCancel">Cancel</button></div>';
+
+    BR.openSheet(html);
+    document.querySelector("#scrim").onclick = BR.closeSheet;
+
+    var selected = -1;
+    var svcs = document.querySelectorAll("#sheet .svc");
+    svcs.forEach(function(svc, i) {
+      svc.onclick = function() {
+        svcs.forEach(function(s) { s.classList.remove("sel"); s.querySelector(".svc-check").style.display = "none"; });
+        svc.classList.add("sel");
+        svc.querySelector(".svc-check").style.display = "";
+        selected = i;
+        document.querySelector("#resolveConfirm").disabled = false;
+      };
+    });
+
+    document.querySelector("#resolveConfirm").onclick = function() {
+      if (selected < 0) return;
+      window.API.resolveArtist(artist.id, selected).then(function() {
+        BR.closeSheet();
+        loadFromAPI(document.querySelector(".lib-list[data-kind='artist']"));
+        BR.toast("Resolved", artist.name + " matched", "ok");
+      });
+    };
+    document.querySelector("#resolveCancel").onclick = BR.closeSheet;
   }
 })();
