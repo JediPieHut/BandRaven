@@ -113,10 +113,8 @@ library.post("/library/releases/sync", async (c) => {
 
   // Respond immediately
   const total = artists.length;
-  c.json({ ok: true, total, added: 0 });
-
-  // Process in background (don't await in handler)
   processReleases(userId, artists).catch(e => console.error("[sync] background error:", e));
+  return c.json({ ok: true, total, added: 0 });
 });
 
 async function processReleases(userId: string, artists: any[]) {
