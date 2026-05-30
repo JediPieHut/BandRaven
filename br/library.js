@@ -170,16 +170,35 @@
     });
   }
 
+  var lastIdx = null;
   function bindRows(node) {
     $$(".lib-row", node).forEach(function(row) {
       row.onclick = function(e) {
         if (e.target.closest("input") || e.target.closest("button") || e.target.closest("a")) return;
+
         var wrap = row.closest(".lib-row-wrap");
         var det = wrap.querySelector(".lib-detail");
-        if (!det) return;
-        var open = det.style.display !== "none";
-        det.style.display = open ? "none" : "";
-      row.classList.toggle("expanded", !open);
+
+        // Shift-click: multi-select
+        if (e.shiftKey && lastIdx != null) {
+          var all = $$(".lib-row", node).filter(function(r) { return r.closest(".lib-row-wrap").style.display !== "none"; });
+          var cur = all.indexOf(row);
+          var a = Math.min(lastIdx, cur), b = Math.max(lastIdx, cur);
+          for (var i = a; i <= b; i++) { state.selected.add(all[i].dataset.key); }
+          refreshSel(node);
+          return;
+        }
+
+        // Normal click: toggle expand
+        if (det) {
+          var open = det.style.display !== "none";
+          det.style.display = open ? "none" : "";
+          row.classList.toggle("expanded", !open);
+        }
+
+        // Track last clicked for range select
+        var all = $$(".lib-row", node).filter(function(r) { return r.closest(".lib-row-wrap").style.display !== "none"; });
+        lastIdx = all.indexOf(row);
       };
 
       // Ambiguous chip click → resolve dialog
