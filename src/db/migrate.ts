@@ -51,6 +51,27 @@ export async function migrate() {
       CREATE UNIQUE INDEX IF NOT EXISTS idx_wl_artists_user_name ON watchlist_artists(user_id, normalized_name);
       CREATE INDEX IF NOT EXISTS idx_wl_artists_user ON watchlist_artists(user_id);
       CREATE INDEX IF NOT EXISTS idx_wl_artists_match ON watchlist_artists(user_id, match_status);
+
+      CREATE TABLE IF NOT EXISTS releases (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        artist_id TEXT REFERENCES watchlist_artists(id) ON DELETE SET NULL,
+        artist_name TEXT NOT NULL,
+        title TEXT NOT NULL,
+        release_date TEXT,
+        release_type TEXT DEFAULT 'Album',
+        source TEXT DEFAULT 'discogs',
+        cover_url TEXT,
+        label TEXT,
+        genre TEXT,
+        deep_links JSONB,
+        tracks JSONB,
+        is_new BOOLEAN DEFAULT false,
+        dismissed BOOLEAN DEFAULT false,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_releases_user ON releases(user_id);
+      CREATE INDEX IF NOT EXISTS idx_releases_artist ON releases(artist_id);
     `);
     console.log("[migrate] Schema up-to-date");
   } finally {

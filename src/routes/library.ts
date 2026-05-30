@@ -4,8 +4,9 @@ import { zValidator } from "@hono/zod-validator";
 import crypto from "node:crypto";
 import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
-import { watchlistArtists } from "../db/schema.js";
-import { eq, and } from "drizzle-orm";
+import { watchlistArtists, releases } from "../db/schema.js";
+import { eq, and, desc } from "drizzle-orm";
+import { searchAllReleases } from "../services/releaseSearch.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
 
@@ -90,6 +91,77 @@ library.delete("/library/artists", zValidator("json", deleteSchema), async (c) =
     await db.delete(watchlistArtists).where(and(eq(watchlistArtists.id, id), eq(watchlistArtists.userId, userId)));
   }
   return c.json({ ok: true });
+});
+
+/* ── GET /library/releases ──────────────────── */
+library.get("/library/releases", async (c) => {
+  const userId = c.var.userId;
+  const result = await db.select().from(releases)
+    .where(and(eq(releases.userId, userId), eq(releases.dismissed, false)))
+    .orderBy(desc(releases.releaseDate))
+    .limit(200);
+  return c.json({ releases: result });
+});
+
+/* ── POST /library/releases/sync ────────────── */
+library.post("/library/releases/sync", async (c) => {
+  const userId = c.var.userId;
+
+  // Get all artists for this user
+  const artists = await db.select().from(watchlistArtists)
+    .where(eq(watchlistArtists.userId, userId));
+
+  if (!artists.length) {
+    return c.json({ ok: true, total: 0, matched: 0, added: 0 });
+  }
+
+  // Respond immediately, process in background
+  c.json({ ok: true, total: artists.length, matched: 0, added: 0 });
+
+  // Process each artist
+  let addedCount = 0;
+  for (const artist of artists) {
+    try {
+      const results = await searchAllReleases(artist.name);
+      for (const r of results) {
+        // Check if release already exists for this user+artist+title
+        const [existing] = await db.select({ id: releases.id })
+          .from(releases)
+          .where(and(
+            eq(releases.userId, userId),
+            eq(releases.artistName, r.artistName),
+            eq(releases.title, r.title)
+          ))
+          .limit(1);
+
+        if (existing) continue;
+
+        await db.insert(releases).values({
+          id: crypto.randomUUID(),
+          userId,
+          artistId: artist.id,
+          artistName: r.artistName,
+          title: r.title,
+          releaseDate: r.releaseDate,
+          releaseType: r.releaseType,
+          source: r.source,
+          coverUrl: r.coverUrl,
+          label: r.label,
+          genre: r.genre,
+          deepLinks: r.deepLinks,
+          tracks: r.tracks,
+          isNew: true,
+        });
+        addedCount++;
+      }
+    } catch (e) {
+      console.warn("[sync] error for artist:", artist.name, e);
+    }
+    // Small delay between artists
+    await new Promise(r => setTimeout(r, 200));
+  }
+
+  console.log(`[sync] User ${userId}: added ${addedCount} releases from ${artists.length} artists`);
 });
 
 export { library as libraryRoutes };

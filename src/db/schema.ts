@@ -34,7 +34,6 @@ export const watchlistArtists = pgTable("watchlist_artists", {
   normalizedName: text("normalized_name").notNull(),
   trackCount: integer("track_count").notNull().default(0),
   syncEnabled: boolean("sync_enabled").notNull().default(true),
-  // matching
   matchStatus: text("match_status").notNull().default("unmatched"),
   matchedProvider: text("matched_provider"),
   matchedProviderId: text("matched_provider_id"),
@@ -53,4 +52,27 @@ export const watchlistArtists = pgTable("watchlist_artists", {
   uniqueIndex("idx_wl_artists_user_name").on(t.userId, t.normalizedName),
   index("idx_wl_artists_user").on(t.userId),
   index("idx_wl_artists_match").on(t.userId, t.matchStatus),
+]);
+
+/* ══ releases ═════════════════════════════════ */
+export const releases = pgTable("releases", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  artistId: text("artist_id").references(() => watchlistArtists.id, { onDelete: "set null" }),
+  artistName: text("artist_name").notNull(),
+  title: text("title").notNull(),
+  releaseDate: text("release_date"),
+  releaseType: text("release_type").default("Album"),
+  source: text("source").default("discogs"),
+  coverUrl: text("cover_url"),
+  label: text("label"),
+  genre: text("genre"),
+  deepLinks: jsonb("deep_links").$type<Record<string, string>>(),
+  tracks: jsonb("tracks").$type<Array<{ n: number; name: string; dur?: string }>>(),
+  isNew: boolean("is_new").default(false),
+  dismissed: boolean("dismissed").default(false),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("idx_releases_user").on(t.userId),
+  index("idx_releases_artist").on(t.artistId),
 ]);
