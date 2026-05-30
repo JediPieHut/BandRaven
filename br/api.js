@@ -46,4 +46,13 @@ window.API = {
       body: JSON.stringify({ ids: ids })
     }).then(function(r) { return r.json(); });
   },
+  /* ── releases ───────────────────────────────── */
+  getReleases: function() {
+    return fetch("/library/releases?limit=200", { credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
+  startReleaseSync: function() {
+    return fetch("/library/releases/sync", { method: "POST", credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
 };
