@@ -1,0 +1,158 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   BandRaven — Design System  (site-wide, drop-in)
+   ───────────────────────────────────────────────────────────────────────
+   Include this ONE file on EVERY page (index.html, landing.html, pricing,
+   privacy, tos, roadmap, changelog). It re-skins the entire site: tokens,
+   base reset, typography, buttons, inputs, chips/badges, cards, focus rings.
+
+   It also re-points the OLD theme's legacy CSS variables (--amber, --teal,
+   --red, --font, …) at the new values, so existing markup that still
+   references them flips to the new look without per-element edits.
+
+   Fonts to load on every page (replaces Inter):
+   <link rel="preconnect" href="https://fonts.googleapis.com">
+   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+   ═══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* ── Surfaces ─────────────────────────────── */
+  --bg:#080808; --bg-elev:#0c0c0d; --surface:#101012; --surface-2:#151517;
+  --surface-3:#1b1b1e; --surface-4:#232327; --scrim:rgba(4,4,6,.72);
+
+  /* ── Hairline borders ─────────────────────── */
+  --line:rgba(255,255,255,.06); --line-2:rgba(255,255,255,.10); --line-3:rgba(255,255,255,.16);
+
+  /* ── Text hierarchy ───────────────────────── */
+  --text:#f4f4f5; --text-2:#b4b4bb; --text-3:#76767e; --text-4:#4a4a52;
+
+  /* ── Accent — electric indigo ─────────────── */
+  --accent:#6366f1; --accent-h:#7c7ef6; --accent-d:#4f51d6; --accent-ink:#fff;
+  --accent-rgb:99,102,241;
+  --accent-soft:rgba(99,102,241,.12); --accent-ghost:rgba(99,102,241,.06);
+  --accent-glow:rgba(99,102,241,.08); --accent-ring:rgba(99,102,241,.25); --accent-line:rgba(99,102,241,.40);
+
+  /* ── Status ───────────────────────────────── */
+  --ok:#4ec07e; --ok-bg:rgba(78,192,126,.12); --ok-line:rgba(78,192,126,.30);
+  --warn:#d6a25c; --warn-bg:rgba(214,162,92,.12); --warn-line:rgba(214,162,92,.30);
+  --err:#f0626e; --err-bg:rgba(240,98,110,.12); --err-line:rgba(240,98,110,.30);
+
+  /* ── Radius (tight) ───────────────────────── */
+  --r-xs:4px; --r-sm:6px; --r-md:10px; --r-lg:12px; --r-xl:16px;
+
+  /* ── Spacing (8pt) ────────────────────────── */
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px; --s8:64px;
+
+  /* ── Type ─────────────────────────────────── */
+  --ui:"Geist",-apple-system,system-ui,sans-serif;
+  --serif:"Instrument Serif",Georgia,serif;
+  --mono:"JetBrains Mono",ui-monospace,monospace;
+  --font:var(--ui);                 /* legacy alias used by old markup */
+
+  /* ── Motion ───────────────────────────────── */
+  --spring:cubic-bezier(0.34,1.56,0.64,1);
+  --sheet:cubic-bezier(0.32,0.72,0,1);
+  --ease:cubic-bezier(0.4,0,0.2,1);
+
+  --header-h:56px;
+
+  /* ─────────────────────────────────────────────────────────────────────
+     LEGACY ALIASES — old BandRaven theme → new values.
+     Keep these so pages still referencing the old vars flip automatically.
+     ⚠ Two spots need a human eye (see README): amber was used BOTH as the
+     primary brand accent AND as a "warning/partial" colour, and the source
+     badges colour-coded BC=amber / AM=teal. Audit those after the bulk swap.
+     ───────────────────────────────────────────────────────────────────── */
+  --amber:var(--accent);     --amber-bg:var(--accent-soft);  --amber-dim:var(--accent-line);
+  --teal:var(--ok);          --teal-bg:var(--ok-bg);         --teal-dim:var(--ok-line);
+  --red:var(--err);          --red-bg:var(--err-bg);
+  --border:var(--line-2);    --border-subtle:var(--line);    --border-strong:var(--line-3);
+  --text-muted:var(--text-3);--text-subtle:var(--text-4);
+}
+
+/* optional theme: keep the original BandRaven rose instead of indigo */
+[data-accent="rose"]{
+  --accent:#d75a73; --accent-h:#e7758d; --accent-d:#a8425a; --accent-rgb:215,90,115;
+  --accent-soft:rgba(215,90,115,.12); --accent-ghost:rgba(215,90,115,.06);
+  --accent-glow:rgba(215,90,115,.08); --accent-ring:rgba(215,90,115,.25); --accent-line:rgba(215,90,115,.40);
+}
+
+/* ── Base ─────────────────────────────────────── */
+*{box-sizing:border-box;}
+html{color-scheme:dark;}
+body{
+  background:var(--bg); color:var(--text); font-family:var(--ui);
+  font-size:14px; line-height:1.5; letter-spacing:-0.006em;
+  font-feature-settings:"ss01" on,"cv11" on; -webkit-font-smoothing:antialiased;
+}
+::selection{background:var(--accent); color:#fff;}
+a{color:var(--accent); text-decoration:none;}
+
+/* ── Typography helpers ───────────────────────── */
+.serif{font-family:var(--serif); font-style:italic; font-weight:400;}
+.mono{font-family:var(--mono);}
+.eyebrow{font-family:var(--mono); font-size:10.5px; font-weight:400; letter-spacing:.16em;
+  text-transform:uppercase; color:var(--text-3);}
+/* wordmark: <span class="wordmark"><b>band</b><i>Raven</i></span> */
+.wordmark{font-weight:600; letter-spacing:-0.02em;}
+.wordmark i{font-family:var(--serif); font-style:italic; color:var(--accent); font-weight:400;}
+
+/* ── Focus rings ──────────────────────────────── */
+:focus-visible{outline:none; box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent-ring); border-radius:var(--r-xs);}
+
+/* ── Buttons (supports both `.btn .btn-primary` and bare `button.btn-primary`) ── */
+.btn,button.btn-primary,button.btn-secondary{
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  font-family:var(--ui); font-size:13px; font-weight:500; letter-spacing:-0.01em;
+  height:34px; padding:0 14px; border-radius:var(--r-sm);
+  border:1px solid var(--line-2); background:var(--surface-2); color:var(--text);
+  cursor:pointer; white-space:nowrap; user-select:none;
+  transition:background 140ms var(--ease),border-color 140ms var(--ease),transform 80ms var(--ease),box-shadow 140ms var(--ease);
+}
+.btn:hover{background:var(--surface-3); border-color:var(--line-3);}
+.btn:active,button.btn-primary:active,button.btn-secondary:active{transform:translateY(1px);}
+.btn-primary,button.btn-primary{background:var(--accent); border-color:transparent; color:var(--accent-ink);}
+.btn-primary:hover,button.btn-primary:hover{background:var(--accent-h); box-shadow:0 0 0 3px var(--accent-ring);}
+.btn-primary:active,button.btn-primary:active{background:var(--accent-d);}
+.btn-secondary,button.btn-secondary{background:var(--surface-2); color:var(--text);}
+.btn-secondary:hover,button.btn-secondary:hover{background:var(--surface-3); border-color:var(--line-3); color:var(--text);}
+.btn-ghost{background:transparent; border-color:transparent; color:var(--text-2);}
+.btn-ghost:hover{background:rgba(255,255,255,.05); color:var(--text);}
+.btn-lg,button.btn-lg{height:44px; padding:0 22px; font-size:14px;}
+.btn-sm,button.btn-sm{height:28px; padding:0 10px; font-size:12px;}
+button:disabled,.btn:disabled{opacity:.4; pointer-events:none;}
+
+/* ── Inputs ───────────────────────────────────── */
+.input,
+input[type="text"],input[type="email"],input[type="number"],input[type="password"]{
+  width:100%; height:38px; padding:0 12px;
+  background:var(--surface-2); border:1px solid var(--line-2); border-radius:var(--r-sm);
+  color:var(--text); font-family:var(--ui); font-size:13.5px;
+  transition:border-color 150ms var(--ease),box-shadow 150ms var(--ease),background 150ms var(--ease);
+}
+.input::placeholder,input::placeholder{color:var(--text-4);}
+.input:focus,input:focus{outline:none; border-color:var(--accent-line);
+  box-shadow:0 0 0 3px var(--accent-ring); background:var(--surface-3);}
+
+/* ── Chips / badges (covers old .badge .source-badge .match-pill) ── */
+.chip,.badge{
+  display:inline-flex; align-items:center; gap:6px;
+  font-family:var(--mono); font-size:10.5px; letter-spacing:.02em;
+  padding:3px 8px; border-radius:var(--r-xs);
+  border:1px solid var(--line); color:var(--text-3); background:var(--surface);
+}
+.chip .dot{width:6px; height:6px; border-radius:50%; background:currentColor;}
+.chip.ok,.badge.ok{color:var(--ok); border-color:var(--ok-line); background:var(--ok-bg);}
+.chip.warn,.badge.warn{color:var(--warn); border-color:var(--warn-line); background:var(--warn-bg);}
+.chip.err{color:var(--err); border-color:var(--err-line); background:var(--err-bg);}
+
+/* ── Card surface ─────────────────────────────── */
+.card{background:var(--surface); border:1px solid var(--line); border-radius:var(--r-lg);}
+
+/* ── Reduced motion (REQUIRED site-wide) ──────── */
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{
+    animation-duration:0.001ms !important; animation-iteration-count:1 !important;
+    transition-duration:0.001ms !important;
+  }
+}

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>BandRaven</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="br/core.css" />
+<link rel="stylesheet" href="br/screens.css" />
+</head>
+<body>
+<div id="app">
+  <!-- ══ AUTH ══════════════════════════════════════════════ -->
+  <div class="auth" id="authScreen"></div>
+
+  <!-- ══ ONBOARDING ════════════════════════════════════════ -->
+  <div class="onb hidden" id="onbScreen"></div>
+
+  <!-- ══ MAIN APP ══════════════════════════════════════════ -->
+  <div class="app-stage hidden" id="appStage">
+    <!-- left rail -->
+    <aside class="rail" id="rail">
+      <div class="rail-brand">
+        <span class="rail-mark" id="railMark"></span>
+        <span class="rail-word"><b>band</b><i>Raven</i></span>
+      </div>
+      <nav class="rail-nav" id="railNav"></nav>
+      <div class="rail-spacer"></div>
+      <div class="rail-foot">
+        <div class="rail-user" id="railUser">
+          <div class="rail-avatar">BW</div>
+          <div class="rail-user-meta">
+            <div class="rail-user-name">Brooke W.</div>
+            <div class="rail-user-mail">brooke@whatnall.fm</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- main column -->
+    <main class="main" id="main">
+      <div class="view" id="view"></div>
+    </main>
+  </div>
+
+  <!-- mobile tab bar -->
+  <nav class="tabbar" id="tabbar"></nav>
+
+  <!-- detail sheet + scrim -->
+  <div id="scrim"></div>
+  <aside class="sheet" id="sheet" aria-hidden="true"></aside>
+
+  <!-- toasts -->
+  <div id="toasts"></div>
+</div>
+
+<script src="br/icons.js"></script>
+<script src="br/data.js"></script>
+<script src="br/app.js"></script>
+<script src="br/auth.js"></script>
+<script src="br/releases.js"></script>
+<script src="br/library.js"></script>
+<script src="br/purchase.js"></script>
+<script src="br/settings.js"></script>
+<script>window.BR && window.BR.boot();</script>
+</body>
+</html>
