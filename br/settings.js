@@ -96,7 +96,12 @@
     $$("[data-do]", node).forEach(b => b.onclick = () => {
       const c = b.closest(".danger-confirm"), val = c.querySelector("input").value.trim();
       if (val !== "DELETE") { c.querySelector("input").classList.add("error"); BR.toast("Type DELETE to confirm", "", "err"); return; }
-      if (b.dataset.do === "wipe") { state.libArtists.length = 0; state.libLabels.length = 0; BR.toast("Clean slate.", "Library wiped.", "ok"); BR.renderRail(); }
+      if (b.dataset.do === "wipe") {
+        window.API.wipeLibrary().then(function() {
+          state.libArtists.length = 0; state.libLabels.length = 0;
+          BR.toast("Clean slate.", "Library wiped.", "ok"); BR.renderRail();
+        }).catch(function() { BR.toast("Wipe failed", "", "err"); });
+      }
       else { BR.toast("Account scheduled for deletion", "You can undo within 30 days.", "ok"); }
       c.classList.remove("show"); c.querySelector("input").value = "";
     });
