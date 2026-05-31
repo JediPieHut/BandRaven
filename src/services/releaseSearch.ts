@@ -193,6 +193,26 @@ export async function searchAppleReleases(artistName: string, artistId?: string 
   return [];
 }
 
+// ── Discogs — release artwork (full /releases/{id} endpoint) ─
+
+export async function fetchDiscogsReleaseArtwork(discogsReleaseUrl: string): Promise<string | null> {
+  const m = discogsReleaseUrl.match(/\/release\/(\d+)/);
+  if (!m) return null;
+  const token = process.env.DISCOGS_TOKEN;
+  try {
+    const headers: Record<string, string> = { "User-Agent": UA };
+    if (token) headers.Authorization = `Discogs token=${token}`;
+    const res = await fetch(`https://api.discogs.com/releases/${m[1]}`, { headers, signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const images: any[] = data.images || [];
+    const primary = images.find((i: any) => i.type === "primary") || images[0];
+    return primary?.uri || null;
+  } catch {
+    return null;
+  }
+}
+
 // ── Discogs — releases by artist ID ─────────────────────────
 
 async function fetchDiscogsArtistReleases(artistId: number, artistName: string): Promise<ReleaseResult[]> {
@@ -298,10 +318,16 @@ export async function searchBandcampReleases(artistName: string): Promise<Releas
       })
       .slice(0, 5)
       .map((r: any) => {
-        const path = (r.item_url_path as string).split("?")[0];
-        const rootRaw = (r.item_url_root as string).replace(/^https?:\/\//, "").replace(/\/$/, "");
-        const hostname = rootRaw.includes(".") ? rootRaw : `${rootRaw}.bandcamp.com`;
-        const url = `https://${hostname}${path}`;
+        // item_url_path can be either a full URL or just a path — handle both
+        const rawPath = (r.item_url_path as string).split("?")[0];
+        let url: string;
+        if (rawPath.startsWith("http")) {
+          url = rawPath; // already a full URL
+        } else {
+          const rootRaw = (r.item_url_root as string).replace(/^https?:\/\//, "").replace(/\/$/, "");
+          const hostname = rootRaw.includes(".") ? rootRaw : `${rootRaw}.bandcamp.com`;
+          url = `https://${hostname}${rawPath}`;
+        }
         const albumId = String(r.id);
 
         return {

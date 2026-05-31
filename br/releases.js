@@ -239,6 +239,21 @@
     var toastKind = kind || (added > 0 ? "ok" : "");
     BR.toast(kind === "err" ? "Error" : "Sync complete", msg, toastKind);
     syncing = false;
+
+    // Kick off artwork backfill and keep polling so art appears as it resolves
+    if (kind !== "err" && liveReleases.length > 0) {
+      window.API.resolveArtwork().catch(function() {});
+      var artPolls = 0;
+      var maxArtPolls = 8;
+      function artPoll() {
+        loadReleases().then(function() {
+          renderGrid(node);
+          artPolls++;
+          if (artPolls < maxArtPolls) setTimeout(artPoll, 4000);
+        });
+      }
+      setTimeout(artPoll, 3000);
+    }
   }
 
   async function loadReleases() {

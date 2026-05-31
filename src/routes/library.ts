@@ -6,7 +6,7 @@ import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases } from "../db/schema.js";
 import { eq, and, desc, inArray } from "drizzle-orm";
-import { searchAllReleases, resolveBandcampEmbed, lookupItunesTracklist } from "../services/releaseSearch.js";
+import { searchAllReleases, resolveBandcampEmbed, lookupItunesTracklist, fetchDiscogsReleaseArtwork } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
@@ -258,6 +258,47 @@ library.patch("/library/releases/:id", async (c) => {
   return c.json({ ok: true });
 });
 
+/* ── POST /library/releases/artwork — backfill missing cover art ── */
+library.post("/library/releases/artwork", async (c) => {
+  const userId = c.var.userId;
+  const missing = await db.select({ id: releases.id, deepLinks: releases.deepLinks, source: releases.source, coverUrl: releases.coverUrl })
+    .from(releases)
+    .where(and(eq(releases.userId, userId), eq(releases.dismissed, false)));
+  const noArt = missing.filter(r => !r.coverUrl);
+
+  // Run in background — respond immediately
+  resolveArtworkBatch(userId, noArt).catch(e => console.error("[artwork] error:", e));
+  return c.json({ ok: true, total: noArt.length });
+});
+
+async function resolveArtworkBatch(userId: string, rows: Array<{ id: string; deepLinks: any; source: any }>) {
+  for (const row of rows) {
+    try {
+      const links = (row.deepLinks as Record<string, string>) || {};
+      let coverUrl: string | null = null;
+
+      if (links.bandcamp) {
+        const { coverArt, albumId } = await resolveBandcampEmbed(links.bandcamp);
+        if (coverArt) coverUrl = coverArt;
+        if (albumId && !links.bc_album_id) {
+          await db.update(releases)
+            .set({ deepLinks: { ...links, bc_album_id: albumId } })
+            .where(eq(releases.id, row.id));
+        }
+      } else if (links.discogs) {
+        const art = await fetchDiscogsReleaseArtwork(links.discogs);
+        if (art) coverUrl = art;
+      }
+
+      if (coverUrl) {
+        await db.update(releases).set({ coverUrl }).where(eq(releases.id, row.id));
+      }
+    } catch { /* non-fatal per-row */ }
+    await new Promise(r => setTimeout(r, 400));
+  }
+  console.log(`[artwork] resolved artwork for up to ${rows.length} releases`);
+}
+
 /* ── POST /library/releases/sync ────────────── */
 library.post("/library/releases/sync", async (c) => {
   const userId = c.var.userId;
@@ -321,6 +362,25 @@ async function processReleases(userId: string, artists: any[]) {
           continue;
         }
 
+        // Resolve artwork before inserting — Discogs artist endpoint has no thumbs,
+        // Bandcamp search returns no artwork; we need to fetch each individually.
+        let coverUrl = r.coverUrl;
+        const links = r.deepLinks as Record<string, string>;
+        if (!coverUrl) {
+          if (links.bandcamp) {
+            try {
+              const { coverArt, albumId } = await resolveBandcampEmbed(links.bandcamp);
+              if (coverArt) coverUrl = coverArt;
+              if (albumId && !links.bc_album_id) links.bc_album_id = albumId;
+            } catch { /* non-fatal */ }
+          } else if (links.discogs) {
+            try {
+              const art = await fetchDiscogsReleaseArtwork(links.discogs);
+              if (art) coverUrl = art;
+            } catch { /* non-fatal */ }
+          }
+        }
+
         await db.insert(releases).values({
           id: crypto.randomUUID(),
           userId,
@@ -330,10 +390,10 @@ async function processReleases(userId: string, artists: any[]) {
           releaseDate: r.releaseDate || null,
           releaseType: r.releaseType,
           source: r.source,
-          coverUrl: r.coverUrl,
+          coverUrl,
           label: r.label,
           genre: r.genre,
-          deepLinks: r.deepLinks,
+          deepLinks: links,
           tracks: r.tracks,
           amEmbedUrl: r.amEmbedUrl,
           isNew: true,
