@@ -357,6 +357,10 @@
 .lib-row:hover .lib-edit-btn, .lib-row.expanded .lib-edit-btn { opacity: 1; }
 .lib-edit-btn:hover { background: var(--accent); color: #fff; }
 .lib-edit-btn svg { width: 14px; height: 14px; }
+.lib-del-btn { width: 26px; height: 26px; flex: 0 0 26px; border-radius: 99px; border: none; background: transparent; color: var(--text-4); cursor: pointer; display: grid; place-items: center; opacity: 0; transition: all 140ms var(--ease); padding: 0; }
+.lib-row:hover .lib-del-btn, .lib-row.expanded .lib-del-btn { opacity: 1; }
+.lib-del-btn:hover { background: var(--err); color: #fff; }
+.lib-del-btn svg { width: 12px; height: 12px; }
 .lib-spark { width: 64px; height: 22px; flex: 0 0 64px; margin-left: auto; }
 .lib-spark polyline { transition: stroke 200ms var(--ease); }
 .lib-row:hover .lib-spark polyline { stroke: var(--accent); }

@@ -19,7 +19,7 @@
           (pIcon ? '<span class="prov">' + prov(pIcon) + '</span>' : "") +
         '</span>' +
         '<span class="lib-status"><span class="chip ' + cls + '"><span class="dot"></span>' + label + '</span></span>' +
-        '<button class="lib-edit-btn" title="Edit links" data-id="' + esc(item.id || "") + '">' + IC.pencil + '</button>' +
+        '<button class="lib-edit-btn" title="Edit links" data-id="' + esc(item.id || "") + '">' + IC.pencil + '</button><button class="lib-del-btn" title="Delete artist" data-id="' + esc(item.id || "") + '">' + IC.x + '</button>' +
       '</div>' +
       '<div class="lib-detail" style="display:none;padding:0 12px 12px 44px;border-bottom:1px solid var(--line)">' +
         '<div style="display:flex;flex-direction:column;gap:8px;max-width:480px">' +
@@ -302,6 +302,23 @@
         if (saveBtn) saveBtn.style.display = "";
       };
 
+    
+      // Delete button -> delete this artist
+      var delBtn = row.querySelector(".lib-del-btn");
+      if (delBtn) delBtn.onclick = function(e) {
+        e.stopPropagation();
+        var id = delBtn.dataset.id;
+        if (!id) return;
+        var artist = state.libArtists.find(function(a) { return a.id === id; });
+        var name = artist ? artist.name : "this artist";
+        if (!confirm("Delete " + name + "? All releases for this artist will be removed.")) return;
+        window.API.deleteArtists([id]).then(function() {
+          state.libArtists = state.libArtists.filter(function(a) { return a.id !== id; });
+          state.libLabels = state.libLabels.filter(function(l) { return l.id !== id; });
+          reRender(node); BR.persist();
+          BR.toast("Deleted", name, "ok");
+        }).catch(function() { BR.toast("Error", "Could not delete", "err"); });
+      };
       var wrap = row.closest(".lib-row-wrap");
       var det = wrap.querySelector(".lib-detail");
       if (!det) return;
