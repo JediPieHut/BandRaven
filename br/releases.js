@@ -19,12 +19,20 @@
   }
 
   /* ── grouping ────────────────────────────────── */
-  function monthKey(d) { return (d || "").slice(0, 7) || "0000-00"; }
+  function monthKey(d) {
+    var s = String(d || "").trim();
+    if (s.match(/^\d{4}-\d{2}/)) return s.slice(0, 7);
+    if (s.match(/^\d{4}/)) return s.slice(0, 4) + "-01";
+    return "0000-00";
+  }
   function monthLabel(k) {
     if (k === "0000-00") return "Releases";
+    if (!k || typeof k !== "string") return "Releases";
     var parts = k.split("-");
+    if (parts.length < 2) return "Releases";
+    var idx = parseInt(parts[1], 10) - 1;
     var M = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-    return (M[+parts[1] - 1] || "") + " " + parts[0];
+    return (M[idx] || "Month") + " " + parts[0];
   }
 
   /* ── source badges ───────────────────────────── */
@@ -95,6 +103,9 @@
     var visible = liveReleases.filter(function(r) {
       var d = r.releaseDate || r.release_date;
       if (!d) return false;
+      if (typeof d !== "string") return false;
+      if (d === "undefined" || d === "null" || d === "NaN") return false;
+      if (!d.match(/^\d{4}-\d{2}-\d{2}$/)) return false;
       return d >= cutoffStr;
     });
     if (!visible.length) return emptyHTML();
@@ -637,14 +648,17 @@
         if (e.target.closest(".track-play")) {
           e.stopPropagation();
           var url = row.dataset.preview;
-          if (sheetAudio) { sheetAudio.pause(); sheetAudio = null; $$(".track-playable.playing", sheet).forEach(function(r) { r.classList.remove("playing"); }); }
-          if (row.classList.contains("playing")) { row.classList.remove("playing"); return; }
+          if (sheetAudio) { sheetAudio.pause(); sheetAudio = null; state.nowPlaying = null; BR.renderRail(); $$(".track-playable.playing", sheet).forEach(function(r) { r.classList.remove("playing"); }); }
+          if (row.classList.contains("playing")) { row.classList.remove("playing"); state.nowPlaying = null; BR.renderRail(); return; }
           sheetAudio = new Audio(url);
           sheetAudio.play();
           row.classList.add("playing");
-          sheetAudio.onended = function() { row.classList.remove("playing"); sheetAudio = null; };
+          state.nowPlaying = { id: rel.id, artist: rel.artistName || rel.artist_name || "", title: rel.title, coverUrl: rel.coverUrl || null };
+          BR.renderRail();
+          sheetAudio.onended = function() { row.classList.remove("playing"); sheetAudio = null; state.nowPlaying = null; BR.renderRail(); };
         }
       };
     });
   }
+  BR.openReleaseDetail = openDetail;
 })();

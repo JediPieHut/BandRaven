@@ -21,12 +21,17 @@ window.BR = (function () {
     seenNew: !!saved.seenNew,
     relTab: "artists",
     relView: "ready", // ready | loading | empty
+    _settings: saved._settings || null,
   };
   function persist() {
     localStorage.setItem(LS, JSON.stringify({
       cart: [...state.cart], queue: [...state.queue], dismissed: [...state.dismissed],
       purchase: state.purchase, accent: state.accent, seenNew: state.seenNew,
+      _settings: state._settings || null,
     }));
+  }
+  function persistSettings() {
+    persist();
   }
 
   const pages = {}; // filled by page modules
@@ -55,7 +60,27 @@ window.BR = (function () {
     { id: "settings", label: "Settings", icon: IC.settings, count: () => null },
   ];
   function renderRail() {
-    $("#railMark").innerHTML = vinylSVG;
+    var np = state.nowPlaying;
+    if (np && np.id) {
+      var thumbHTML = np.coverUrl
+        ? '<img src="' + esc(np.coverUrl) + '" alt="" style="width:24px;height:24px;border-radius:3px;object-fit:cover" />'
+        : vinylSVG;
+      var brand = $("#railBrand");
+      if (brand) brand.innerHTML =
+        '<span class="rail-mark rail-np-mark" id="railMark">' + thumbHTML + '</span>' +
+        '<span class="rail-word rail-np-word" id="railWord" style="opacity:1;transform:none;overflow:hidden;text-overflow:ellipsis">' +
+          '<b>' + esc(np.artist || "") + '</b> <i>' + esc(np.title || "") + '</i>' +
+        '</span>';
+      var mark = $("#railMark");
+      if (mark) mark.onclick = function(e) { e.stopPropagation(); if (BR.openReleaseDetail) BR.openReleaseDetail(np.id); };
+    } else {
+      var brand = $("#railBrand");
+      if (brand) brand.innerHTML =
+        '<span class="rail-mark" id="railMark"></span>' +
+        '<span class="rail-word"><b>band</b><i>Raven</i></span>';
+      $("#railMark").innerHTML = vinylSVG;
+    }
+
     $("#railNav").innerHTML = NAV.map(n => {
       const c = n.count();
       return `<div class="rail-item ${state.route === n.id ? "active" : ""}" data-route="${n.id}">
@@ -227,6 +252,6 @@ window.BR = (function () {
 
   return {
     state, pages, NAV, boot, goTo, toast, openSheet, closeSheet, countUp, enterApp,
-    persist, setAccent, prefersReduced, esc, $, $$, IC, DATA, vinylSVG, ravenMark, renderRail,
+    persist, persistSettings, setAccent, prefersReduced, esc, $, $$, IC, DATA, vinylSVG, ravenMark, renderRail,
   };
 })();

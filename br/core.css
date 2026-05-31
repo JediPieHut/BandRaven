@@ -175,6 +175,11 @@ body {
 .rail:hover .rail-word, .rail.pinned .rail-word { opacity: 1; transform: none; }
 .rail-word b { font-weight: 600; }
 .rail-word i { font-family: var(--serif); font-style: italic; color: var(--accent); font-weight: 400; }
+.rail-np-mark { cursor: pointer; }
+.rail-np-word { font-size: 12px; cursor: pointer; }
+.rail-np-word b { font-weight: 600; color: var(--text); }
+.rail-np-word i { font-weight: 400; color: var(--text-2); font-style: normal; font-family: inherit; }
+.rail:hover .rail-np-word { opacity: 1; }
 
 .rail-nav { display: flex; flex-direction: column; gap: 2px; padding: 0 8px; }
 

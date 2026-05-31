@@ -124,6 +124,7 @@
         '<div style="display:flex;align-items:center;gap:6px">' +
           '<input class="input" id="monthsBack" type="number" min="1" max="12" value="' + mb + '" style="width:56px;text-align:center;padding:0 6px" />' +
           '<span style="font-size:12px;color:var(--text-3)">months</span>' +
+          '<button class="btn btn-sm btn-primary" id="applyMonths" style="margin-left:8px">Apply</button>' +
         '</div>' +
         '</div>' +
         row("weekly", "Weekly digest", "Sunday round-up email") +
@@ -198,6 +199,17 @@
         mbInput.value = v;
         toggles.monthsBack = v;
         BR.persistSettings();
+      };
+      var applyBtn = node.querySelector("#applyMonths");
+      if (applyBtn) applyBtn.onclick = function() {
+        var v = parseInt((mbInput || {}).value, 10);
+        if (v < 1) v = 1; if (v > 12) v = 12;
+        if (mbInput) mbInput.value = v;
+        toggles.monthsBack = v;
+        BR.persistSettings();
+        BR.toast("Saved", "Sync window set to " + v + " months. Run a sync to apply.", "ok");
+        // Navigate to releases so the grid picks up the new setting
+        BR.goTo("releases");
       };
 
       bindAppleDisco(node);
