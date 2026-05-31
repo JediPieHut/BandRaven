@@ -150,6 +150,9 @@
     g.innerHTML = gridHTML(); animateCards(node); bindGrid(node);
     var cnt = document.querySelector("#relCount");
     if (cnt) cnt.textContent = liveReleases.length;
+    // Re-bind the empty-state button every time the grid is replaced
+    var es = document.querySelector("#emptySync");
+    if (es) es.onclick = function() { doSync(node); };
   }
 
   function animateCards(scope) {
@@ -171,6 +174,7 @@
   function doSync(node) {
     if (syncing) return;
     syncing = true;
+    var countBefore = liveReleases.length;
     var fab = document.querySelector("#relSyncBtn");
     if (fab) fab.classList.add("syncing");
     var g = document.querySelector("#relGrid");
@@ -180,16 +184,14 @@
       var total = (res && res.total) || 0;
 
       if (total === 0) {
-        // No artists in library yet
         return loadReleases().then(function() {
-          doneSync(node, fab, "info", "Add artists to your library to get started");
+          doneSync(node, fab, "", countBefore, "Add artists to your library first");
         });
       }
 
-      // Poll: re-render the grid after each interval so releases appear as they come in.
-      // Each artist takes ~1-4s on the backend; allow total * 2.5s but cap at 45s.
+      // Poll every 4s, rendering the grid each time so releases appear as they arrive.
       var attempts = 0;
-      var maxAttempts = Math.min(Math.ceil(total * 2.5 / 4), 12) + 2; // polls every 4s
+      var maxAttempts = Math.min(Math.ceil(total * 3 / 4), 12) + 2;
       function poll() {
         loadReleases().then(function() {
           state.relView = "ready";
@@ -198,28 +200,33 @@
           if (attempts < maxAttempts) {
             setTimeout(poll, 4000);
           } else {
-            doneSync(node, fab, "ok", liveReleases.length + " releases on your radar");
+            doneSync(node, fab, "ok", countBefore);
           }
         }).catch(function() {
-          doneSync(node, fab, "err", "Could not load releases");
+          doneSync(node, fab, "err", countBefore);
         });
       }
-      setTimeout(poll, 3500); // first poll after 3.5s
+      setTimeout(poll, 3500);
 
     }).catch(function() {
-      loadReleases().then(function() {
-        state.relView = "ready";
-        renderGrid(node);
-      });
-      doneSync(node, fab, "err", "Sync failed — check your connection");
+      loadReleases().then(function() { state.relView = "ready"; renderGrid(node); });
+      doneSync(node, fab, "err", countBefore);
     });
   }
 
-  function doneSync(node, fab, kind, msg) {
+  function doneSync(node, fab, kind, countBefore, overrideMsg) {
     state.relView = "ready";
     renderGrid(node);
     if (fab) fab.classList.remove("syncing");
-    BR.toast(kind === "ok" ? "Sync complete" : kind === "err" ? "Error" : "Library", msg, kind);
+    var added = liveReleases.length - countBefore;
+    var msg = overrideMsg || (
+      kind === "err"  ? "Sync failed — check your connection" :
+      added > 0       ? added + " new release" + (added === 1 ? "" : "s") + " found" :
+      liveReleases.length > 0 ? "Up to date — " + liveReleases.length + " releases tracked" :
+                        "No releases found — try matching artist identities first"
+    );
+    var toastKind = kind || (added > 0 ? "ok" : "");
+    BR.toast(kind === "err" ? "Error" : "Sync complete", msg, toastKind);
     syncing = false;
   }
 

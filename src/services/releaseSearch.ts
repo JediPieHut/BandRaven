@@ -197,14 +197,15 @@ export async function searchAppleReleases(artistName: string, artistId?: string 
 
 async function fetchDiscogsArtistReleases(artistId: number, artistName: string): Promise<ReleaseResult[]> {
   const token = process.env.DISCOGS_TOKEN;
-  if (!token) return [];
-
   const cutoffYear = new Date().getFullYear() - 2;
 
   try {
+    const headers: Record<string, string> = { "User-Agent": UA };
+    if (token) headers.Authorization = `Discogs token=${token}`;
+
     const res = await fetch(
       `https://api.discogs.com/artists/${artistId}/releases?per_page=25&sort=year&sort_order=desc`,
-      { headers: { Authorization: `Discogs token=${token}`, "User-Agent": UA } }
+      { headers }
     );
     if (!res.ok) return [];
     const data = await res.json();
@@ -240,12 +241,14 @@ export async function searchDiscogsReleases(artistName: string, artistId?: numbe
   if (artistId) return fetchDiscogsArtistReleases(artistId, artistName);
 
   const token = process.env.DISCOGS_TOKEN;
-  if (!token) return [];
 
   try {
+    const searchHeaders: Record<string, string> = { "User-Agent": UA };
+    if (token) searchHeaders.Authorization = `Discogs token=${token}`;
+
     const searchRes = await fetch(
       `https://api.discogs.com/database/search?type=artist&q=${encodeURIComponent(artistName)}&per_page=1`,
-      { headers: { Authorization: `Discogs token=${token}`, "User-Agent": UA } }
+      { headers: searchHeaders }
     );
     if (!searchRes.ok) return [];
     const searchData = await searchRes.json();
