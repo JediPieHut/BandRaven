@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases } from "../db/schema.js";
-import { eq, and, desc, inArray } from "drizzle-orm";
+import { eq, and, or, desc, inArray, isNull, gte } from "drizzle-orm";
 import { searchAllReleases, resolveBandcampEmbed, lookupItunesTracklist, fetchDiscogsReleaseArtwork } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 
@@ -215,8 +215,16 @@ library.post("/library/artists/:id/resolve", zValidator("json", resolveSchema), 
 /* ── GET /library/releases ──────────────────── */
 library.get("/library/releases", async (c) => {
   const userId = c.var.userId;
+  const threeMonthsAgo = new Date();
+  threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+  threeMonthsAgo.setHours(0, 0, 0, 0);
+  const cutoffStr = threeMonthsAgo.toISOString().slice(0, 10);
   const result = await db.select().from(releases)
-    .where(and(eq(releases.userId, userId), eq(releases.dismissed, false)))
+    .where(and(
+      eq(releases.userId, userId),
+      eq(releases.dismissed, false),
+      or(gte(releases.releaseDate, cutoffStr), isNull(releases.releaseDate))
+    ))
     .orderBy(desc(releases.releaseDate))
     .limit(200);
   return c.json({ releases: result });

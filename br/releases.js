@@ -86,8 +86,16 @@
 
   function gridHTML() {
     if (!liveReleases.length) return emptyHTML();
-    var q = "";
-    var visible = liveReleases;
+    var threeMonthsAgo = new Date();
+    threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+    threeMonthsAgo.setHours(0, 0, 0, 0);
+    var cutoffStr = threeMonthsAgo.toISOString().slice(0, 10);
+    var visible = liveReleases.filter(function(r) {
+      var d = r.releaseDate || r.release_date;
+      if (!d) return true;
+      return d >= cutoffStr;
+    });
+    if (!visible.length) return emptyHTML();
     var groups = {};
     visible.forEach(function(r) {
       var k = monthKey(r.releaseDate || r.release_date);

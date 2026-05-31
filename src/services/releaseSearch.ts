@@ -100,7 +100,8 @@ async function fetchAppleAlbumsByArtistId(artistId: string, artistName: string):
   if (!token) return [];
 
   const cutoff = new Date();
-  cutoff.setMonth(cutoff.getMonth() - 6);
+  cutoff.setMonth(cutoff.getMonth() - 3);
+  cutoff.setHours(0, 0, 0, 0);
   const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de").split(",").map(s => s.trim());
 
   for (const sf of storefronts) {
@@ -117,7 +118,7 @@ async function fetchAppleAlbumsByArtistId(artistId: string, artistName: string):
         .filter((a: any) => {
           if (a.attributes?.isCompilation) return false;
           const rd = a.attributes?.releaseDate ? new Date(a.attributes.releaseDate) : null;
-          return !rd || rd >= cutoff;
+          return rd && rd >= cutoff;
         })
         .map((a: any) => {
           const catalogId = a.id || "";
@@ -151,7 +152,8 @@ export async function searchAppleReleases(artistName: string, artistId?: string 
   if (!token) return [];
 
   const cutoff = new Date();
-  cutoff.setMonth(cutoff.getMonth() - 6);
+  cutoff.setMonth(cutoff.getMonth() - 3);
+  cutoff.setHours(0, 0, 0, 0);
   const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de").split(",").map(s => s.trim());
 
   for (const sf of storefronts) {
@@ -217,7 +219,9 @@ export async function fetchDiscogsReleaseArtwork(discogsReleaseUrl: string): Pro
 
 async function fetchDiscogsArtistReleases(artistId: number, artistName: string): Promise<ReleaseResult[]> {
   const token = process.env.DISCOGS_TOKEN;
-  const cutoffYear = new Date().getFullYear() - 2;
+  const cutoff = new Date();
+  cutoff.setMonth(cutoff.getMonth() - 3);
+  cutoff.setHours(0, 0, 0, 0);
 
   try {
     const headers: Record<string, string> = { "User-Agent": UA };
@@ -232,7 +236,8 @@ async function fetchDiscogsArtistReleases(artistId: number, artistName: string):
 
     return (data.releases || [])
       .filter((r: any) => {
-        if (!r.year || parseInt(r.year) < cutoffYear) return false;
+        const rd = r.released ? new Date(r.released) : null;
+        if (rd && rd < cutoff) return false;
         const role = (r.role || "").toLowerCase();
         return !role || role === "main" || role === "";
       })
