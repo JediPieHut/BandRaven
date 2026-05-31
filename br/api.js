@@ -51,7 +51,8 @@ window.API = {
   },
   /* ── releases ───────────────────────────────── */
   getReleases: function() {
-    return fetch("/library/releases?limit=200", { credentials: "same-origin" })
+    var mb = (window.BR.state._settings && window.BR.state._settings.monthsBack) || 3;
+    return fetch("/library/releases?limit=200&months=" + mb, { credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
   startReleaseSync: function() {

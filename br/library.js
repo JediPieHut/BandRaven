@@ -18,6 +18,7 @@
           (item.matchedName || item.matched_name ? ' <span style="color:var(--text-3);font-size:11px">\u2192 ' + esc(item.matchedName || item.matched_name) + '</span>' : "") +
           (pIcon ? '<span class="prov">' + prov(pIcon) + '</span>' : "") +
         '</span>' +
+        '<button class="lib-edit-btn" title="Edit links" data-id="' + esc(item.id || "") + '">' + (IC.settings || IC.grip) + '</button>' +
         '<span class="lib-status"><span class="chip ' + cls + '"><span class="dot"></span>' + label + '</span></span>' +
       '</div>' +
       '<div class="lib-detail" style="display:none;padding:0 12px 12px 44px;border-bottom:1px solid var(--line)">' +
@@ -208,6 +209,18 @@
       row.onclick = function(e) {
         if (e.target.closest("input") || e.target.closest("button") || e.target.closest("a")) return;
 
+        // Checkbox click — toggle selection
+        if (e.target.closest(".lib-check")) {
+          var key = row.dataset.key;
+          if (state.selected.has(key)) { state.selected.delete(key); }
+          else { state.selected.add(key); }
+          refreshSel(node);
+          // Track last index for range select
+          var all = $$(".lib-row", node).filter(function(r) { return r.closest(".lib-row-wrap").style.display !== "none"; });
+          lastIdx = all.indexOf(row);
+          return;
+        }
+
         var wrap = row.closest(".lib-row-wrap");
         var det = wrap.querySelector(".lib-detail");
 
@@ -221,11 +234,24 @@
           return;
         }
 
-        // Normal click: toggle expand
+        // Normal click: expand this row, collapse all others
         if (det) {
-          var open = det.style.display !== "none";
-          det.style.display = open ? "none" : "";
-          row.classList.toggle("expanded", !open);
+          var wasOpen = det.style.display !== "none";
+          // Close all other expanded rows
+          $$(".lib-row.expanded", node).forEach(function(r) {
+            if (r === row) return;
+            r.classList.remove("expanded");
+            var w = r.closest(".lib-row-wrap");
+            var d = w && w.querySelector(".lib-detail");
+            if (d) d.style.display = "none";
+          });
+          if (wasOpen) {
+            det.style.display = "none";
+            row.classList.remove("expanded");
+          } else {
+            det.style.display = "";
+            row.classList.add("expanded");
+          }
         }
 
         // Track last clicked for range select
@@ -237,10 +263,33 @@
       var chip = row.querySelector(".chip.warn");
       if (chip) chip.onclick = function(e) {
         e.stopPropagation();
-        // Look up by ID, not by sorted-list index (which would be wrong after sorting)
         var artist = state.libArtists.find(function(a) { return a.id === row.dataset.id; });
         if (!artist || !artist.candidates || !artist.candidates.length) return;
         showResolveDialog(artist, node);
+      };
+
+      // Edit button → accordion-expand and focus first input
+      var editBtn = row.querySelector(".lib-edit-btn");
+      if (editBtn) editBtn.onclick = function(e) {
+        e.stopPropagation();
+        var wrap = row.closest(".lib-row-wrap");
+        var det = wrap && wrap.querySelector(".lib-detail");
+        if (!det) return;
+        // Close all other expanded rows
+        $$(".lib-row.expanded", node).forEach(function(r) {
+          if (r === row) return;
+          r.classList.remove("expanded");
+          var w = r.closest(".lib-row-wrap");
+          var d = w && w.querySelector(".lib-detail");
+          if (d) d.style.display = "none";
+        });
+        det.style.display = "";
+        row.classList.add("expanded");
+        // Focus first visible input
+        var inp = det.querySelector(".detail-inp");
+        if (inp) { inp.style.display = ""; setTimeout(function() { inp.focus(); }, 100); }
+        var saveBtn = det.querySelector(".detail-save");
+        if (saveBtn) saveBtn.style.display = "";
       };
 
       var wrap = row.closest(".lib-row-wrap");

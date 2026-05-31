@@ -3,6 +3,7 @@
   var BR = window.BR, IC = BR.IC, DATA = BR.DATA, state = BR.state, $ = BR.$, $$ = BR.$$, esc = BR.esc;
 
   var liveReleases = [];
+  var sheetAudio = null; // module-scoped so playback survives sheet swaps
 
   /* ── artwork ─────────────────────────────────── */
   function artHTML(rel, cls) {
@@ -65,6 +66,7 @@
     return '<div class="rel-card' + (isNew ? " rel-card-new" : "") + '" data-id="' + rel.id + '" style="animation-delay:' + ((idx % 5) * 40) + 'ms">' +
       artHTML(rel) +
       (isNew ? '<span class="rel-new"></span>' : '') +
+      '<div class="rel-acts"><button class="rel-act rel-del" title="Dismiss release">' + (IC.x || "×") + '</button></div>' +
       '<div class="rel-srcs">' + sourceBadge(rel) + '</div>' +
       '<div class="rel-strip"><div class="a">' + esc(artist) + '</div><div class="t">' + esc(rel.title) + '</div><div class="d">' + date + (type ? ' · ' + type : '') + '</div></div>' +
       '<div class="rel-cap"><div class="a">' + esc(artist) + '</div><div class="t">' + esc(rel.title) + '</div></div>' +
@@ -190,7 +192,33 @@
         if (e.target.closest(".rel-act")) return;
         openDetail(card.dataset.id);
       };
+      // Delete / dismiss button on card
+      var delBtn = card.querySelector(".rel-del");
+      if (delBtn) delBtn.onclick = function(e) {
+        e.stopPropagation();
+        dismissCard(card.dataset.id, card);
+      };
     });
+  }
+
+  function dismissCard(id, card) {
+    if (!id) return;
+    state.dismissed.add(id);
+    BR.persist();
+    window.API.dismissRelease(id).catch(function() {});
+    // Also remove from liveReleases so it doesn't come back on renderGrid
+    liveReleases = liveReleases.filter(function(r) { return r.id !== id; });
+    if (card) {
+      var wrap = card.closest(".rel-group");
+      card.style.opacity = "0"; card.style.transform = "scale(0.95)"; card.style.transition = "all 0.2s";
+      setTimeout(function() {
+        card.remove();
+        if (wrap && !wrap.querySelector(".rel-card")) wrap.remove();
+        // Update count
+        var cnt = document.querySelector("#relCount");
+        if (cnt) cnt.textContent = liveReleases.length;
+      }, 200);
+    }
   }
 
   /* ── sync + live progress ────────────────────── */
@@ -497,6 +525,7 @@
         // Dismiss button
         '<div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--line)">' +
           '<button class="btn btn-sm btn-ghost" id="sheetDismiss">' + (IC.x || "×") + ' Dismiss release</button>' +
+          (rel.artistId ? '<button class="btn btn-sm btn-ghost" id="sheetUnfollow" style="color:var(--err);margin-left:auto">' + (IC.x || "×") + ' Unfollow artist</button>' : "") +
         '</div>' +
       '</div>';
 
@@ -522,6 +551,38 @@
           if (wrap && !wrap.querySelector(".rel-card")) wrap.remove();
         }, 200);
       }
+    };
+
+    // Unfollow artist
+    var unfollowBtn = document.getElementById("sheetUnfollow");
+    if (unfollowBtn) unfollowBtn.onclick = function() {
+      var artistId = rel.artistId;
+      var artistName = rel.artistName || rel.artist_name || "";
+      if (!artistId) return;
+      if (!confirm("Unfollow " + artistName + "? No more releases from this artist will be tracked.")) return;
+      window.API.deleteArtists([artistId]).then(function() {
+        // Also dismiss all releases from this artist
+        liveReleases = liveReleases.filter(function(r) { return r.artistId !== artistId; });
+        // Remove cards from grid
+        $$('.rel-card[data-id]').forEach(function(c) {
+          var release = liveReleases.find(function(r) { return r.id === c.dataset.id; });
+          if (!release) {
+            var wrap = c.closest(".rel-group");
+            c.style.opacity = "0"; c.style.transform = "scale(0.95)"; c.style.transition = "all 0.2s";
+            setTimeout(function() {
+              c.remove();
+              if (wrap && !wrap.querySelector(".rel-card")) wrap.remove();
+            }, 200);
+          }
+        });
+        BR.closeSheet();
+        BR.toast("Unfollowed", artistName + " removed from library", "ok");
+        // Update count
+        var cnt = document.querySelector("#relCount");
+        if (cnt) cnt.textContent = liveReleases.length;
+      }).catch(function() {
+        BR.toast("Error", "Could not unfollow " + artistName, "err");
+      });
     };
 
     // Add to purchase list
@@ -570,19 +631,18 @@
       if (s2) s2.textContent = "In playlist queue";
     };
 
-    // 30s preview player
-    var currentAudio = null;
+    // 30s preview player (uses module-scoped sheetAudio so playback survives sheet swaps)
     $$(".track-playable", sheet).forEach(function(row) {
       row.onclick = function(e) {
         if (e.target.closest(".track-play")) {
           e.stopPropagation();
           var url = row.dataset.preview;
-          if (currentAudio) { currentAudio.pause(); currentAudio = null; $$(".track-playable.playing", sheet).forEach(function(r) { r.classList.remove("playing"); }); }
+          if (sheetAudio) { sheetAudio.pause(); sheetAudio = null; $$(".track-playable.playing", sheet).forEach(function(r) { r.classList.remove("playing"); }); }
           if (row.classList.contains("playing")) { row.classList.remove("playing"); return; }
-          currentAudio = new Audio(url);
-          currentAudio.play();
+          sheetAudio = new Audio(url);
+          sheetAudio.play();
           row.classList.add("playing");
-          currentAudio.onended = function() { row.classList.remove("playing"); currentAudio = null; };
+          sheetAudio.onended = function() { row.classList.remove("playing"); sheetAudio = null; };
         }
       };
     });

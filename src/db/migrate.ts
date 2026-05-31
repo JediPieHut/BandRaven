@@ -76,6 +76,10 @@ export async function migrate() {
 
       -- Add columns that may be missing on older deployments (CREATE TABLE IF NOT EXISTS won't add them)
       ALTER TABLE releases ADD COLUMN IF NOT EXISTS am_embed_url TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_secret TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_verified_at TIMESTAMPTZ;
     `);
     console.log("[migrate] Schema up-to-date");
   } finally {

@@ -8,6 +8,10 @@ export const users = pgTable("users", {
   displayName: varchar("display_name", { length: 128 }).notNull(),
   passwordHash: text("password_hash").notNull(),
   isAdmin: boolean("is_admin").notNull().default(false),
+  avatarUrl: text("avatar_url"),
+  twoFactorSecret: text("two_factor_secret"),
+  twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
+  twoFactorVerifiedAt: timestamp("two_factor_verified_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [
   uniqueIndex("idx_users_email_lower").on(t.email),

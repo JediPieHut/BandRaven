@@ -55,7 +55,7 @@ window.BR = (function () {
     { id: "settings", label: "Settings", icon: IC.settings, count: () => null },
   ];
   function renderRail() {
-    $("#railMark").innerHTML = ravenMark;
+    $("#railMark").innerHTML = vinylSVG;
     $("#railNav").innerHTML = NAV.map(n => {
       const c = n.count();
       return `<div class="rail-item ${state.route === n.id ? "active" : ""}" data-route="${n.id}">

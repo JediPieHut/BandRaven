@@ -7,7 +7,10 @@
     return `<div class="pl-item" draggable="true" data-id="${esc(it.id)}">
       <span class="pl-thumb"><span style="position:absolute;inset:0;background:${it.cover.bg}"></span>${it.art ? `<img src="${it.art}" alt="" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s" onload="this.style.opacity=1" onerror="this.remove()" />` : ""}</span>
       <div class="pl-meta"><div class="pl-a">${esc(it.artist)}</div><div class="pl-t">${esc(it.title)}</div></div>
-      <button class="pl-bc" title="Open on Bandcamp">${IC.bandcamp}</button>
+      <div class="pl-acts">
+        <button class="pl-bc" title="Open on Bandcamp">${IC.bandcamp}</button>
+        <button class="pl-del" title="Delete">${IC.x}</button>
+      </div>
     </div>`;
   }
   function laneItems(lane) {
@@ -58,6 +61,18 @@
       it.ondragstart = (e) => { dragId = it.dataset.id; it.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; };
       it.ondragend = () => { it.classList.remove("dragging"); dragId = null; };
       $(".pl-bc", it).onclick = (e) => { e.stopPropagation(); const p = state.purchase.find(x => x.id === it.dataset.id); BR.toast("Opening Bandcamp", p.artist + " — " + p.title); };
+      $(".pl-del", it).onclick = (e) => {
+        e.stopPropagation();
+        var id = it.dataset.id;
+        var item = state.purchase.find(function(x) { return x.id === id; });
+        if (!item) return;
+        state.purchase = state.purchase.filter(function(x) { return x.id !== id; });
+        BR.persist();
+        it.style.opacity = "0"; it.style.transform = "scale(0.95)"; it.style.transition = "all 0.2s";
+        setTimeout(function() { it.remove(); rerender(node); }, 200);
+        BR.toast("Deleted", item.artist + " — " + item.title, "");
+        BR.countUp($("#plCount", node), state.purchase.filter(p => p.lane === "buy").length, { dur: 200 });
+      };
     });
     $$(".pl-col", node).forEach(col => {
       col.ondragover = (e) => { e.preventDefault(); col.classList.add("dragover"); };

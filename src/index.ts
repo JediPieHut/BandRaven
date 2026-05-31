@@ -68,6 +68,166 @@ app.delete("/me/data", sessionMiddleware, async (c) => {
   return c.json({ ok: true });
 });
 
+// Profile — get current user
+app.get("/me/profile", sessionMiddleware, (c) => {
+  const user = (c.var as any).user;
+  if (!user) return c.json({ error: "Unauthorized" }, 401);
+  return c.json({
+    id: user.id,
+    email: user.email,
+    username: user.username,
+    displayName: user.displayName,
+    avatarUrl: user.avatarUrl || null,
+  });
+});
+
+// Profile — update
+app.patch("/me/profile", sessionMiddleware, async (c) => {
+  const userId = (c.var as any).userId;
+  const body = await c.req.json().catch(() => ({}));
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  const upd: Record<string, any> = {};
+  if (body.username) upd.username = body.username;
+  if (body.displayName) upd.displayName = body.displayName;
+  if (body.email) upd.email = body.email;
+  if (Object.keys(upd).length === 0) return c.json({ error: "No fields to update" }, 400);
+  await db.update(users).set(upd).where(eq(users.id, userId));
+  return c.json({ ok: true });
+});
+
+// Profile — change password
+app.post("/me/profile/password", sessionMiddleware, async (c) => {
+  const userId = (c.var as any).userId;
+  const body = await c.req.json().catch(() => ({}));
+  const { current, newPassword } = body;
+  if (!current || !newPassword) return c.json({ error: "Missing fields" }, 400);
+  if (newPassword.length < 8) return c.json({ error: "Password too short" }, 400);
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  const bcrypt = await import("bcrypt");
+  const [row] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  if (!row) return c.json({ error: "Not found" }, 404);
+  const ok = await bcrypt.compare(current, row.passwordHash);
+  if (!ok) return c.json({ error: "Current password incorrect" }, 403);
+  const hash = await bcrypt.hash(newPassword, 12);
+  await db.update(users).set({ passwordHash: hash }).where(eq(users.id, userId));
+  return c.json({ ok: true });
+});
+
+// Profile — upload avatar (base64)
+app.post("/me/profile/avatar", sessionMiddleware, async (c) => {
+  const userId = (c.var as any).userId;
+  const body = await c.req.json().catch(() => ({}));
+  const dataUrl = body.avatar;
+  if (!dataUrl || !dataUrl.startsWith("data:image/")) return c.json({ error: "Invalid image" }, 400);
+  if (dataUrl.length > 500_000) return c.json({ error: "Image too large (max 500KB)" }, 400);
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  await db.update(users).set({ avatarUrl: dataUrl }).where(eq(users.id, userId));
+  return c.json({ ok: true, avatarUrl: dataUrl });
+});
+
+// 2FA — status
+app.get("/me/2fa", sessionMiddleware, async (c) => {
+  const userId = (c.var as any).userId;
+  const user = (c.var as any).user;
+  return c.json({
+    enabled: !!(user.twoFactorEnabled),
+    setupSecret: user.twoFactorEnabled ? null : (user.twoFactorSecret || null),
+    verifiedAt: user.twoFactorVerifiedAt || null,
+  });
+});
+
+// 2FA — setup (generate secret)
+app.post("/me/2fa/setup", sessionMiddleware, async (c) => {
+  const userId = (c.var as any).userId;
+  const user = (c.var as any).user;
+  if (user.twoFactorEnabled) return c.json({ error: "2FA already enabled" }, 400);
+  const crypto = await import("node:crypto");
+  const secret = crypto.randomBytes(20).toString("base32").replace(/=/g, "");
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  await db.update(users).set({ twoFactorSecret: secret }).where(eq(users.id, userId));
+  const uri = "otpauth://totp/BandRaven:" + encodeURIComponent(user.email) + "?secret=" + secret + "&issuer=BandRaven";
+  return c.json({ ok: true, secret: secret, uri: uri });
+});
+
+async function verifyTotp(secret: string, token: string): Promise<boolean> {
+  const crypto = await import("node:crypto");
+  const now = Math.floor(Date.now() / 30000);
+  for (let i = -1; i <= 1; i++) {
+    const counter = now + i;
+    const buf = Buffer.alloc(8);
+    buf.writeBigInt64BE(BigInt(counter));
+    const hmac = crypto.createHmac("sha1", Buffer.from(secret, "utf-8")).update(buf).digest();
+    const offset = hmac[hmac.length - 1] & 0x0f;
+    const code = ((hmac[offset] & 0x7f) << 24 | hmac[offset + 1] << 16 | hmac[offset + 2] << 8 | hmac[offset + 3]) % 1_000_000;
+    if (String(code).padStart(6, "0") === token) return true;
+  }
+  return false;
+}
+
+// 2FA — verify and enable
+app.post("/me/2fa/verify", sessionMiddleware, async (c) => {
+  const userId = (c.var as any).userId;
+  const user = (c.var as any).user;
+  const body = await c.req.json().catch(() => ({}));
+  const { code } = body;
+  if (!code || !code.match(/^\d{6}$/)) return c.json({ error: "Invalid code" }, 400);
+  if (!user.twoFactorSecret) return c.json({ error: "No 2FA setup in progress" }, 400);
+  if (!(await verifyTotp(user.twoFactorSecret, code))) return c.json({ error: "Invalid code" }, 403);
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  await db.update(users).set({ twoFactorEnabled: true, twoFactorVerifiedAt: new Date() }).where(eq(users.id, userId));
+  return c.json({ ok: true, enabled: true });
+});
+
+// 2FA — disable
+app.post("/me/2fa/disable", sessionMiddleware, async (c) => {
+  const userId = (c.var as any).userId;
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  await db.update(users).set({ twoFactorEnabled: false, twoFactorSecret: null, twoFactorVerifiedAt: null }).where(eq(users.id, userId));
+  return c.json({ ok: true, enabled: false });
+});
+
+// Sessions — list
+app.get("/me/sessions", sessionMiddleware, async (c) => {
+  const userId = (c.var as any).userId;
+  const { db } = await import("./db/index.js");
+  const { sessions } = await import("./db/schema.js");
+  const { eq, desc } = await import("drizzle-orm");
+  const rows = await db.select().from(sessions).where(eq(sessions.userId, userId)).orderBy(desc(sessions.createdAt));
+  const currentId = (c.var as any).sessionId;
+  return c.json({ sessions: rows.map(function(s: any) { return { id: s.id, ip: s.ip, userAgent: s.userAgent, createdAt: s.createdAt, current: s.id === currentId }; }) });
+});
+
+// Sessions — revoke
+app.delete("/me/sessions/:id", sessionMiddleware, async (c) => {
+  const userId = (c.var as any).userId;
+  const sessionId = c.req.param("id");
+  const { db } = await import("./db/index.js");
+  const { sessions } = await import("./db/schema.js");
+  const { eq, and } = await import("drizzle-orm");
+  await db.delete(sessions).where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)));
+  return c.json({ ok: true });
+});
+
+// Apple Music — disconnect (per-session in-memory flag)
+app.post("/me/apple/disconnect", sessionMiddleware, async (c) => {
+  const userId = (c.var as any).userId;
+  globalThis._appleDisconnected = (globalThis._appleDisconnected || new Set<string>());
+  (globalThis._appleDisconnected as Set<string>).add(userId);
+  return c.json({ ok: true });
+});
+
 // Serve frontend SPA.
 // Both src/ (tsx dev) and dist/ (compiled prod) sit one level under the project
 // root, where BandRaven.html and br/ live — so the path is the same in both modes.
