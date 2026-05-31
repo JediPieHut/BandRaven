@@ -73,6 +73,9 @@ export async function migrate() {
       );
       CREATE INDEX IF NOT EXISTS idx_releases_user ON releases(user_id);
       CREATE INDEX IF NOT EXISTS idx_releases_artist ON releases(artist_id);
+
+      -- Add columns that may be missing on older deployments (CREATE TABLE IF NOT EXISTS won't add them)
+      ALTER TABLE releases ADD COLUMN IF NOT EXISTS am_embed_url TEXT;
     `);
     console.log("[migrate] Schema up-to-date");
   } finally {
