@@ -262,11 +262,13 @@ library.patch("/library/releases/:id", async (c) => {
 library.post("/library/releases/sync", async (c) => {
   const userId = c.var.userId;
 
-  // Only sync matched artists
+  // Sync all artists — use stored provider IDs for matched ones, name search for the rest
   const artists = await db.select().from(watchlistArtists)
-    .where(and(eq(watchlistArtists.userId, userId), eq(watchlistArtists.matchStatus, "matched")));
+    .where(eq(watchlistArtists.userId, userId));
 
   const total = artists.length;
+  if (!total) return c.json({ ok: true, total: 0, added: 0 });
+
   processReleases(userId, artists).catch(e => console.error("[sync] background error:", e));
   return c.json({ ok: true, total, added: 0 });
 });
@@ -307,12 +309,12 @@ async function processReleases(userId: string, artists: any[]) {
       for (const r of results) {
         const key = normTitle(r.title);
         if (existingKeys.has(key)) {
-          // Merge new deep links into existing release
+          // Merge any new deep links into the existing release row
           const [stored] = await db.select({ id: releases.id, deepLinks: releases.deepLinks })
             .from(releases)
-            .where(and(eq(releases.userId, userId), eq(releases.artistId, artist.id)))
+            .where(and(eq(releases.userId, userId), eq(releases.artistId, artist.id), eq(releases.title, r.title)))
             .limit(1);
-          if (stored && Object.keys(r.deepLinks).length > 0) {
+          if (stored && r.deepLinks && Object.keys(r.deepLinks).length > 0) {
             const merged = { ...(stored.deepLinks as Record<string, string> || {}), ...r.deepLinks };
             await db.update(releases).set({ deepLinks: merged }).where(eq(releases.id, stored.id));
           }

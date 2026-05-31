@@ -169,44 +169,57 @@
   /* ── sync ────────────────────────────────────── */
   var syncing = false;
   function doSync(node) {
-    if (syncing) return; syncing = true;
-    var fab = document.querySelector("#relSyncBtn"); if (fab) fab.classList.add("syncing");
-    state.relView = "loading";
-    var g = document.querySelector("#relGrid"); if (g) g.innerHTML = skeletonHTML();
+    if (syncing) return;
+    syncing = true;
+    var fab = document.querySelector("#relSyncBtn");
+    if (fab) fab.classList.add("syncing");
+    var g = document.querySelector("#relGrid");
+    if (g) g.innerHTML = skeletonHTML();
 
     window.API.startReleaseSync().then(function(res) {
-      var syncTotal = (res && res.total) || 0;
-      // Poll until done or timeout — release syncs take longer than identity matching
-      var attempts = 0;
-      var maxWait = Math.max(20, syncTotal * 3); // ~3s per artist
-      function poll() {
-        attempts++;
-        loadReleases().then(function() {
-          if (attempts < maxWait) {
-            setTimeout(poll, 2000);
-          } else {
-            finishSync(node, fab);
-          }
+      var total = (res && res.total) || 0;
+
+      if (total === 0) {
+        // No artists in library yet
+        return loadReleases().then(function() {
+          doneSync(node, fab, "info", "Add artists to your library to get started");
         });
       }
-      // First result after 3s
-      setTimeout(function() {
+
+      // Poll: re-render the grid after each interval so releases appear as they come in.
+      // Each artist takes ~1-4s on the backend; allow total * 2.5s but cap at 45s.
+      var attempts = 0;
+      var maxAttempts = Math.min(Math.ceil(total * 2.5 / 4), 12) + 2; // polls every 4s
+      function poll() {
         loadReleases().then(function() {
+          state.relView = "ready";
           renderGrid(node);
-          // Keep polling in background
-          setTimeout(poll, 3000);
+          attempts++;
+          if (attempts < maxAttempts) {
+            setTimeout(poll, 4000);
+          } else {
+            doneSync(node, fab, "ok", liveReleases.length + " releases on your radar");
+          }
+        }).catch(function() {
+          doneSync(node, fab, "err", "Could not load releases");
         });
-      }, 3000);
+      }
+      setTimeout(poll, 3500); // first poll after 3.5s
+
     }).catch(function() {
-      finishSync(node, fab);
+      loadReleases().then(function() {
+        state.relView = "ready";
+        renderGrid(node);
+      });
+      doneSync(node, fab, "err", "Sync failed — check your connection");
     });
   }
 
-  function finishSync(node, fab) {
+  function doneSync(node, fab, kind, msg) {
     state.relView = "ready";
     renderGrid(node);
     if (fab) fab.classList.remove("syncing");
-    BR.toast("Sync complete", liveReleases.length + " releases on your radar", "ok");
+    BR.toast(kind === "ok" ? "Sync complete" : kind === "err" ? "Error" : "Library", msg, kind);
     syncing = false;
   }
 
