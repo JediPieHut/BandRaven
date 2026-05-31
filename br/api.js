@@ -91,6 +91,10 @@ window.API = {
       body: JSON.stringify({ candidateIndex: candidateIndex })
     }).then(function(r) { return r.json(); });
   },
+  deleteArtistReleases: function(artistId) {
+    return fetch("/library/artists/" + encodeURIComponent(artistId) + "/releases", { method: "DELETE", credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
   wipeLibrary: function() {
     return fetch("/me/data", { method: "DELETE", credentials: "same-origin" })
       .then(function(r) { return r.json(); });

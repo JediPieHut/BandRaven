@@ -314,6 +314,8 @@
         var links = {};
         det.querySelectorAll(".detail-inp").forEach(function(inp) { if (inp.value.trim()) links[inp.dataset.key] = inp.value.trim(); });
         window.API.updateArtist(id, { matchedLinks: links }).then(function() {
+          // Flush old releases so next sync re-fetches with new URLs
+          window.API.deleteArtistReleases(id).catch(function() {});
           BR.toast("Saved", "", "ok"); loadFromAPI(node);
         });
       };

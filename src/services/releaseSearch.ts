@@ -352,8 +352,6 @@ export async function searchBandcampReleases(artistName: string): Promise<Releas
         } else {
           bcDate = "";
         }
-        // Fallback: if no date could be parsed, use today so it passes the recency filter
-        if (!bcDate) bcDate = new Date().toISOString().slice(0, 10);
 
         return {
           artistName,
