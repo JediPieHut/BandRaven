@@ -103,6 +103,14 @@ window.API = {
     return fetch("/library/artists/" + encodeURIComponent(artistId) + "/releases", { method: "DELETE", credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
+  getArtist: function(artistId) {
+    return fetch('/library/artists/' + encodeURIComponent(artistId), { credentials: 'same-origin' })
+      .then(function(r) { return r.json(); });
+  },
+  getArtistReleases: function(artistId) {
+    return fetch('/library/artists/' + encodeURIComponent(artistId) + '/releases', { credentials: 'same-origin' })
+      .then(function(r) { return r.json(); });
+  },
   wipeLibrary: function() {
     return fetch("/me/data", { method: "DELETE", credentials: "same-origin" })
       .then(function(r) { return r.json(); });

@@ -260,6 +260,34 @@ library.get("/library/artists/search", async (c) => {
   return c.json({ results: [] });
 });
 
+/* ── GET /library/artists/:id ───────────────── */
+library.get("/library/artists/:id", async (c) => {
+  const userId = c.var.userId;
+  const artistId = c.req.param("id");
+  const [artist] = await db.select().from(watchlistArtists)
+    .where(and(eq(watchlistArtists.id, artistId), eq(watchlistArtists.userId, userId)))
+    .limit(1);
+  if (!artist) return c.json({ error: "Not found" }, 404);
+  return c.json({
+    id: artist.id, name: artist.name,
+    matchStatus: artist.matchStatus, matchedProvider: artist.matchedProvider,
+    matchedName: artist.matchedName, matchedArtwork: artist.matchedArtwork,
+    matchedGenre: artist.matchedGenre, matchedLinks: artist.matchedLinks,
+  });
+});
+
+/* ── GET /library/artists/:id/releases ────────── */
+library.get("/library/artists/:id/releases", async (c) => {
+  const userId = c.var.userId;
+  const artistId = c.req.param("id");
+  const rows = await db.select().from(releases)
+    .where(and(eq(releases.userId, userId), eq(releases.artistId, artistId), eq(releases.dismissed, false)))
+    .orderBy(desc(releases.releaseDate))
+    .limit(200);
+  return c.json({ releases: rows });
+});
+
+
 /* ── GET /library/releases ──────────────────── */
 library.get("/library/releases", async (c) => {
   const userId = c.var.userId;
