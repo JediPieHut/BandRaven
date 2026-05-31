@@ -102,10 +102,10 @@
     var cutoffStr = threeMonthsAgo.toISOString().slice(0, 10);
     var visible = liveReleases.filter(function(r) {
       var d = r.releaseDate || r.release_date;
-      if (!d) return false;
-      if (typeof d !== "string") return false;
-      if (d === "undefined" || d === "null" || d === "NaN") return false;
-      if (!d.match(/^\d{4}-\d{2}-\d{2}$/)) return false;
+      if (!d) return true;
+      if (typeof d !== "string") return true;
+      if (d === "undefined" || d === "null" || d === "NaN") return true;
+      if (!d.match(/^\d{4}-\d{2}-\d{2}$/)) return true;
       return d >= cutoffStr;
     });
     if (!visible.length) return emptyHTML();
@@ -256,6 +256,23 @@
     var p = document.querySelector("#syncPanel");
     if (p) { p.style.display = ""; p.innerHTML = html; }
   }
+  function ensurePanel() {
+    var p = document.querySelector("#syncPanel");
+    if (!p) return;
+    if (!p.querySelector(".sync-bar-fill")) {
+      p.style.display = "";
+      p.innerHTML =
+        '<div class="sync-panel">' +
+          '<div class="sync-panel-head">' +
+            '<span class="sync-panel-status"></span>' +
+            '<span class="sync-panel-meta"></span>' +
+          '</div>' +
+          '<div class="sync-bar-track">' +
+            '<div class="sync-bar-fill"></div>' +
+          '</div>' +
+        '</div>';
+    }
+  }
   function hidePanel() {
     var p = document.querySelector("#syncPanel");
     if (p) { p.style.display = "none"; p.innerHTML = ""; }
@@ -263,6 +280,7 @@
 
   function renderPanel(prog, startedAt) {
     if (!prog || prog.phase === "idle") { hidePanel(); return; }
+    ensurePanel();
 
     var pct = prog.total > 0 ? Math.round(Math.min(100, (prog.done / prog.total) * 100)) : 0;
     if (prog.phase === "done") pct = 100;
@@ -290,17 +308,16 @@
             + (eta ? " &middot; " + eta : "")
         : "";
 
-    showPanel(
-      '<div class="sync-panel">' +
-        '<div class="sync-panel-head">' +
-          '<span class="sync-panel-status">' + statusLine + '</span>' +
-          '<span class="sync-panel-meta">' + metaLine + '</span>' +
-        '</div>' +
-        '<div class="sync-bar-track">' +
-          '<div class="sync-bar-fill' + (prog.phase === "done" ? " done" : "") + '" style="width:' + pct + '%"></div>' +
-        '</div>' +
-      '</div>'
-    );
+    var p = document.querySelector("#syncPanel");
+    var status = p && p.querySelector(".sync-panel-status");
+    var meta = p && p.querySelector(".sync-panel-meta");
+    var bar = p && p.querySelector(".sync-bar-fill");
+    if (status) status.innerHTML = statusLine;
+    if (meta) meta.innerHTML = metaLine;
+    if (bar) {
+      bar.style.width = pct + "%";
+      bar.classList.toggle("done", prog.phase === "done");
+    }
   }
 
   function doSync(node) {

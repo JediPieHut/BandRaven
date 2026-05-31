@@ -80,6 +80,7 @@ export async function migrate() {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_secret TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT false;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_verified_at TIMESTAMPTZ;
+      UPDATE releases SET release_date = created_at::date::text WHERE release_date IS NULL;
     `);
     console.log("[migrate] Schema up-to-date");
   } finally {
