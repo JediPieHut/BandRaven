@@ -562,14 +562,24 @@ async function processReleases(userId: string, artists: any[], monthsBack: numbe
       for (const r of results) {
         const key = normTitle(r.title);
         if (existingKeys.has(key)) {
-          // Merge any new deep links into the existing release row
+          // Merge any new deep links into the existing release row, and
+          // backfill the Bandcamp link for releases synced before this feature.
           const [stored] = await db.select({ id: releases.id, deepLinks: releases.deepLinks })
             .from(releases)
             .where(and(eq(releases.userId, userId), eq(releases.artistId, artist.id), eq(releases.title, r.title)))
             .limit(1);
-          if (stored && r.deepLinks && Object.keys(r.deepLinks).length > 0) {
-            const merged = { ...(stored.deepLinks as Record<string, string> || {}), ...r.deepLinks };
-            await db.update(releases).set({ deepLinks: merged }).where(eq(releases.id, stored.id));
+          if (stored) {
+            const storedLinks = (stored.deepLinks as Record<string, string>) || {};
+            let merged = { ...storedLinks, ...(r.deepLinks as Record<string, string> || {}) };
+            if (!merged.bandcamp) {
+              try {
+                const found = await findBandcampRelease(r.artistName, r.title);
+                if (found) { merged.bandcamp = found.url; merged.bc_album_id = found.albumId; }
+              } catch { /* non-fatal */ }
+            }
+            if (Object.keys(merged).length > 0) {
+              await db.update(releases).set({ deepLinks: merged }).where(eq(releases.id, stored.id));
+            }
           }
           continue;
         }
@@ -578,6 +588,19 @@ async function processReleases(userId: string, artists: any[], monthsBack: numbe
         // Bandcamp search returns no artwork; we need to fetch each individually.
         let coverUrl = r.coverUrl;
         const links = r.deepLinks as Record<string, string>;
+
+        // Bandcamp-first: find the Bandcamp link + album id before inserting so
+        // the expanded card can use Bandcamp's embedded player from first open.
+        if (!links.bandcamp) {
+          try {
+            const found = await findBandcampRelease(r.artistName, r.title);
+            if (found) {
+              links.bandcamp = found.url;
+              links.bc_album_id = found.albumId;
+            }
+          } catch { /* non-fatal */ }
+        }
+
         if (!coverUrl) {
           if (links.bandcamp) {
             try {
