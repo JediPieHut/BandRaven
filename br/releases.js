@@ -20,7 +20,7 @@
   /* ── grouping ────────────────────────────────── */
   function monthKey(d) { return (d || "").slice(0, 7) || "0000-00"; }
   function monthLabel(k) {
-    if (k === "0000-00") return "Undated";
+    if (k === "0000-00") return "Releases";
     var parts = k.split("-");
     var M = ["January","February","March","April","May","June","July","August","September","October","November","December"];
     return (M[+parts[1] - 1] || "") + " " + parts[0];
@@ -94,7 +94,14 @@
       (groups[k] = groups[k] || []).push(r);
     });
     var i = 0, html = "";
-    Object.keys(groups).sort().reverse().forEach(function(k) {
+    // Sort dated groups newest-first; put undated group ("0000-00") first
+    // since those are freshly synced Bandcamp releases with no date metadata
+    var keys = Object.keys(groups).sort(function(a, b) {
+      if (a === "0000-00") return -1;
+      if (b === "0000-00") return 1;
+      return a < b ? 1 : a > b ? -1 : 0; // descending date
+    });
+    keys.forEach(function(k) {
       html += '<div class="rel-group"><div class="rel-group-head"><h2>' + monthLabel(k) + '</h2><span class="ct mono">' + groups[k].length + '</span></div>' +
         '<div class="rel-grid">' + groups[k].map(function(r) { return cardHTML(r, i++); }).join("") + '</div></div>';
     });
@@ -175,6 +182,7 @@
 
   /* ── sync + live progress ────────────────────── */
   var syncing = false;
+  var _progressInterval = null;
 
   function setSyncBtn(loading) {
     var btn = document.querySelector("#relSyncBtn");
@@ -271,6 +279,8 @@
           renderPanel(prog, startedAt);
           if (prog.phase === "done") {
             clearInterval(relPollTimer);
+            clearInterval(_progressInterval);
+            _progressInterval = null;
             done = true;
             loadReleases().then(function() {
               state.relView = "ready";
@@ -292,18 +302,21 @@
         }).catch(function() {});
       }
 
-      // Poll progress frequently; poll releases less often
+      // Poll progress every 1.5s; poll releases every 6s so cards appear as they're found
       var progressInterval = setInterval(pollProgress, 1500);
       relPollTimer = setInterval(function() {
         if (done) { clearInterval(relPollTimer); return; }
         loadReleases().then(function() { state.relView = "ready"; renderGrid(node); });
       }, 6000);
 
+      // Store interval ref so the done handler can clear it
+      _progressInterval = progressInterval;
+
       // Safety timeout — give up after max(90s, total*6s)
       var maxMs = Math.max(90000, total * 6000);
       setTimeout(function() {
         if (!done) {
-          clearInterval(progressInterval);
+          clearInterval(_progressInterval); _progressInterval = null;
           clearInterval(relPollTimer);
           hidePanel();
           loadReleases().then(function() { state.relView = "ready"; renderGrid(node); });
