@@ -96,17 +96,16 @@
 
   function gridHTML() {
     if (!liveReleases.length) return emptyHTML();
-    var mb = (BR.state._settings && BR.state._settings.monthsBack) || 3;
-    var cutoff = new Date();
-    cutoff.setMonth(cutoff.getMonth() - mb);
-    cutoff.setHours(0, 0, 0, 0);
-    var cutoffStr = cutoff.toISOString().slice(0, 10);
+    var threeMonthsAgo = new Date();
+    threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+    threeMonthsAgo.setHours(0, 0, 0, 0);
+    var cutoffStr = threeMonthsAgo.toISOString().slice(0, 10);
     var visible = liveReleases.filter(function(r) {
       var d = r.releaseDate || r.release_date;
-      // Require a real date inside the sync window — undated rows can't be
-      // grouped into a month and must not show up as a stray "Releases" pile.
-      if (!d || typeof d !== "string") return false;
-      if (!d.match(/^\d{4}-\d{2}-\d{2}$/)) return false;
+      if (!d) return true;
+      if (typeof d !== "string") return true;
+      if (d === "undefined" || d === "null" || d === "NaN") return true;
+      if (!d.match(/^\d{4}-\d{2}-\d{2}$/)) return true;
       return d >= cutoffStr;
     });
     if (!visible.length) return emptyHTML();
@@ -427,12 +426,20 @@
     var rel = liveReleases.find(function(r) { return r.id === id; });
     if (!rel) return;
 
+    BR.player.openSheetId = id;
+
+    BR.player.openSheetId = id;
+
     // Show sheet immediately with loading state
     BR.openSheet(sheetLoadingHTML(rel));
     document.getElementById("sheetClose").onclick = BR.closeSheet;
     document.getElementById("scrim").onclick = BR.closeSheet;
 
+    // If this release is already loaded in the player dock, re-expand it at once
+    if (BR.player.cur && BR.player.cur.id === id) BR.player.setExpanded(true);
+
     // Fetch enriched detail (lazy-resolves tracklist + Bandcamp embed)
+    if (BR.player.cur && BR.player.cur.id === id) BR.player.setExpanded(true);
     window.API.getRelease(id).then(function(res) {
       var enriched = res.release || rel;
       // Keep cover from local cache if server didn't return one
@@ -452,8 +459,9 @@
           '<h2>' + esc(rel.title) + '</h2>' +
           '<div class="by">' + esc(rel.artistName || rel.artist_name || "") + '</div>' +
         '</div>' +
-        '<div class="sheet-player" style="display:flex;align-items:center;justify-content:center;min-height:80px">' +
-          '<span style="color:var(--text-4);font-size:13px">Loading…</span>' +
+        '<div class="sheet-loading" style="display:flex;align-items:center;gap:8px;color:var(--text-4);font-size:13px;padding:8px 0">' +
+          '<span class="spin" style="width:14px;height:14px;border:2px solid var(--line-3);border-top-color:var(--accent);border-radius:50%;display:inline-block;animation:spin 700ms linear infinite"></span>' +
+          'Loading…' +
         '</div>' +
       '</div>';
   }
@@ -544,12 +552,10 @@
           sourceChips.join("") +
         '</div>' +
         actionHTML +
-        (playerHTML ? '<div class="sheet-player">' + playerHTML + '</div>' : '') +
         // Deep links row
         '<div class="sheet-links">' +
-          // Bandcamp first — it's the preferred listening + buying destination
-          (bandcampUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(bandcampUrl) + '" target="_blank">' + (IC.bandcamp || "") + ' Bandcamp</a>' : "") +
           (appleUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(appleUrl) + '" target="_blank">' + (IC.apple || "") + ' Apple Music</a>' : "") +
+          (bandcampUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(bandcampUrl) + '" target="_blank">' + (IC.bandcamp || "") + ' Bandcamp</a>' : "") +
           (discogsUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(discogsUrl) + '" target="_blank">' + (IC.discogs || "") + ' Discogs</a>' : "") +
           (beatportUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(beatportUrl) + '" target="_blank"><span style="font-size:11px">BP</span> Beatport</a>' : "") +
         '</div>' +
@@ -564,6 +570,15 @@
     sheet.innerHTML = html;
     document.getElementById("sheetClose").onclick = BR.closeSheet;
     document.getElementById("scrim").onclick = BR.closeSheet;
+
+    // Route the embedded player into the persistent dock so it survives the card
+    // being collapsed. If there's no embed, just re-expand the dock when it's
+    // already showing this release.
+    if (playerHTML) BR.player.showEmbed(rel, playerHTML);
+    else BR.player.syncOpen(rel.id);
+
+    if (playerHTML) BR.player.showEmbed(rel, playerHTML);
+    else BR.player.syncOpen(rel.id);
 
     // Dismiss handler
     var dismissBtn = document.getElementById("sheetDismiss");
@@ -664,23 +679,14 @@
       if (s2) s2.textContent = "In playlist queue";
     };
 
-    // 30s preview player (uses module-scoped sheetAudio so playback survives sheet swaps)
-    $$(".track-playable", sheet).forEach(function(row) {
-      row.onclick = function(e) {
-        if (e.target.closest(".track-play")) {
-          e.stopPropagation();
-          var url = row.dataset.preview;
-          if (sheetAudio) { sheetAudio.pause(); sheetAudio = null; state.nowPlaying = null; BR.renderRail(); $$(".track-playable.playing", sheet).forEach(function(r) { r.classList.remove("playing"); }); }
-          if (row.classList.contains("playing")) { row.classList.remove("playing"); state.nowPlaying = null; BR.renderRail(); return; }
-          sheetAudio = new Audio(url);
-          sheetAudio.play();
-          row.classList.add("playing");
-          state.nowPlaying = { id: rel.id, artist: rel.artistName || rel.artist_name || "", title: rel.title, coverUrl: rel.coverUrl || null };
-          BR.renderRail();
-          sheetAudio.onended = function() { row.classList.remove("playing"); sheetAudio = null; state.nowPlaying = null; BR.renderRail(); };
-        }
-      };
-    });
+    // 30s preview clips → routed through the persistent player dock so they keep    // playing (with the track title shown) when the card is collapsed.    $$(".track-playable", sheet).forEach(function(row) {      row.onclick = function(e) {        if (!e.target.closest(".track-play")) return;        e.stopPropagation();        var url = row.dataset.preview;        var name = (row.querySelector(".track-name") || {}).textContent || "";        var isCurrent = BR.player.cur && BR.player.cur.kind === "preview" &&          BR.player.cur.id === rel.id && BR.player.cur.track === name && BR.player.audio;        if (isCurrent) { BR.player.togglePreview(); return; }        $$(".track-playable.playing", sheet).forEach(function(r) { r.classList.remove("playing"); });        row.classList.add("playing");        BR.player.playPreview(rel, name, url);      };    });    // Keep the currently-playing track highlighted when the card is re-opened.    if (BR.player.cur && BR.player.cur.kind === "preview" && BR.player.cur.id === rel.id && BR.player.playing) {      $$(".track-playable", sheet).forEach(function(row) {        var name = (row.querySelector(".track-name") || {}).textContent || "";        if (name === BR.player.cur.track) row.classList.add("playing");      });    }
+    // Keep the currently-playing track highlighted when the card is re-opened.
+    if (BR.player.cur && BR.player.cur.kind === "preview" && BR.player.cur.id === rel.id && BR.player.playing) {
+      $$(".track-playable", sheet).forEach(function(row) {
+        var name = (row.querySelector(".track-name") || {}).textContent || "";
+        if (name === BR.player.cur.track) row.classList.add("playing");
+      });
+    }
   }
   BR.openReleaseDetail = openDetail;
 })();

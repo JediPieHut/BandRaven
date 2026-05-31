@@ -1,0 +1,11 @@
+diff a/BandRaven.html b/BandRaven.html	(rejected hunks)
+@@ -52,6 +52,9 @@
+   <div id="scrim"></div>
+   <aside class="sheet" id="sheet" aria-hidden="true"></aside>
+ 
++  <!-- persistent player dock (mini-bar ↔ expanded card footer) -->
++  <div id="playerDock" aria-hidden="true"></div>
++
+   <!-- toasts -->
+   <div id="toasts"></div>
+ </div>
