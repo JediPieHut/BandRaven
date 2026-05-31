@@ -318,6 +318,74 @@ export async function searchDiscogsReleases(artistName: string, artistId?: numbe
 // Uses Bandcamp's public autocomplete API (same endpoint the site uses).
 // The API returns the numeric album ID directly — no page fetch needed.
 
+// Build a usable album URL from a Bandcamp autocomplete result row.
+function bandcampUrlFromResult(r: any): string {
+  const rawPath = (r.item_url_path as string).split("?")[0];
+  if (rawPath.startsWith("http")) return rawPath;
+  const rootRaw = (r.item_url_root as string).replace(/^https?:\/\//, "").replace(/\/$/, "");
+  const hostname = rootRaw.includes(".") ? rootRaw : `${rootRaw}.bandcamp.com`;
+  return `https://${hostname}${rawPath}`;
+}
+
+/**
+ * Find the Bandcamp album that matches a SPECIFIC release (artist + title),
+ * so the expanded card can use Bandcamp's embedded player. Returns the album
+ * URL and numeric album ID (which the embed player needs) when a confident
+ * match is found. Searches by "artist title" and matches on the album title,
+ * which is far more reliable than the artist-only top-albums search.
+ */
+export async function findBandcampRelease(
+  artistName: string,
+  title: string
+): Promise<{ url: string; albumId: string } | null> {
+  try {
+    const res = await fetch(
+      "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "User-Agent": UA },
+        body: JSON.stringify({
+          search_text: `${artistName} ${title}`.trim(),
+          search_filter: "a", // albums only
+          full_page: false,
+          fan_id: null,
+        }),
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    if (!res.ok) return null;
+    const data = await res.json() as { auto?: { results?: any[] } };
+    const results = data.auto?.results ?? [];
+
+    const artistNorm = norm(artistName);
+    const titleNorm = norm(title);
+
+    const candidates = results.filter((r: any) =>
+      r.type === "a" && r.id && r.item_url_path && r.item_url_root
+    );
+
+    // Prefer an exact title match by the right artist, then a fuzzy contains.
+    const scored = candidates.map((r: any) => {
+      const bandNorm = norm(r.band_name || "");
+      const nameNorm = norm(r.name || "");
+      const artistOk = !bandNorm || bandNorm.includes(artistNorm) || artistNorm.includes(bandNorm);
+      let score = -1;
+      if (nameNorm === titleNorm) score = 2;
+      else if (nameNorm.includes(titleNorm) || titleNorm.includes(nameNorm)) score = 1;
+      if (!artistOk) score = -1;
+      return { r, score };
+    }).filter((x: any) => x.score >= 0)
+      .sort((a: any, b: any) => b.score - a.score);
+
+    const best = scored[0]?.r;
+    if (!best) return null;
+    return { url: bandcampUrlFromResult(best), albumId: String(best.id) };
+  } catch (e) {
+    console.warn("[bandcamp] findRelease error:", e);
+    return null;
+  }
+}
+
 export async function searchBandcampReleases(artistName: string): Promise<ReleaseResult[]> {
   try {
     const res = await fetch(
@@ -351,15 +419,7 @@ export async function searchBandcampReleases(artistName: string): Promise<Releas
       .slice(0, 5)
       .map((r: any) => {
         // item_url_path can be either a full URL or just a path — handle both
-        const rawPath = (r.item_url_path as string).split("?")[0];
-        let url: string;
-        if (rawPath.startsWith("http")) {
-          url = rawPath; // already a full URL
-        } else {
-          const rootRaw = (r.item_url_root as string).replace(/^https?:\/\//, "").replace(/\/$/, "");
-          const hostname = rootRaw.includes(".") ? rootRaw : `${rootRaw}.bandcamp.com`;
-          url = `https://${hostname}${rawPath}`;
-        }
+        const url = bandcampUrlFromResult(r);
         const albumId = String(r.id);
         // Try to extract release date from Bandcamp API response fields
         var bcDate = (r.release_date || r.publish_date || r.date || "").toString().trim();

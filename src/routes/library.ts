@@ -6,7 +6,7 @@ import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases, releaseCatalog } from "../db/schema.js";
 import { eq, and, desc, inArray, gte } from "drizzle-orm";
-import { searchAllReleases, resolveBandcampEmbed, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, type ReleaseResult } from "../services/releaseSearch.js";
+import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
@@ -290,6 +290,21 @@ library.get("/library/releases/:id", async (c) => {
   const links = { ...(rel.deepLinks as Record<string, string> || {}) };
   let tracks = rel.tracks || [];
   let updated = false;
+
+  // Bandcamp-first: if this release has no Bandcamp link yet, actively hunt for
+  // the matching album so the card can use Bandcamp's embedded player (the best
+  // listening experience) rather than falling back to Apple Music.
+  if (!links.bandcamp && rel.artistName && rel.title) {
+    try {
+      const found = await findBandcampRelease(rel.artistName, rel.title);
+      if (found) {
+        links.bandcamp = found.url;
+        links.bc_album_id = found.albumId;
+        await db.update(releases).set({ deepLinks: links }).where(eq(releases.id, releaseId));
+        updated = true;
+      }
+    } catch { /* non-fatal */ }
+  }
 
   // Lazily resolve Bandcamp album ID from page if missing
   if (links.bandcamp && !links.bc_album_id) {
