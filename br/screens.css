@@ -353,10 +353,10 @@
 .lib-row.sel .lib-check svg { opacity: 1; }
 .lib-name { font-size: 13.5px; font-weight: 500; min-width: 0; }
 .lib-name .prov { display: inline-flex; vertical-align: -2px; margin-left: 6px; width: 13px; height: 13px; opacity: 0.7; }
-.lib-edit-btn { width: 22px; height: 22px; flex: 0 0 22px; border-radius: 99px; border: none; background: transparent; color: var(--text-4); cursor: pointer; display: grid; place-items: center; opacity: 0; transition: all 140ms var(--ease); padding: 0; margin-left: 2px; }
-.lib-row:hover .lib-edit-btn { opacity: 1; }
-.lib-edit-btn:hover { background: var(--surface-3); color: var(--text); }
-.lib-edit-btn svg { width: 12px; height: 12px; }
+.lib-edit-btn { width: 26px; height: 26px; flex: 0 0 26px; border-radius: 99px; border: none; background: transparent; color: var(--text-3); cursor: pointer; display: grid; place-items: center; opacity: 0; transition: all 140ms var(--ease); padding: 0; margin-left: auto; }
+.lib-row:hover .lib-edit-btn, .lib-row.expanded .lib-edit-btn { opacity: 1; }
+.lib-edit-btn:hover { background: var(--accent); color: #fff; }
+.lib-edit-btn svg { width: 14px; height: 14px; }
 .lib-spark { width: 64px; height: 22px; flex: 0 0 64px; margin-left: auto; }
 .lib-spark polyline { transition: stroke 200ms var(--ease); }
 .lib-row:hover .lib-spark polyline { stroke: var(--accent); }

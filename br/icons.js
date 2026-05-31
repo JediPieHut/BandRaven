@@ -38,6 +38,7 @@ window.IC = (function () {
     bandcamp: s('<rect x="3.5" y="7" width="17" height="10" rx="1.5"/><path d="M9 9.5 6.5 14.5h6L15 9.5Z" fill="currentColor" stroke="none"/>'),
     discogs: s('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.1" fill="currentColor"/>'),
     beatport: s('<circle cx="12" cy="12" r="9"/><path d="M9 8v8M9 12a3 3 0 1 0 3 3"/>'),
+    pencil: s('<path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/>'),
     raven: s('<path d="M4 14c0-3 2-6 5.5-6.5C11 5 13.5 4 16 5c-1 .5-1.5 1.2-1.5 1.2S17 6 18.5 7.5c-1 0-1.5.3-1.5.3s2.2.7 2.5 3c-1.2-1-2.2-1-2.2-1 .8 1.2.4 2.7-.8 3.7-2 1.7-5 1.8-7 .3l-2 2.2.4-2.4C5 16 4 15 4 14Z" fill="currentColor" stroke="none"/><circle cx="13.4" cy="9" r=".7" fill="var(--bg)" stroke="none"/>'),
   };
 })();

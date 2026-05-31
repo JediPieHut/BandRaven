@@ -18,11 +18,13 @@
           (item.matchedName || item.matched_name ? ' <span style="color:var(--text-3);font-size:11px">\u2192 ' + esc(item.matchedName || item.matched_name) + '</span>' : "") +
           (pIcon ? '<span class="prov">' + prov(pIcon) + '</span>' : "") +
         '</span>' +
-        '<button class="lib-edit-btn" title="Edit links" data-id="' + esc(item.id || "") + '">' + (IC.settings || IC.grip) + '</button>' +
         '<span class="lib-status"><span class="chip ' + cls + '"><span class="dot"></span>' + label + '</span></span>' +
+        '<button class="lib-edit-btn" title="Edit links" data-id="' + esc(item.id || "") + '">' + IC.pencil + '</button>' +
       '</div>' +
       '<div class="lib-detail" style="display:none;padding:0 12px 12px 44px;border-bottom:1px solid var(--line)">' +
         '<div style="display:flex;flex-direction:column;gap:8px;max-width:480px">' +
+          '<div style="display:flex;align-items:center;gap:8px"><span style="width:20px;text-align:center">' + (IC.user || '&nbsp;') + '</span><span style="font-size:11px;width:80px;color:var(--text-3)">Name</span>' +
+            '<input class="input detail-inp" data-key="name" value="' + esc(item.name) + '" placeholder="Artist name" style="width:200px;height:30px;font-size:12px;display:none" /></div>' +
           '<div style="display:flex;align-items:center;gap:8px"><span style="width:20px;text-align:center">' + IC.apple + '</span><span style="font-size:11px;width:80px;color:var(--text-3)">Apple Music</span>' +
             (links.apple_music ? '<a href="' + esc(links.apple_music) + '" target="_blank" style="font-size:13px;color:var(--accent);text-decoration:underline;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(links.apple_music) + '</a>' : '<span style="font-size:13px;color:var(--text-4);flex:1">—</span>') +
             '<input class="input detail-inp" data-key="apple_music" value="' + esc(links.apple_music || "") + '" placeholder="https://music.apple.com/..." style="width:200px;height:30px;font-size:12px;display:none" /></div>' +
@@ -313,7 +315,9 @@
         var id = save.dataset.id;
         var links = {};
         det.querySelectorAll(".detail-inp").forEach(function(inp) { if (inp.value.trim()) links[inp.dataset.key] = inp.value.trim(); });
-        window.API.updateArtist(id, { matchedLinks: links }).then(function() {
+        var nameInp = det.querySelector(".detail-inp[data-key=name]"); var newName = nameInp ? nameInp.value.trim() : "";
+        var payload = { matchedLinks: links }; if (newName) payload.name = newName;
+        window.API.updateArtist(id, payload).then(function() {
           // Flush old releases so next sync re-fetches with new URLs
           window.API.deleteArtistReleases(id).catch(function() {});
           BR.toast("Saved", "", "ok"); loadFromAPI(node);

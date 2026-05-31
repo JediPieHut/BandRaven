@@ -79,12 +79,13 @@ const updateArtistSchema = z.object({
   matchedLinks: z.record(z.string(), z.string()).optional(),
   bandcampUrl: z.string().max(2048).optional(),
   matchedName: z.string().max(256).optional(),
+  name: z.string().max(256).optional(),
 });
 
 library.patch("/library/artists/:id", zValidator("json", updateArtistSchema), async (c) => {
   const userId = c.var.userId;
   const artistId = c.req.param("id");
-  const { matchedLinks, bandcampUrl, matchedName } = c.req.valid("json");
+  const { matchedLinks, bandcampUrl, matchedName, name } = c.req.valid("json");
 
   const [artist] = await db.select({ id: watchlistArtists.id, matchedLinks: watchlistArtists.matchedLinks })
     .from(watchlistArtists)
@@ -98,6 +99,8 @@ library.patch("/library/artists/:id", zValidator("json", updateArtistSchema), as
   if (matchedLinks) links = { ...links, ...matchedLinks };
   if (bandcampUrl) links.bandcamp = bandcampUrl;
   update.matchedLinks = links;
+  if (name) update.name = name;
+  if (bandcampUrl) links.bandcamp = bandcampUrl;
   if (matchedName) update.matchedName = matchedName;
 
   await db.update(watchlistArtists).set(update).where(eq(watchlistArtists.id, artistId));
