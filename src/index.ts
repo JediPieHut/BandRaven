@@ -142,13 +142,29 @@ app.get("/me/2fa", sessionMiddleware, async (c) => {
   });
 });
 
+function encodeBase32(bytes: Buffer): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0, value = 0, output = "";
+  for (let i = 0; i < bytes.length; i++) {
+    value = (value << 8) | bytes[i];
+    bits += 8;
+    while (bits >= 5) {
+      output += alphabet[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) output += alphabet[(value << (5 - bits)) & 31];
+  return output;
+}
+
 // 2FA — setup (generate secret)
 app.post("/me/2fa/setup", sessionMiddleware, async (c) => {
   const userId = (c.var as any).userId;
   const user = (c.var as any).user;
   if (user.twoFactorEnabled) return c.json({ error: "2FA already enabled" }, 400);
   const crypto = await import("node:crypto");
-  const secret = crypto.randomBytes(20).toString("base32").replace(/=/g, "");
+  const secretBytes = crypto.randomBytes(20);
+  const secret = encodeBase32(secretBytes);
   const { db } = await import("./db/index.js");
   const { users } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
@@ -223,8 +239,8 @@ app.delete("/me/sessions/:id", sessionMiddleware, async (c) => {
 // Apple Music — disconnect (per-session in-memory flag)
 app.post("/me/apple/disconnect", sessionMiddleware, async (c) => {
   const userId = (c.var as any).userId;
-  globalThis._appleDisconnected = (globalThis._appleDisconnected || new Set<string>());
-  (globalThis._appleDisconnected as Set<string>).add(userId);
+  (globalThis as any)._appleDisconnected = (globalThis as any)._appleDisconnected || new Set<string>();
+  ((globalThis as any)._appleDisconnected as Set<string>).add(userId);
   return c.json({ ok: true });
 });
 
