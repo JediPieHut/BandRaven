@@ -55,6 +55,18 @@ window.API = {
     return fetch("/library/releases/sync", { method: "POST", credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
+  /* ── releases detail ─────────────────────────── */
+  getRelease: function(id) {
+    return fetch("/library/releases/" + encodeURIComponent(id), { credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
+  dismissRelease: function(id) {
+    return fetch("/library/releases/" + encodeURIComponent(id), {
+      method: "PATCH", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dismissed: true })
+    }).then(function(r) { return r.json(); });
+  },
   /* ── artist matching ────────────────────────── */
   syncArtists: function() {
     return fetch("/library/artists/sync", { method: "POST", credentials: "same-origin" })

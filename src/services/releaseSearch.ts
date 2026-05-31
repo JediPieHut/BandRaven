@@ -1,11 +1,12 @@
 /**
- * Apple Music + Discogs release search for artist matching.
- * Searches both providers for new releases (last 3 months).
+ * Multi-source release search: Apple Music, Discogs, Bandcamp, Beatport deep link.
+ * Ported and adapted from BandBridge.
  */
 
 const APPLE_API = "https://api.music.apple.com";
+const UA = "BandRaven/2.0 (+https://bandraven.com)";
 
-interface ReleaseResult {
+export interface ReleaseResult {
   artistName: string;
   title: string;
   releaseDate: string;
@@ -18,6 +19,43 @@ interface ReleaseResult {
   tracks: Array<{ n: number; name: string; dur?: string; previewUrl?: string }>;
   amEmbedUrl: string | null;
 }
+
+// ── Utilities ────────────────────────────────────────────────
+
+function norm(s: string): string {
+  return s.toLowerCase().normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function formatMs(ms: number): string {
+  const sec = Math.round(ms / 1000);
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+}
+
+function extractAppleArtistId(url: string | null | undefined): string | null {
+  if (!url) return null;
+  // https://music.apple.com/{sf}/artist/{name}/{id}
+  const m = url.match(/\/artist\/[^/]+\/(\d+)/);
+  if (m) return m[1];
+  const m2 = url.match(/\/(\d{5,})\/?$/);
+  return m2 ? m2[1] : null;
+}
+
+function extractAppleCatalogId(embedOrAppleUrl: string | null | undefined): string | null {
+  if (!embedOrAppleUrl) return null;
+  const m = embedOrAppleUrl.match(/\/album\/(?:[^/]+\/)?(\d+)/);
+  return m ? m[1] : null;
+}
+
+function appleReleaseType(attrs: any): string {
+  if (attrs.isSingle) return "Single";
+  const name = (attrs.name || "").toLowerCase();
+  if (name.includes(" ep") || name.endsWith("ep")) return "EP";
+  return "Album";
+}
+
+// ── Apple Music token ────────────────────────────────────────
 
 export async function getAppleDevToken(): Promise<string | null> {
   const teamId = process.env.APPLE_TEAM_ID;
@@ -32,9 +70,7 @@ export async function getAppleDevToken(): Promise<string | null> {
       const fs = await import("node:fs");
       keyPem = fs.readFileSync(keyPath, "utf-8");
     }
-    // Clean PEM
     keyPem = keyPem.trim().replace(/^['"]|['"]$/g, "").replace(/\\n/g, "\n").trim();
-    // Try base64 decode if not valid PEM
     if (!keyPem.includes("BEGIN PRIVATE KEY")) {
       try {
         const decoded = Buffer.from(keyPem, "base64").toString("utf-8");
@@ -43,30 +79,79 @@ export async function getAppleDevToken(): Promise<string | null> {
     }
     if (!keyPem.includes("BEGIN PRIVATE KEY")) throw new Error("Invalid PEM");
 
-    // Simple JWT signing for ES256
     const { SignJWT } = await import("jose");
     const privateKey = await import("node:crypto").then(c =>
       c.createPrivateKey({ key: keyPem, format: "pem", type: "pkcs8" })
     );
-
-    const token = await new SignJWT({})
+    return new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: keyId })
-      .setIssuer(teamId)
-      .setIssuedAt()
-      .setExpirationTime("150d")
+      .setIssuer(teamId).setIssuedAt().setExpirationTime("150d")
       .sign(privateKey);
-
-    return token;
   } catch (e) {
-    console.warn("[appleMusic] dev token error:", e);
+    console.warn("[apple] dev token error:", e);
     return null;
   }
 }
 
-export async function searchAppleReleases(artistName: string): Promise<ReleaseResult[]> {
+// ── Apple Music — releases by artist ID ─────────────────────
+
+async function fetchAppleAlbumsByArtistId(artistId: string, artistName: string): Promise<ReleaseResult[]> {
   const token = await getAppleDevToken();
   if (!token) return [];
 
+  const cutoff = new Date();
+  cutoff.setMonth(cutoff.getMonth() - 6);
+  const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de").split(",").map(s => s.trim());
+
+  for (const sf of storefronts) {
+    try {
+      const res = await fetch(
+        `${APPLE_API}/v1/catalog/${sf}/artists/${artistId}/albums?limit=25`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (!res.ok) continue;
+      const data = await res.json();
+      const albums = data.data || [];
+
+      const results: ReleaseResult[] = albums
+        .filter((a: any) => {
+          if (a.attributes?.isCompilation) return false;
+          const rd = a.attributes?.releaseDate ? new Date(a.attributes.releaseDate) : null;
+          return !rd || rd >= cutoff;
+        })
+        .map((a: any) => {
+          const catalogId = a.id || "";
+          return {
+            artistName,
+            title: a.attributes?.name || "Unknown",
+            releaseDate: a.attributes?.releaseDate?.slice(0, 10) || "",
+            releaseType: appleReleaseType(a.attributes || {}),
+            source: "apple_music",
+            coverUrl: a.attributes?.artwork?.url?.replace("{w}", "600").replace("{h}", "600") || null,
+            label: a.attributes?.recordLabel || null,
+            genre: a.attributes?.genreNames?.[0] || null,
+            deepLinks: { apple_music: a.attributes?.url || `https://music.apple.com/${sf}/album/${catalogId}` },
+            amEmbedUrl: catalogId ? `https://embed.music.apple.com/${sf}/album/${catalogId}` : null,
+            tracks: [],
+          };
+        });
+
+      if (results.length > 0) return results;
+    } catch { continue; }
+  }
+  return [];
+}
+
+// ── Apple Music — fallback name search ──────────────────────
+
+export async function searchAppleReleases(artistName: string, artistId?: string | null): Promise<ReleaseResult[]> {
+  if (artistId) return fetchAppleAlbumsByArtistId(artistId, artistName);
+
+  const token = await getAppleDevToken();
+  if (!token) return [];
+
+  const cutoff = new Date();
+  cutoff.setMonth(cutoff.getMonth() - 6);
   const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de").split(",").map(s => s.trim());
 
   for (const sf of storefronts) {
@@ -76,134 +161,317 @@ export async function searchAppleReleases(artistName: string): Promise<ReleaseRe
         { headers: { Authorization: `Bearer ${token}` } }
       );
       if (!res.ok) continue;
-
       const data = await res.json();
       const albums = data.results?.albums?.data || [];
-      const now = new Date();
-      const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 3, now.getDate());
 
-      return albums
+      const results: ReleaseResult[] = albums
         .filter((a: any) => {
           if (!a.attributes?.releaseDate) return false;
           const rd = new Date(a.attributes.releaseDate);
-          return rd >= threeMonthsAgo && rd <= now;
+          return rd >= cutoff && rd <= new Date();
         })
         .map((a: any) => {
           const catalogId = a.id || "";
-          const storefront = sf;
           return {
             artistName,
             title: a.attributes?.name || "Unknown",
             releaseDate: a.attributes?.releaseDate?.slice(0, 10) || "",
-            releaseType: a.attributes?.isSingle ? "Single" : "EP",
+            releaseType: appleReleaseType(a.attributes || {}),
             source: "apple_music",
             coverUrl: a.attributes?.artwork?.url?.replace("{w}", "600").replace("{h}", "600") || null,
             label: a.attributes?.recordLabel || null,
             genre: a.attributes?.genreNames?.[0] || null,
             deepLinks: { apple_music: a.attributes?.url || `https://music.apple.com/${sf}/album/${catalogId}` },
-            amEmbedUrl: `https://embed.music.apple.com/${sf}/album/${catalogId}`,
+            amEmbedUrl: catalogId ? `https://embed.music.apple.com/${sf}/album/${catalogId}` : null,
             tracks: [],
           };
         });
-    } catch (e) {
-      continue;
-    }
-  }
 
+      if (results.length > 0) return results;
+    } catch { continue; }
+  }
   return [];
 }
 
-export async function searchDiscogsReleases(artistName: string): Promise<ReleaseResult[]> {
+// ── Discogs — releases by artist ID ─────────────────────────
+
+async function fetchDiscogsArtistReleases(artistId: number, artistName: string): Promise<ReleaseResult[]> {
   const token = process.env.DISCOGS_TOKEN;
   if (!token) return [];
 
+  const cutoffYear = new Date().getFullYear() - 2;
+
   try {
-    // First search for the artist to get their ID
-    const searchRes = await fetch(
-      `https://api.discogs.com/database/search?type=artist&q=${encodeURIComponent(artistName)}&per_page=1`,
-      {
-        headers: {
-          Authorization: `Discogs token=${token}`,
-          "User-Agent": "BandRaven/2.0 (+https://bandraven.com)",
-        },
-      }
-    );
-    if (!searchRes.ok) return [];
-
-    const searchData = await searchRes.json();
-    const artistId = searchData.results?.[0]?.id;
-    if (!artistId) return [];
-
-    // Get artist releases
-    const releasesRes = await fetch(
+    const res = await fetch(
       `https://api.discogs.com/artists/${artistId}/releases?per_page=25&sort=year&sort_order=desc`,
-      {
-        headers: {
-          Authorization: `Discogs token=${token}`,
-          "User-Agent": "BandRaven/2.0 (+https://bandraven.com)",
-        },
-      }
+      { headers: { Authorization: `Discogs token=${token}`, "User-Agent": UA } }
     );
-    if (!releasesRes.ok) return [];
+    if (!res.ok) return [];
+    const data = await res.json();
 
-    const releasesData = await releasesRes.json();
-    const releases = releasesData.releases || [];
-    const now = new Date();
-    const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 3, now.getDate());
-
-    return releases
+    return (data.releases || [])
       .filter((r: any) => {
-        if (!r.year) return false;
-        // Discogs only has year, approximate filtering
-        const releaseYear = parseInt(r.year);
-        return releaseYear >= now.getFullYear() && (releaseYear > now.getFullYear() - 1 || true); // Include current year
+        if (!r.year || parseInt(r.year) < cutoffYear) return false;
+        const role = (r.role || "").toLowerCase();
+        return !role || role === "main" || role === "";
       })
-      .slice(0, 10)
+      .slice(0, 15)
       .map((r: any) => ({
         artistName,
         title: r.title || "Unknown",
         releaseDate: r.released || `${r.year}-01-01`,
-        releaseType: r.type === "master" ? "Album" : r.format?.[0]?.includes("EP") ? "EP" : "Single",
+        releaseType: r.format?.[0]?.includes("EP") ? "EP" : r.format?.[0]?.includes("Single") ? "Single" : "Album",
         source: "discogs",
         coverUrl: r.thumb || r.cover_image || null,
-        label: r.label || null,
+        label: Array.isArray(r.label) ? r.label[0] : r.label || null,
         genre: r.genre?.[0] || null,
         deepLinks: { discogs: `https://www.discogs.com/release/${r.id}` },
         amEmbedUrl: null,
         tracks: [],
       }));
+  } catch {
+    return [];
+  }
+}
+
+// ── Discogs — fallback name search ───────────────────────────
+
+export async function searchDiscogsReleases(artistName: string, artistId?: number | null): Promise<ReleaseResult[]> {
+  if (artistId) return fetchDiscogsArtistReleases(artistId, artistName);
+
+  const token = process.env.DISCOGS_TOKEN;
+  if (!token) return [];
+
+  try {
+    const searchRes = await fetch(
+      `https://api.discogs.com/database/search?type=artist&q=${encodeURIComponent(artistName)}&per_page=1`,
+      { headers: { Authorization: `Discogs token=${token}`, "User-Agent": UA } }
+    );
+    if (!searchRes.ok) return [];
+    const searchData = await searchRes.json();
+    const foundId = searchData.results?.[0]?.id;
+    if (!foundId) return [];
+
+    return fetchDiscogsArtistReleases(foundId, artistName);
   } catch (e) {
     console.warn("[discogs] search error:", e);
     return [];
   }
 }
 
-export async function searchAllReleases(artistName: string): Promise<ReleaseResult[]> {
-  const [apple, discogs] = await Promise.all([
-    searchAppleReleases(artistName).catch(() => []),
-    searchDiscogsReleases(artistName).catch(() => []),
+// ── Bandcamp search ──────────────────────────────────────────
+// Uses Bandcamp's public autocomplete API (same endpoint the site uses).
+// The API returns the numeric album ID directly — no page fetch needed.
+
+export async function searchBandcampReleases(artistName: string): Promise<ReleaseResult[]> {
+  try {
+    const res = await fetch(
+      "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "User-Agent": UA },
+        body: JSON.stringify({
+          search_text: artistName,
+          search_filter: "",
+          full_page: false,
+          fan_id: null,
+        }),
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    if (!res.ok) return [];
+    const data = await res.json() as { auto?: { results?: any[] } };
+    const results = data.auto?.results ?? [];
+
+    const artistNorm = norm(artistName);
+
+    return results
+      .filter((r: any) => {
+        if (r.type !== "a") return false;
+        if (!r.id || !r.item_url_path || !r.item_url_root) return false;
+        // Only include results where the band name is a reasonable match
+        const bandNorm = norm(r.band_name || "");
+        return bandNorm.includes(artistNorm) || artistNorm.includes(bandNorm) || artistNorm === bandNorm;
+      })
+      .slice(0, 5)
+      .map((r: any) => {
+        const path = (r.item_url_path as string).split("?")[0];
+        const rootRaw = (r.item_url_root as string).replace(/^https?:\/\//, "").replace(/\/$/, "");
+        const hostname = rootRaw.includes(".") ? rootRaw : `${rootRaw}.bandcamp.com`;
+        const url = `https://${hostname}${path}`;
+        const albumId = String(r.id);
+
+        return {
+          artistName,
+          title: r.name || "Unknown",
+          releaseDate: "",
+          releaseType: "Album",
+          source: "bandcamp",
+          coverUrl: null,
+          label: null,
+          genre: null,
+          deepLinks: { bandcamp: url, bc_album_id: albumId },
+          amEmbedUrl: null,
+          tracks: [],
+        };
+      });
+  } catch (e) {
+    console.warn("[bandcamp] search error:", e);
+    return [];
+  }
+}
+
+// ── Bandcamp embed resolution (lazy, when we have URL but no ID) ──
+
+export async function resolveBandcampEmbed(bandcampUrl: string): Promise<{ albumId: string | null; coverArt: string | null }> {
+  try {
+    const res = await fetch(bandcampUrl, {
+      headers: { "User-Agent": UA },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return { albumId: null, coverArt: null };
+    const html = await res.text();
+
+    let albumId: string | null = null;
+
+    // twitter:player URL contains album=ID
+    const playerRe = /<meta[^>]+property=["']twitter:player["'][^>]+content=["']([^"']+)["']/i;
+    const playerRevRe = /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']twitter:player["']/i;
+    const playerMatch = html.match(playerRe) ?? html.match(playerRevRe);
+    if (playerMatch) {
+      const am = playerMatch[1].match(/album=(\d+)/i);
+      if (am) albumId = am[1];
+    }
+
+    // Fallback: data-tralbum attribute
+    if (!albumId) {
+      const dm = html.match(/data-tralbum=["'](\d+)["']/i);
+      if (dm) albumId = dm[1];
+    }
+
+    // og:image for cover art
+    const ogImg = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+      ?? html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+    const coverArt = ogImg ? ogImg[1] : null;
+
+    return { albumId, coverArt };
+  } catch {
+    return { albumId: null, coverArt: null };
+  }
+}
+
+// ── iTunes tracklist (lazy) ──────────────────────────────────
+
+export async function lookupItunesTracklist(
+  albumId: string
+): Promise<Array<{ n: number; name: string; dur?: string; previewUrl?: string }>> {
+  const countries = ["de", "gb", "us", "nz"];
+
+  for (const cc of countries) {
+    try {
+      const res = await fetch(
+        `https://itunes.apple.com/lookup?id=${encodeURIComponent(albumId)}&entity=song&limit=200&country=${cc}`,
+        { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) }
+      );
+      if (!res.ok) continue;
+      const data = await res.json() as { results?: any[] };
+      const entries = data.results ?? [];
+
+      const tracks = entries
+        .filter((r: any) => r.wrapperType === "track" || r.kind === "song")
+        .sort((a: any, b: any) => (a.trackNumber ?? 0) - (b.trackNumber ?? 0))
+        .map((t: any, i: number) => ({
+          n: t.trackNumber ?? i + 1,
+          name: t.trackName ?? "",
+          dur: t.trackTimeMillis ? formatMs(t.trackTimeMillis) : undefined,
+          previewUrl: t.previewUrl ?? undefined,
+        }))
+        .filter((t: any) => t.name.length > 0);
+
+      // Prefer storefronts that have preview URLs
+      if (tracks.length > 0 && tracks.some((t: any) => t.previewUrl)) return tracks;
+      if (tracks.length > 0) {
+        // Continue looking for previews but save this as fallback
+        const fallback = tracks;
+        for (const cc2 of countries.filter(c => c !== cc)) {
+          const res2 = await fetch(
+            `https://itunes.apple.com/lookup?id=${encodeURIComponent(albumId)}&entity=song&limit=200&country=${cc2}`,
+            { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) }
+          );
+          if (!res2.ok) continue;
+          const data2 = await res2.json() as { results?: any[] };
+          const tracks2 = (data2.results ?? [])
+            .filter((r: any) => r.wrapperType === "track" || r.kind === "song")
+            .map((t: any, i: number) => ({
+              n: t.trackNumber ?? i + 1,
+              name: t.trackName ?? "",
+              dur: t.trackTimeMillis ? formatMs(t.trackTimeMillis) : undefined,
+              previewUrl: t.previewUrl ?? undefined,
+            }))
+            .filter((t: any) => t.name.length > 0);
+          if (tracks2.some((t: any) => t.previewUrl)) return tracks2;
+        }
+        return fallback;
+      }
+    } catch { continue; }
+  }
+  return [];
+}
+
+// ── Beatport deep link ───────────────────────────────────────
+
+export function buildBeatportSearchUrl(artist: string, title: string): string {
+  return `https://www.beatport.com/search?q=${encodeURIComponent(`${artist} ${title}`.trim())}`;
+}
+
+// ── Main: search all sources ─────────────────────────────────
+
+export interface SearchOptions {
+  appleArtistId?: string | null;
+  discogsArtistId?: number | null;
+}
+
+export async function searchAllReleases(
+  artistName: string,
+  opts: SearchOptions = {}
+): Promise<ReleaseResult[]> {
+  const [apple, discogs, bandcamp] = await Promise.all([
+    searchAppleReleases(artistName, opts.appleArtistId).catch(() => [] as ReleaseResult[]),
+    searchDiscogsReleases(artistName, opts.discogsArtistId).catch(() => [] as ReleaseResult[]),
+    searchBandcampReleases(artistName).catch(() => [] as ReleaseResult[]),
   ]);
 
-  // Deduplicate by title
-  const seen = new Set<string>();
-  const merged: ReleaseResult[] = [];
+  // Dedup: normalize title+artist, merge deep links across providers
+  const seen = new Map<string, ReleaseResult>();
 
-  for (const r of [...apple, ...discogs]) {
-    const key = `${r.title.toLowerCase()}|${r.artistName.toLowerCase()}`;
-    if (seen.has(key)) {
-      // Merge deep links
-      const existing = merged.find(
-        m => m.title.toLowerCase() === r.title.toLowerCase() && m.artistName.toLowerCase() === r.artistName.toLowerCase()
-      );
-      if (existing) {
-        existing.deepLinks = { ...existing.deepLinks, ...r.deepLinks };
-        existing.tracks = existing.tracks.length ? existing.tracks : r.tracks;
+  for (const r of [...apple, ...discogs, ...bandcamp]) {
+    const key = norm(r.artistName) + "|" + norm(r.title);
+    const existing = seen.get(key);
+    if (existing) {
+      // Merge links and prefer richer data
+      existing.deepLinks = { ...existing.deepLinks, ...r.deepLinks };
+      if (!existing.coverUrl && r.coverUrl) existing.coverUrl = r.coverUrl;
+      if (!existing.amEmbedUrl && r.amEmbedUrl) existing.amEmbedUrl = r.amEmbedUrl;
+      if (!existing.releaseDate && r.releaseDate) existing.releaseDate = r.releaseDate;
+      if (!existing.genre && r.genre) existing.genre = r.genre;
+      if (!existing.label && r.label) existing.label = r.label;
+      // Prefer Apple source label (most reliable)
+      if (r.source === "apple_music" && existing.source !== "apple_music") {
+        existing.source = "apple_music";
+        existing.releaseType = r.releaseType;
       }
-      continue;
+    } else {
+      // Add Beatport search link for electronic genres
+      const genre = (r.genre || "").toLowerCase();
+      const isElectronic = genre.includes("electronic") || genre.includes("dance") ||
+        genre.includes("techno") || genre.includes("house") || genre.includes("drum") ||
+        genre.includes("bass") || genre.includes("ambient") || genre.includes("jazz");
+      if (isElectronic || !r.genre) {
+        r.deepLinks.beatport = buildBeatportSearchUrl(artistName, r.title);
+      }
+      seen.set(key, { ...r });
     }
-    seen.add(key);
-    merged.push(r);
   }
 
-  return merged;
+  return Array.from(seen.values());
 }

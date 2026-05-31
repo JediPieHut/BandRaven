@@ -6,7 +6,7 @@ import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases } from "../db/schema.js";
 import { eq, and, desc, inArray } from "drizzle-orm";
-import { searchAllReleases } from "../services/releaseSearch.js";
+import { searchAllReleases, resolveBandcampEmbed, lookupItunesTracklist } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
@@ -200,36 +200,124 @@ library.get("/library/releases", async (c) => {
   return c.json({ releases: result });
 });
 
+/* ── GET /library/releases/:id (rich detail, lazy-resolves tracks + embed) ── */
+library.get("/library/releases/:id", async (c) => {
+  const userId = c.var.userId;
+  const releaseId = c.req.param("id");
+
+  const [rel] = await db.select().from(releases)
+    .where(and(eq(releases.id, releaseId), eq(releases.userId, userId)))
+    .limit(1);
+
+  if (!rel) return c.json({ error: "Not found" }, 404);
+
+  const links = { ...(rel.deepLinks as Record<string, string> || {}) };
+  let tracks = rel.tracks || [];
+  let updated = false;
+
+  // Lazily resolve Bandcamp album ID from page if missing
+  if (links.bandcamp && !links.bc_album_id) {
+    try {
+      const { albumId, coverArt } = await resolveBandcampEmbed(links.bandcamp);
+      if (albumId) {
+        links.bc_album_id = albumId;
+        const upd: Record<string, any> = { deepLinks: links };
+        if (coverArt && !rel.coverUrl) upd.coverUrl = coverArt;
+        await db.update(releases).set(upd).where(eq(releases.id, releaseId));
+        updated = true;
+      }
+    } catch { /* non-fatal */ }
+  }
+
+  // Lazily resolve iTunes tracklist for Apple Music releases
+  if (rel.amEmbedUrl && (!tracks || tracks.length === 0)) {
+    const catalogId = rel.amEmbedUrl.match(/\/album\/(?:[^/]+\/)?(\d+)/)?.[1];
+    if (catalogId) {
+      try {
+        const resolved = await lookupItunesTracklist(catalogId);
+        if (resolved.length > 0) {
+          tracks = resolved;
+          await db.update(releases).set({ tracks: resolved }).where(eq(releases.id, releaseId));
+          updated = true;
+        }
+      } catch { /* non-fatal */ }
+    }
+  }
+
+  return c.json({ release: { ...rel, deepLinks: links, tracks } });
+});
+
+/* ── PATCH /library/releases/:id ────────────── */
+library.patch("/library/releases/:id", async (c) => {
+  const userId = c.var.userId;
+  const releaseId = c.req.param("id");
+  const body = await c.req.json().catch(() => ({}));
+  if (body.dismissed === true) {
+    await db.update(releases).set({ dismissed: true }).where(and(eq(releases.id, releaseId), eq(releases.userId, userId)));
+  }
+  return c.json({ ok: true });
+});
+
 /* ── POST /library/releases/sync ────────────── */
 library.post("/library/releases/sync", async (c) => {
   const userId = c.var.userId;
 
-  // Get artists
+  // Only sync matched artists
   const artists = await db.select().from(watchlistArtists)
-    .where(eq(watchlistArtists.userId, userId));
+    .where(and(eq(watchlistArtists.userId, userId), eq(watchlistArtists.matchStatus, "matched")));
 
-  // Respond immediately
   const total = artists.length;
   processReleases(userId, artists).catch(e => console.error("[sync] background error:", e));
   return c.json({ ok: true, total, added: 0 });
 });
 
+function normTitle(s: string): string {
+  return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
+}
+
 async function processReleases(userId: string, artists: any[]) {
   let addedCount = 0;
   for (const artist of artists) {
     try {
-      const results = await searchAllReleases(artist.name);
-      for (const r of results) {
-        const [existing] = await db.select({ id: releases.id })
-          .from(releases)
-          .where(and(
-            eq(releases.userId, userId),
-            eq(releases.artistName, r.artistName),
-            eq(releases.title, r.title)
-          ))
-          .limit(1);
+      // Use stored provider IDs for more accurate search
+      let appleArtistId: string | null = null;
+      let discogsArtistId: number | null = null;
 
-        if (existing) continue;
+      if (artist.matchedProvider === "apple_music" && artist.matchedProviderId) {
+        appleArtistId = artist.matchedProviderId;
+      } else if (artist.matchedLinks?.apple_music) {
+        const m = (artist.matchedLinks.apple_music as string).match(/\/artist\/[^/]+\/(\d+)/);
+        if (m) appleArtistId = m[1];
+      }
+
+      if (artist.discogsId) {
+        discogsArtistId = artist.discogsId;
+      } else if (artist.matchedProvider === "discogs" && artist.matchedProviderId) {
+        discogsArtistId = parseInt(artist.matchedProviderId) || null;
+      }
+
+      const results = await searchAllReleases(artist.name, { appleArtistId, discogsArtistId });
+
+      // Load existing titles for this artist to dedup in-memory (normalized)
+      const existing = await db.select({ title: releases.title })
+        .from(releases)
+        .where(and(eq(releases.userId, userId), eq(releases.artistId, artist.id)));
+      const existingKeys = new Set(existing.map(e => normTitle(e.title)));
+
+      for (const r of results) {
+        const key = normTitle(r.title);
+        if (existingKeys.has(key)) {
+          // Merge new deep links into existing release
+          const [stored] = await db.select({ id: releases.id, deepLinks: releases.deepLinks })
+            .from(releases)
+            .where(and(eq(releases.userId, userId), eq(releases.artistId, artist.id)))
+            .limit(1);
+          if (stored && Object.keys(r.deepLinks).length > 0) {
+            const merged = { ...(stored.deepLinks as Record<string, string> || {}), ...r.deepLinks };
+            await db.update(releases).set({ deepLinks: merged }).where(eq(releases.id, stored.id));
+          }
+          continue;
+        }
 
         await db.insert(releases).values({
           id: crypto.randomUUID(),
@@ -237,7 +325,7 @@ async function processReleases(userId: string, artists: any[]) {
           artistId: artist.id,
           artistName: r.artistName,
           title: r.title,
-          releaseDate: r.releaseDate,
+          releaseDate: r.releaseDate || null,
           releaseType: r.releaseType,
           source: r.source,
           coverUrl: r.coverUrl,
@@ -248,14 +336,15 @@ async function processReleases(userId: string, artists: any[]) {
           amEmbedUrl: r.amEmbedUrl,
           isNew: true,
         });
+        existingKeys.add(key);
         addedCount++;
       }
     } catch (e) {
       console.warn("[sync] error for artist:", artist.name, e);
     }
-    await new Promise(r => setTimeout(r, 200));
+    await new Promise(r => setTimeout(r, 300));
   }
-  console.log(`[sync] User ${userId}: added ${addedCount} releases from ${artists.length} artists`);
+  console.log(`[sync] User ${userId}: added ${addedCount} releases from ${artists.length} matched artists`);
 }
 
 export { library as libraryRoutes };
