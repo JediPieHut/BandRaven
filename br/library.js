@@ -250,6 +250,9 @@
             row.classList.remove("expanded");
           } else {
             det.style.display = "";
+            // Show all URL inputs and save button when expanding
+            det.querySelectorAll(".detail-inp").forEach(function(inp) { inp.style.display = ""; });
+            var sb = det.querySelector(".detail-save"); if (sb) sb.style.display = "";
             row.classList.add("expanded");
           }
         }
@@ -285,9 +288,10 @@
         });
         det.style.display = "";
         row.classList.add("expanded");
-        // Focus first visible input
-        var inp = det.querySelector(".detail-inp");
-        if (inp) { inp.style.display = ""; setTimeout(function() { inp.focus(); }, 100); }
+        // Show all URL inputs and save button
+        var inps = det.querySelectorAll(".detail-inp");
+        inps.forEach(function(inp) { inp.style.display = ""; });
+        var firstInp = inps[0]; if (firstInp) setTimeout(function() { firstInp.focus(); }, 100);
         var saveBtn = det.querySelector(".detail-save");
         if (saveBtn) saveBtn.style.display = "";
       };
