@@ -110,11 +110,14 @@
           '<p class="eyebrow">Radar</p><h1>New <i>releases</i></h1>' +
           '<p><span class="count" id="relCount">0</span> tracked' + (newCt ? ' · <span style="color:var(--accent)">' + newCt + ' new</span>' : '') + '</p>' +
         '</div></div>' +
-        '<div class="rel-toolbar"><div class="search"><span>' + IC.search + '</span><input class="input" id="relSearch" placeholder="Search releases  /" /></div></div>' +
-        '<div id="relGrid">' + (state.relView === "loading" ? skeletonHTML() : gridHTML()) + '</div></div>' +
-        '<button class="fab" id="relSyncBtn" title="Check for new music">' +
-          '<svg class="fab-arc" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" id="fabArc"/></svg>' +
-          '<span class="sync-ico" style="display:grid;place-items:center">' + IC.sync + '</span></button>';
+        '<div class="rel-toolbar">' +
+          '<div class="search"><span>' + IC.search + '</span><input class="input" id="relSearch" placeholder="Search releases  /" /></div>' +
+          '<button class="btn btn-primary" id="relSyncBtn">' +
+            '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
+            '<span class="sync-label">Check for new music</span>' +
+          '</button>' +
+        '</div>' +
+        '<div id="relGrid">' + (state.relView === "loading" ? skeletonHTML() : gridHTML()) + '</div></div>';
     },
     init: function(node) {
       var total = liveReleases.length;
@@ -171,12 +174,20 @@
 
   /* ── sync ────────────────────────────────────── */
   var syncing = false;
+  function setSyncBtn(loading) {
+    var btn = document.querySelector("#relSyncBtn");
+    if (!btn) return;
+    btn.classList.toggle("syncing", loading);
+    btn.disabled = loading;
+    var label = btn.querySelector(".sync-label");
+    if (label) label.textContent = loading ? "Checking…" : "Check for new music";
+  }
   function doSync(node) {
     if (syncing) return;
     syncing = true;
     var countBefore = liveReleases.length;
     var fab = document.querySelector("#relSyncBtn");
-    if (fab) fab.classList.add("syncing");
+    setSyncBtn(true);
     var g = document.querySelector("#relGrid");
     if (g) g.innerHTML = skeletonHTML();
 
@@ -217,7 +228,7 @@
   function doneSync(node, fab, kind, countBefore, overrideMsg) {
     state.relView = "ready";
     renderGrid(node);
-    if (fab) fab.classList.remove("syncing");
+    setSyncBtn(false);
     var added = liveReleases.length - countBefore;
     var msg = overrideMsg || (
       kind === "err"  ? "Sync failed — check your connection" :

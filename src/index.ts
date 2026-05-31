@@ -57,8 +57,12 @@ app.delete("/me/data", sessionMiddleware, async (c) => {
   return c.json({ ok: true });
 });
 
-// Serve frontend SPA
-const publicDir = isProduction ? resolve(__dirname, "..") : resolve(__dirname, "..", "..");
+// Serve frontend SPA.
+// Both src/ (tsx dev) and dist/ (compiled prod) sit one level under the project
+// root, where BandRaven.html and br/ live — so the path is the same in both modes.
+// (The old dev path resolve(__dirname,"..","..") pointed above the project root,
+//  which 404'd every static asset under `npm run dev`.)
+const publicDir = resolve(__dirname, "..");
 app.use("/br/*", serveStatic({ root: publicDir }));
 app.get("/app", (c) => c.redirect("/app.html"));
 app.get("/app.html", (c) => {

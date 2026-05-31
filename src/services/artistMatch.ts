@@ -74,9 +74,7 @@ export async function matchArtist(artistName: string): Promise<ArtistMatchResult
     })[0];
   });
 
-  if (bestPerGroup.length === 1) {
-    const b = bestPerGroup[0];
-    // Collect all provider links from the group
+  const makeMatch = (b: ArtistMatchCandidate, confidence: number): ArtistMatchResult => {
     const links: Record<string, string> = {};
     for (const c of groups.get(normalize(b.name)) || []) {
       links[c.provider] = c.externalUrl;
@@ -89,32 +87,27 @@ export async function matchArtist(artistName: string): Promise<ArtistMatchResult
         name: b.name,
         artworkUrl: b.artworkUrl,
         genre: b.genre,
-        confidence: 0.8,
+        confidence,
         links,
       },
     };
+  };
+
+  if (bestPerGroup.length === 1) {
+    return makeMatch(bestPerGroup[0], 0.8);
   }
 
-  // Multiple distinct artists — ambiguous
+  // Multiple candidate groups: if exactly one is an exact name match, auto-resolve to it.
+  // (Avoids forcing manual resolution when e.g. "Aphex Twin" also returns "Not Aphex Twin".)
+  const exact = bestPerGroup.filter(c => c.nameScore >= 0.99);
+  if (exact.length === 1) {
+    return makeMatch(exact[0], 0.85);
+  }
+
+  // Otherwise: distinct viable artists — ambiguous, let the user pick.
   const viable = bestPerGroup.filter(c => c.nameScore >= 0.5);
   if (viable.length === 1) {
-    const b = viable[0];
-    const links: Record<string, string> = {};
-    for (const c of groups.get(normalize(b.name)) || []) {
-      links[c.provider] = c.externalUrl;
-    }
-    return {
-      status: "matched",
-      match: {
-        provider: b.provider,
-        providerId: b.providerId,
-        name: b.name,
-        artworkUrl: b.artworkUrl,
-        genre: b.genre,
-        confidence: 0.6,
-        links,
-      },
-    };
+    return makeMatch(viable[0], 0.6);
   }
 
   return {
@@ -157,18 +150,16 @@ async function searchAppleArtists(artistName: string): Promise<ArtistMatchCandid
 }
 
 async function searchDiscogsArtists(artistName: string): Promise<ArtistMatchCandidate[]> {
+  // Discogs allows unauthenticated requests (rate-limited); token raises the limit but isn't required.
   const token = process.env.DISCOGS_TOKEN;
-  if (!token) return [];
 
   try {
+    const headers: Record<string, string> = { "User-Agent": "BandRaven/2.0 (+https://bandraven.com)" };
+    if (token) headers.Authorization = `Discogs token=${token}`;
+
     const res = await fetch(
       `https://api.discogs.com/database/search?type=artist&q=${encodeURIComponent(artistName)}&per_page=5`,
-      {
-        headers: {
-          Authorization: `Discogs token=${token}`,
-          "User-Agent": "BandRaven/2.0 (+https://bandraven.com)",
-        },
-      }
+      { headers }
     );
     if (!res.ok) return [];
 
