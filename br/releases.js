@@ -117,6 +117,7 @@
             '<span class="sync-label">Check for new music</span>' +
           '</button>' +
         '</div>' +
+        '<div id="syncPanel" style="display:none"></div>' +
         '<div id="relGrid">' + (state.relView === "loading" ? skeletonHTML() : gridHTML()) + '</div></div>';
     },
     init: function(node) {
@@ -172,8 +173,9 @@
     });
   }
 
-  /* ── sync ────────────────────────────────────── */
+  /* ── sync + live progress ────────────────────── */
   var syncing = false;
+
   function setSyncBtn(loading) {
     var btn = document.querySelector("#relSyncBtn");
     if (!btn) return;
@@ -182,78 +184,150 @@
     var label = btn.querySelector(".sync-label");
     if (label) label.textContent = loading ? "Checking…" : "Check for new music";
   }
+
+  function fmtEta(ms) {
+    if (ms <= 0) return "";
+    var s = Math.round(ms / 1000);
+    if (s < 60) return "~" + s + "s left";
+    return "~" + Math.ceil(s / 60) + "m left";
+  }
+
+  function showPanel(html) {
+    var p = document.querySelector("#syncPanel");
+    if (p) { p.style.display = ""; p.innerHTML = html; }
+  }
+  function hidePanel() {
+    var p = document.querySelector("#syncPanel");
+    if (p) { p.style.display = "none"; p.innerHTML = ""; }
+  }
+
+  function renderPanel(prog, startedAt) {
+    if (!prog || prog.phase === "idle") { hidePanel(); return; }
+
+    var pct = prog.total > 0 ? Math.round(Math.min(100, (prog.done / prog.total) * 100)) : 0;
+    if (prog.phase === "done") pct = 100;
+
+    var eta = "";
+    if (prog.done > 1 && prog.total > prog.done) {
+      var elapsed = Date.now() - startedAt;
+      var msPerArtist = elapsed / prog.done;
+      eta = fmtEta(msPerArtist * (prog.total - prog.done));
+    }
+
+    var statusLine = prog.phase === "done"
+      ? "Done"
+      : prog.current
+        ? "Searching <strong>" + esc(prog.current) + "</strong>" + (prog.sources ? " &mdash; " + esc(prog.sources) : "")
+        : "Starting…";
+
+    var metaLine = prog.phase === "done"
+      ? (prog.added > 0
+          ? prog.added + " new release" + (prog.added === 1 ? "" : "s") + " found"
+          : "Up to date")
+      : prog.total > 0
+        ? (prog.done + " of " + prog.total + " artists")
+            + (prog.added > 0 ? " &middot; " + prog.added + " found" : "")
+            + (eta ? " &middot; " + eta : "")
+        : "";
+
+    showPanel(
+      '<div class="sync-panel">' +
+        '<div class="sync-panel-head">' +
+          '<span class="sync-panel-status">' + statusLine + '</span>' +
+          '<span class="sync-panel-meta">' + metaLine + '</span>' +
+        '</div>' +
+        '<div class="sync-bar-track">' +
+          '<div class="sync-bar-fill' + (prog.phase === "done" ? " done" : "") + '" style="width:' + pct + '%"></div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
   function doSync(node) {
     if (syncing) return;
     syncing = true;
     var countBefore = liveReleases.length;
-    var fab = document.querySelector("#relSyncBtn");
+    var startedAt = Date.now();
     setSyncBtn(true);
-    var g = document.querySelector("#relGrid");
-    if (g) g.innerHTML = skeletonHTML();
+    // Show panel immediately — renders skeleton progress while we wait for first API response
+    renderPanel({ phase: "searching", total: 0, done: 0, current: "", sources: "", added: 0 }, startedAt);
 
     window.API.startReleaseSync().then(function(res) {
       var total = (res && res.total) || 0;
-
       if (total === 0) {
+        hidePanel();
         return loadReleases().then(function() {
-          doneSync(node, fab, "", countBefore, "Add artists to your library first");
+          state.relView = "ready"; renderGrid(node); setSyncBtn(false);
+          BR.toast("Library", "Add artists to your library first", "");
+          syncing = false;
         });
       }
 
-      // Poll every 4s, rendering the grid each time so releases appear as they arrive.
-      var attempts = 0;
-      var maxAttempts = Math.min(Math.ceil(total * 3 / 4), 12) + 2;
-      function poll() {
-        loadReleases().then(function() {
-          state.relView = "ready";
-          renderGrid(node);
-          attempts++;
-          if (attempts < maxAttempts) {
-            setTimeout(poll, 4000);
-          } else {
-            doneSync(node, fab, "ok", countBefore);
+      // Poll progress every 1.5s for panel; reload releases every 5s so cards appear live
+      var relPollTimer, done = false;
+
+      function pollProgress() {
+        window.API.getSyncProgress().then(function(prog) {
+          renderPanel(prog, startedAt);
+          if (prog.phase === "done") {
+            clearInterval(relPollTimer);
+            done = true;
+            loadReleases().then(function() {
+              state.relView = "ready";
+              renderGrid(node);
+              setSyncBtn(false);
+              var added = liveReleases.length - countBefore;
+              var msg = added > 0
+                ? added + " new release" + (added === 1 ? "" : "s") + " added"
+                : liveReleases.length > 0 ? "Up to date — " + liveReleases.length + " releases" : "No releases found";
+              BR.toast("Sync complete", msg, added > 0 ? "ok" : "");
+              syncing = false;
+              // Panel fades out after a moment
+              setTimeout(hidePanel, 2000);
+              // Artwork backfill
+              window.API.resolveArtwork().catch(function() {});
+              startArtPoll(node);
+            });
           }
-        }).catch(function() {
-          doneSync(node, fab, "err", countBefore);
-        });
+        }).catch(function() {});
       }
-      setTimeout(poll, 3500);
+
+      // Poll progress frequently; poll releases less often
+      var progressInterval = setInterval(pollProgress, 1500);
+      relPollTimer = setInterval(function() {
+        if (done) { clearInterval(relPollTimer); return; }
+        loadReleases().then(function() { state.relView = "ready"; renderGrid(node); });
+      }, 6000);
+
+      // Safety timeout — give up after max(90s, total*6s)
+      var maxMs = Math.max(90000, total * 6000);
+      setTimeout(function() {
+        if (!done) {
+          clearInterval(progressInterval);
+          clearInterval(relPollTimer);
+          hidePanel();
+          loadReleases().then(function() { state.relView = "ready"; renderGrid(node); });
+          setSyncBtn(false);
+          BR.toast("Sync complete", liveReleases.length + " releases tracked", "");
+          syncing = false;
+        }
+      }, maxMs);
 
     }).catch(function() {
+      hidePanel();
       loadReleases().then(function() { state.relView = "ready"; renderGrid(node); });
-      doneSync(node, fab, "err", countBefore);
+      setSyncBtn(false);
+      BR.toast("Sync failed", "Check your connection", "err");
+      syncing = false;
     });
   }
 
-  function doneSync(node, fab, kind, countBefore, overrideMsg) {
-    state.relView = "ready";
-    renderGrid(node);
-    setSyncBtn(false);
-    var added = liveReleases.length - countBefore;
-    var msg = overrideMsg || (
-      kind === "err"  ? "Sync failed — check your connection" :
-      added > 0       ? added + " new release" + (added === 1 ? "" : "s") + " found" :
-      liveReleases.length > 0 ? "Up to date — " + liveReleases.length + " releases tracked" :
-                        "No releases found — try matching artist identities first"
-    );
-    var toastKind = kind || (added > 0 ? "ok" : "");
-    BR.toast(kind === "err" ? "Error" : "Sync complete", msg, toastKind);
-    syncing = false;
-
-    // Kick off artwork backfill and keep polling so art appears as it resolves
-    if (kind !== "err" && liveReleases.length > 0) {
-      window.API.resolveArtwork().catch(function() {});
-      var artPolls = 0;
-      var maxArtPolls = 8;
-      function artPoll() {
-        loadReleases().then(function() {
-          renderGrid(node);
-          artPolls++;
-          if (artPolls < maxArtPolls) setTimeout(artPoll, 4000);
-        });
-      }
-      setTimeout(artPoll, 3000);
+  function startArtPoll(node) {
+    var polls = 0;
+    function artPoll() {
+      loadReleases().then(function() { renderGrid(node); polls++; if (polls < 8) setTimeout(artPoll, 4000); });
     }
+    setTimeout(artPoll, 3000);
   }
 
   async function loadReleases() {

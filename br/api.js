@@ -58,6 +58,10 @@ window.API = {
     return fetch("/library/releases/sync", { method: "POST", credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
+  getSyncProgress: function() {
+    return fetch("/library/releases/sync/progress", { credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
   resolveArtwork: function() {
     return fetch("/library/releases/artwork", { method: "POST", credentials: "same-origin" })
       .then(function(r) { return r.json(); });

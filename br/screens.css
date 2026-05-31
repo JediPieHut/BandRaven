@@ -143,6 +143,32 @@
 #relSyncBtn.syncing .sync-ico { animation: spin 1s linear infinite; }
 @media (max-width: 560px) { #relSyncBtn { margin-left: 0; } .rel-toolbar .search { width: 100%; } }
 
+/* ── Sync progress panel ──────────────────────────────────────── */
+.sync-panel {
+  margin-bottom: var(--s4);
+  padding: 14px 16px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-lg);
+  animation: fadeUp 240ms var(--ease);
+}
+@keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.sync-panel-head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: var(--s3); margin-bottom: 10px; flex-wrap: wrap;
+}
+.sync-panel-status { font-size: 13px; font-weight: 500; color: var(--text); }
+.sync-panel-status strong { color: var(--accent); }
+.sync-panel-meta { font-size: 12px; color: var(--text-3); font-family: var(--mono); }
+.sync-bar-track {
+  height: 4px; background: var(--surface-4); border-radius: 2px; overflow: hidden;
+}
+.sync-bar-fill {
+  height: 100%; background: var(--accent); border-radius: 2px;
+  transition: width 0.8s cubic-bezier(0.25, 1, 0.5, 1);
+}
+.sync-bar-fill.done { background: var(--ok); }
+
 .rel-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: var(--s4);

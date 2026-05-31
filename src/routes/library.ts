@@ -11,6 +11,28 @@ import { matchArtist } from "../services/artistMatch.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
 
+// ── In-memory sync progress (auto-cleared 90s after completion) ──────────────
+interface SyncProgress {
+  phase: "searching" | "artwork" | "done" | "idle";
+  total: number;       // total artists
+  done: number;        // artists completed
+  current: string;     // artist currently being searched
+  sources: string;     // "Bandcamp · Discogs" etc.
+  startedAt: number;
+  added: number;       // new releases found so far
+  artTotal: number;    // releases needing artwork
+  artDone: number;     // artwork resolved so far
+}
+const syncProgress = new Map<string, SyncProgress>();
+
+function setProgress(userId: string, patch: Partial<SyncProgress>) {
+  const existing = syncProgress.get(userId) || {
+    phase: "idle", total: 0, done: 0, current: "", sources: "",
+    startedAt: Date.now(), added: 0, artTotal: 0, artDone: 0,
+  };
+  syncProgress.set(userId, { ...existing, ...patch } as SyncProgress);
+}
+
 /* ── POST /library/artists/ingest ─────────────── */
 const ingestSchema = z.object({ names: z.string().min(1).max(50000) });
 
@@ -299,6 +321,12 @@ async function resolveArtworkBatch(userId: string, rows: Array<{ id: string; dee
   console.log(`[artwork] resolved artwork for up to ${rows.length} releases`);
 }
 
+/* ── GET /library/releases/sync/progress ────── */
+library.get("/library/releases/sync/progress", (c) => {
+  const userId = c.var.userId;
+  return c.json(syncProgress.get(userId) || { phase: "idle" });
+});
+
 /* ── POST /library/releases/sync ────────────── */
 library.post("/library/releases/sync", async (c) => {
   const userId = c.var.userId;
@@ -319,8 +347,11 @@ function normTitle(s: string): string {
 }
 
 async function processReleases(userId: string, artists: any[]) {
+  setProgress(userId, { phase: "searching", total: artists.length, done: 0, current: "", sources: "", startedAt: Date.now(), added: 0, artTotal: 0, artDone: 0 });
   let addedCount = 0;
-  for (const artist of artists) {
+
+  for (let i = 0; i < artists.length; i++) {
+    const artist = artists[i];
     try {
       // Use stored provider IDs for more accurate search
       let appleArtistId: string | null = null;
@@ -338,6 +369,13 @@ async function processReleases(userId: string, artists: any[]) {
       } else if (artist.matchedProvider === "discogs" && artist.matchedProviderId) {
         discogsArtistId = parseInt(artist.matchedProviderId) || null;
       }
+
+      // Build source label for progress display
+      const srcParts: string[] = [];
+      if (appleArtistId) srcParts.push("Apple Music");
+      srcParts.push("Discogs");
+      srcParts.push("Bandcamp");
+      setProgress(userId, { done: i, current: artist.name, sources: srcParts.join(" · "), added: addedCount });
 
       const results = await searchAllReleases(artist.name, { appleArtistId, discogsArtistId });
 
@@ -400,12 +438,18 @@ async function processReleases(userId: string, artists: any[]) {
         });
         existingKeys.add(key);
         addedCount++;
+        // Update added count live so frontend can show "X found" as releases come in
+        setProgress(userId, { added: addedCount });
       }
     } catch (e) {
       console.warn("[sync] error for artist:", artist.name, e);
     }
     await new Promise(r => setTimeout(r, 300));
   }
+
+  setProgress(userId, { phase: "done", done: artists.length, added: addedCount, current: "", sources: "" });
+  // Auto-clear after 90s so stale progress doesn't show on next visit
+  setTimeout(() => syncProgress.delete(userId), 90_000);
   console.log(`[sync] User ${userId}: added ${addedCount} releases from ${artists.length} matched artists`);
 }
 
