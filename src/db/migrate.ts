@@ -74,6 +74,28 @@ export async function migrate() {
       CREATE INDEX IF NOT EXISTS idx_releases_user ON releases(user_id);
       CREATE INDEX IF NOT EXISTS idx_releases_artist ON releases(artist_id);
 
+      CREATE TABLE IF NOT EXISTS release_catalog (
+        id TEXT PRIMARY KEY,
+        artist_name TEXT NOT NULL,
+        artist_normalized TEXT NOT NULL,
+        title TEXT NOT NULL,
+        title_normalized TEXT NOT NULL,
+        release_date TEXT,
+        release_type TEXT DEFAULT 'Album',
+        source TEXT DEFAULT 'discogs',
+        cover_url TEXT,
+        label TEXT,
+        genre TEXT,
+        deep_links JSONB,
+        tracks JSONB,
+        am_embed_url TEXT,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_catalog_artist_norm ON release_catalog(artist_normalized);
+      CREATE INDEX IF NOT EXISTS idx_catalog_title_norm ON release_catalog(title_normalized);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_catalog_artist_title ON release_catalog(artist_normalized, title_normalized);
+
       -- Add columns that may be missing on older deployments (CREATE TABLE IF NOT EXISTS won't add them)
       ALTER TABLE releases ADD COLUMN IF NOT EXISTS am_embed_url TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;

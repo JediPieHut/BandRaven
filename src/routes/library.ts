@@ -4,9 +4,9 @@ import { zValidator } from "@hono/zod-validator";
 import crypto from "node:crypto";
 import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
-import { watchlistArtists, releases } from "../db/schema.js";
+import { watchlistArtists, releases, releaseCatalog } from "../db/schema.js";
 import { eq, and, or, desc, inArray, isNull, gte } from "drizzle-orm";
-import { searchAllReleases, resolveBandcampEmbed, lookupItunesTracklist, fetchDiscogsReleaseArtwork } from "../services/releaseSearch.js";
+import { searchAllReleases, resolveBandcampEmbed, lookupItunesTracklist, fetchDiscogsReleaseArtwork, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
@@ -359,6 +359,66 @@ library.post("/library/releases/sync", async (c) => {
   return c.json({ ok: true, total, added: 0 });
 });
 
+
+function normCatalog(s: string): string {
+  return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
+}
+
+async function searchCatalogReleases(artistName: string): Promise<ReleaseResult[]> {
+  const artistNorm = normCatalog(artistName);
+  const rows = await db.select().from(releaseCatalog)
+    .where(eq(releaseCatalog.artistNormalized, artistNorm))
+    .limit(50);
+  return rows.map(r => ({
+    artistName: r.artistName,
+    title: r.title,
+    releaseDate: r.releaseDate || "",
+    releaseType: r.releaseType || "Album",
+    source: r.source || "catalog",
+    coverUrl: r.coverUrl || null,
+    label: r.label || null,
+    genre: r.genre || null,
+    deepLinks: (r.deepLinks || {}) as Record<string, string>,
+    tracks: (r.tracks || []) as Array<{ n: number; name: string; dur?: string; previewUrl?: string }>,
+    amEmbedUrl: r.amEmbedUrl || null,
+  }));
+}
+
+async function saveToCatalog(results: ReleaseResult[]) {
+  for (const r of results) {
+    const artistNorm = normCatalog(r.artistName);
+    const titleNorm = normCatalog(r.title);
+    try {
+      // Upsert: on conflict (artist_normalized, title_normalized) update links + cover
+      await db.insert(releaseCatalog).values({
+        id: crypto.randomUUID(),
+        artistName: r.artistName,
+        artistNormalized: artistNorm,
+        title: r.title,
+        titleNormalized: titleNorm,
+        releaseDate: r.releaseDate || null,
+        releaseType: r.releaseType,
+        source: r.source,
+        coverUrl: r.coverUrl,
+        label: r.label,
+        genre: r.genre,
+        deepLinks: r.deepLinks,
+        tracks: r.tracks,
+        amEmbedUrl: r.amEmbedUrl,
+      }).onConflictDoUpdate({
+        target: [releaseCatalog.artistNormalized, releaseCatalog.titleNormalized],
+        set: {
+          deepLinks: r.deepLinks,
+          coverUrl: r.coverUrl,
+          amEmbedUrl: r.amEmbedUrl,
+          releaseDate: r.releaseDate || undefined,
+          updatedAt: new Date(),
+        },
+      });
+    } catch { /* non-fatal per-row */ }
+  }
+}
+
 function normTitle(s: string): string {
   return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
 }
@@ -399,7 +459,17 @@ async function processReleases(userId: string, artists: any[]) {
       srcParts.push("Bandcamp");
       setProgress(userId, { done: i, current: artist.name, sources: srcParts.join(" · "), added: addedCount });
 
-      const results = await searchAllReleases(artist.name, { appleArtistId, discogsArtistId });
+      // Catalog-first: check shared DB before scraping
+      let results: ReleaseResult[];
+      const catalogHits = await searchCatalogReleases(artist.name);
+      if (catalogHits.length > 0) {
+        results = catalogHits;
+        setProgress(userId, { done: i, current: artist.name, sources: "Catalog · " + catalogHits.length + " releases", added: addedCount });
+      } else {
+        results = await searchAllReleases(artist.name, { appleArtistId, discogsArtistId });
+        // Populate the catalog so other users benefit
+        if (results.length > 0) saveToCatalog(results).catch(() => {});
+      }
 
       // Load existing titles for this artist to dedup in-memory (normalized)
       const existing = await db.select({ title: releases.title })

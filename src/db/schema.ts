@@ -81,3 +81,27 @@ export const releases = pgTable("releases", {
   index("idx_releases_user").on(t.userId),
   index("idx_releases_artist").on(t.artistId),
 ]);
+
+/* ══ release_catalog (shared global cache) ════ */
+export const releaseCatalog = pgTable("release_catalog", {
+  id: text("id").primaryKey(),
+  artistName: text("artist_name").notNull(),
+  artistNormalized: text("artist_normalized").notNull(),
+  title: text("title").notNull(),
+  titleNormalized: text("title_normalized").notNull(),
+  releaseDate: text("release_date"),
+  releaseType: text("release_type").default("Album"),
+  source: text("source").default("discogs"),
+  coverUrl: text("cover_url"),
+  label: text("label"),
+  genre: text("genre"),
+  deepLinks: jsonb("deep_links").$type<Record<string, string>>(),
+  tracks: jsonb("tracks").$type<Array<{ n: number; name: string; dur?: string; previewUrl?: string }>>(),
+  amEmbedUrl: text("am_embed_url"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("idx_catalog_artist_norm").on(t.artistNormalized),
+  index("idx_catalog_title_norm").on(t.titleNormalized),
+  uniqueIndex("idx_catalog_artist_title").on(t.artistNormalized, t.titleNormalized),
+]);
