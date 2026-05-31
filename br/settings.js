@@ -8,6 +8,7 @@
     ["library", "Library", IC.library],
     ["notifications", "Notifications", IC.bell],
     ["billing", "Billing", IC.card],
+    ["profile", "Profile", IC.user],
     ["danger", "Danger zone", IC.x],
   ];
 
@@ -143,6 +144,32 @@
           '<button class="btn btn-sm btn-ghost">Manage</button></div>' +
       '</div>';
     },
+    profile: function() {
+      var prof = state._profile || {};
+      var avatar = prof.avatarUrl || state._profileAvatar || "";
+      return '<div class="set-block"><h3>Profile</h3><p class="desc">Your public identity.</p>' +
+        '<div style="display:flex;align-items:center;gap:16px;margin-bottom:20px">' +
+          '<div style="width:64px;height:64px;border-radius:99px;background:var(--surface-3);background-size:cover;background-position:center;flex-shrink:0;' + (avatar ? 'background-image:url(' + esc(avatar) + ')' : '') + '" id="profileAvatar"></div>' +
+          '<div>' +
+            '<label class="btn btn-sm" style="cursor:pointer">Upload photo<input type="file" id="avatarUpload" accept="image/*" style="display:none" /></label>' +
+            '<div style="font-size:11px;color:var(--text-4);margin-top:4px">JPG or PNG, max 500KB</div>' +
+          '</div>' +
+        '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:12px;max-width:400px">' +
+          '<div><label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:4px">Username</label><input class="input" id="profUsername" value="' + esc(prof.username || "") + '" placeholder="Your username" style="width:100%" /></div>' +
+          '<div><label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:4px">Display name</label><input class="input" id="profDisplayName" value="' + esc(prof.displayName || "") + '" placeholder="How others see you" style="width:100%" /></div>' +
+          '<div><label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:4px">Email</label><input class="input" id="profEmail" value="' + esc(prof.email || "") + '" placeholder="you@example.com" style="width:100%" /></div>' +
+          '<button class="btn btn-sm btn-primary" id="profSave" style="align-self:flex-start">Save profile</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="set-block" style="margin-top:24px"><h3>Password</h3><p class="desc">Change your password.</p>' +
+        '<div style="display:flex;flex-direction:column;gap:12px;max-width:400px">' +
+          '<div><label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:4px">Current password</label><input class="input" id="profCurPass" type="password" placeholder="Enter current password" style="width:100%" /></div>' +
+          '<div><label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:4px">New password</label><input class="input" id="profNewPass" type="password" placeholder="At least 8 characters" style="width:100%" /></div>' +
+          '<button class="btn btn-sm btn-primary" id="profPassSave" style="align-self:flex-start">Change password</button>' +
+        '</div>' +
+      '</div>';
+    },
     danger: function() {
       return '<div class="danger"><h3>Danger zone</h3><p class="desc">Irreversible. Type to confirm.</p>' +
         '<div class="set-row" style="border:none;padding-top:6px"><div class="set-row-meta"><div class="t">Wipe library</div><div class="d">Remove all artists, labels &amp; matches</div></div><button class="btn btn-sm btn-danger" data-danger="wipe">Wipe</button></div>' +
@@ -190,6 +217,60 @@
 
       // Load sessions
       loadSessions(node);
+
+
+      // Profile section — load data
+      window.API.getProfile().then(function(p) {
+        state._profile = p;
+        var sec = node.querySelector('.set-section[data-sec="profile"]');
+        if (sec) sec.innerHTML = SECTIONS.profile();
+        bindProfile(node);
+      }).catch(function() {});
+
+      // Profile section — save profile
+      function bindProfile(node) {
+        var saveBtn = node.querySelector("#profSave");
+        if (saveBtn) saveBtn.onclick = function() {
+          var username = (node.querySelector("#profUsername") || {}).value || "";
+          var displayName = (node.querySelector("#profDisplayName") || {}).value || "";
+          var email = (node.querySelector("#profEmail") || {}).value || "";
+          saveBtn.textContent = "Saving…"; saveBtn.disabled = true;
+          window.API.updateProfile({ username: username, displayName: displayName, email: email }).then(function() {
+            state._profile = { username: username, displayName: displayName, email: email };
+            BR.toast("Profile saved", "", "ok");
+            saveBtn.textContent = "Save profile"; saveBtn.disabled = false;
+          }).catch(function() { BR.toast("Error", "Could not save profile", "err"); saveBtn.textContent = "Save profile"; saveBtn.disabled = false; });
+        };
+        var passBtn = node.querySelector("#profPassSave");
+        if (passBtn) passBtn.onclick = function() {
+          var cur = (node.querySelector("#profCurPass") || {}).value || "";
+          var newP = (node.querySelector("#profNewPass") || {}).value || "";
+          if (!cur || !newP) { BR.toast("Missing fields", "Fill in both password fields", "err"); return; }
+          if (newP.length < 8) { BR.toast("Too short", "Password must be at least 8 characters", "err"); return; }
+          passBtn.textContent = "Changing…"; passBtn.disabled = true;
+          window.API.changePassword(cur, newP).then(function() {
+            BR.toast("Password changed", "", "ok");
+            passBtn.textContent = "Change password"; passBtn.disabled = false;
+            if (node.querySelector("#profCurPass")) node.querySelector("#profCurPass").value = "";
+            if (node.querySelector("#profNewPass")) node.querySelector("#profNewPass").value = "";
+          }).catch(function(e) { BR.toast("Error", "Incorrect current password or server error", "err"); passBtn.textContent = "Change password"; passBtn.disabled = false; });
+        };
+        var avUpload = node.querySelector("#avatarUpload");
+        if (avUpload) avUpload.onchange = function() {
+          var f = avUpload.files && avUpload.files[0]; if (!f) return;
+          var r = new FileReader();
+          r.onload = function() {
+            var dataUrl = r.result;
+            window.API.uploadAvatar(dataUrl).then(function(res) {
+              state._profileAvatar = res.avatarUrl || dataUrl;
+              var av = node.querySelector("#profileAvatar");
+              if (av) av.style.backgroundImage = "url(" + (res.avatarUrl || dataUrl) + ")";
+              BR.toast("Avatar updated", "", "ok");
+            }).catch(function() { BR.toast("Error", "Image too large or invalid", "err"); });
+          };
+          r.readAsDataURL(f);
+        };
+      }
 
       // Months-back input binding
       var mbInput = node.querySelector("#monthsBack");

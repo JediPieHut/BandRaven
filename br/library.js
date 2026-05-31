@@ -28,6 +28,10 @@
           '<div style="display:flex;align-items:center;gap:8px"><span style="width:20px;text-align:center">' + IC.apple + '</span><span style="font-size:11px;width:80px;color:var(--text-3)">Apple Music</span>' +
             (links.apple_music ? '<a href="' + esc(links.apple_music) + '" target="_blank" style="font-size:13px;color:var(--accent);text-decoration:underline;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(links.apple_music) + '</a>' : '<span style="font-size:13px;color:var(--text-4);flex:1">—</span>') +
             '<input class="input detail-inp" data-key="apple_music" value="' + esc(links.apple_music || "") + '" placeholder="https://music.apple.com/..." style="width:200px;height:30px;font-size:12px;display:none" /></div>' +
+          '<div class="lib-am-search">' +
+            '<button class="lib-am-toggle" data-id="' + esc(item.id || "") + '" data-name="' + esc(item.name) + '"><span class="lib-am-chev">' + IC.chevD + '</span> Find Apple Music matches</button>' +
+            '<div class="lib-am-results"></div>' +
+          '</div>' +
           '<div style="display:flex;align-items:center;gap:8px"><span style="width:20px;text-align:center">' + IC.discogs + '</span><span style="font-size:11px;width:80px;color:var(--text-3)">Discogs</span>' +
             (links.discogs ? '<a href="' + esc(links.discogs) + '" target="_blank" style="font-size:13px;color:var(--accent);text-decoration:underline;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(links.discogs) + '</a>' : '<span style="font-size:13px;color:var(--text-4);flex:1">—</span>') +
             '<input class="input detail-inp" data-key="discogs" value="' + esc(links.discogs || "") + '" placeholder="https://www.discogs.com/artist/..." style="width:200px;height:30px;font-size:12px;display:none" /></div>' +
@@ -322,6 +326,59 @@
           window.API.deleteArtistReleases(id).catch(function() {});
           BR.toast("Saved", "", "ok"); loadFromAPI(node);
         });
+    
+      // Apple Music search toggle
+      var amToggle = det.querySelector(".lib-am-toggle");
+      if (amToggle) amToggle.onclick = function(e) {
+        e.stopPropagation();
+        var resultsDiv = det.querySelector(".lib-am-results");
+        var chevSpan = amToggle.querySelector(".lib-am-chev");
+        if (!resultsDiv || !chevSpan) return;
+        var isOpen = resultsDiv.style.display !== "none";
+        if (isOpen) {
+          resultsDiv.style.display = "none";
+          chevSpan.innerHTML = IC.chevD;
+          return;
+        }
+        resultsDiv.style.display = "";
+        chevSpan.innerHTML = IC.chevR;
+        if (resultsDiv.dataset.loaded) return;
+        resultsDiv.innerHTML = '<div style="padding:8px;color:var(--text-4);font-size:12px">Searching…</div>';
+        var name = amToggle.dataset.name || "";
+        window.API.searchArtists(name).then(function(res) {
+          var artists = res.results || [];
+          resultsDiv.dataset.loaded = "1";
+          if (!artists.length) {
+            resultsDiv.innerHTML = '<div style="padding:8px;color:var(--text-4);font-size:12px">No matches found</div>';
+            return;
+          }
+          resultsDiv.innerHTML = artists.map(function(a) {
+            return '<div class="lib-am-match" data-url="' + esc(a.url || "") + '" data-name="' + esc(a.name || "") + '">' +
+              '<span class="lib-am-art"' + (a.artworkUrl ? ' style="background-image:url(' + esc(a.artworkUrl) + ')"' : '') + '></span>' +
+              '<div class="lib-am-meta">' +
+                '<div class="lib-am-name">' + esc(a.name) + '</div>' +
+                '<div class="lib-am-genre">' + esc(a.genre || "Unknown genre") + '</div>' +
+              '</div>' +
+            '</div>';
+          }).join("");
+          // Click handler for each match
+          resultsDiv.querySelectorAll(".lib-am-match").forEach(function(match) {
+            match.onclick = function() {
+              var url = match.dataset.url;
+              var newName = match.dataset.name;
+              var appleInp = det.querySelector('.detail-inp[data-key="apple_music"]');
+              if (appleInp) appleInp.value = url;
+              var nameInp = det.querySelector('.detail-inp[data-key="name"]');
+              if (nameInp && newName) nameInp.value = newName;
+              // Auto-save
+              var saveBtn = det.querySelector(".detail-save");
+              if (saveBtn) saveBtn.click();
+            };
+          });
+        }).catch(function() {
+          resultsDiv.innerHTML = '<div style="padding:8px;color:var(--err);font-size:12px">Search failed</div>';
+        });
+      };
       };
     });
   }

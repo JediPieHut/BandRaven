@@ -6,7 +6,7 @@ import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases, releaseCatalog } from "../db/schema.js";
 import { eq, and, or, desc, inArray, isNull, gte } from "drizzle-orm";
-import { searchAllReleases, resolveBandcampEmbed, lookupItunesTracklist, fetchDiscogsReleaseArtwork, type ReleaseResult } from "../services/releaseSearch.js";
+import { searchAllReleases, resolveBandcampEmbed, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
@@ -222,6 +222,42 @@ library.post("/library/artists/:id/resolve", zValidator("json", resolveSchema), 
   }).where(eq(watchlistArtists.id, artistId));
 
   return c.json({ ok: true });
+});
+
+
+/* ── GET /library/artists/search?name=X ──────── */
+library.get("/library/artists/search", async (c) => {
+  const userId = c.var.userId;
+  const name = c.req.query("name") || "";
+  if (!name) return c.json({ results: [] });
+
+  const token = await getAppleDevToken();
+  if (!token) return c.json({ results: [] });
+
+  const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de").split(",").map(s => s.trim());
+  for (const sf of storefronts) {
+    try {
+      const res = await fetch(
+        `https://api.music.apple.com/v1/catalog/${sf}/search?term=${encodeURIComponent(name)}&types=artists&limit=6`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (!res.ok) continue;
+      const data = await res.json() as { results?: { artists?: { data?: any[] } } };
+      const artists = data.results?.artists?.data || [];
+      if (artists.length > 0) {
+        return c.json({
+          results: artists.map((a: any) => ({
+            id: a.id || "",
+            name: a.attributes?.name || "Unknown",
+            genre: a.attributes?.genreNames?.[0] || "",
+            artworkUrl: a.attributes?.artwork?.url?.replace("{w}", "200").replace("{h}", "200") || null,
+            url: a.attributes?.url || `https://music.apple.com/${sf}/artist/${a.id}`,
+          }))
+        });
+      }
+    } catch { continue; }
+  }
+  return c.json({ results: [] });
 });
 
 /* ── GET /library/releases ──────────────────── */
