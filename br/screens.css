@@ -338,6 +338,30 @@
 .bulkbar .sep { width: 1px; height: 20px; background: var(--line-2); }
 @media (max-width: 880px) { .bulkbar { bottom: 76px; } }
 
+/* Ambiguous "Resolve ›" chip — looks interactive */
+.lib-row .chip.warn {
+  cursor: pointer;
+  transition: background 140ms var(--ease), border-color 140ms var(--ease);
+  user-select: none;
+}
+.lib-row .chip.warn:hover {
+  background: rgba(var(--warn-rgb, 214,162,92), 0.18);
+  border-color: rgba(214,162,92,0.55);
+}
+
+/* Resolve dialog option rows */
+.resolve-opt {
+  display: flex; align-items: center; gap: 12px; padding: 11px 12px;
+  border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
+  transition: border-color 140ms var(--ease), background 140ms var(--ease);
+}
+.resolve-opt:hover { border-color: var(--line-3); background: rgba(255,255,255,0.02); }
+.resolve-opt.sel { border-color: var(--accent-line); background: var(--accent-ghost); }
+.resolve-art { width: 44px; height: 44px; flex-shrink: 0; border-radius: 7px; background: var(--surface-3); overflow: hidden; }
+.resolve-check { width: 20px; height: 20px; flex-shrink: 0; color: var(--accent); opacity: 0; transition: opacity 160ms var(--ease); }
+.resolve-check svg { width: 18px; height: 18px; }
+.resolve-opt.sel .resolve-check { opacity: 1; }
+
 /* ══ PURCHASE LIST (kanban-lite) ──────────────── */
 .pl-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s5); align-items: start; }
 @media (max-width: 880px) { .pl-cols { grid-template-columns: 1fr; } }

@@ -2,7 +2,7 @@
 (function () {
   var BR = window.BR, IC = BR.IC, state = BR.state, $ = BR.$, $$ = BR.$$, esc = BR.esc;
 
-  var STATUS = { matched: ["ok", "Matched"], ambiguous: ["warn", "Multi"], pending: ["warn", "Pending"], unmatched: ["err", "New"], matching: ["pending", "..."], not_found: ["err", "Not found"] };
+  var STATUS = { matched: ["ok", "Matched"], ambiguous: ["warn", "Resolve ›"], pending: ["warn", "Pending"], unmatched: ["err", "New"], matching: ["pending", "..."], not_found: ["err", "Not found"] };
   function prov(p) { return p === "apple_music" ? IC.apple : p === "spotify" ? IC.spotify : p === "discogs" ? IC.discogs : ""; }
 
   function rowHTML(item, key) {
@@ -237,11 +237,10 @@
       var chip = row.querySelector(".chip.warn");
       if (chip) chip.onclick = function(e) {
         e.stopPropagation();
-        var key = row.dataset.key;
-        var idx = parseInt(key.split(":")[1]);
-        var artist = state.libArtists[idx];
+        // Look up by ID, not by sorted-list index (which would be wrong after sorting)
+        var artist = state.libArtists.find(function(a) { return a.id === row.dataset.id; });
         if (!artist || !artist.candidates || !artist.candidates.length) return;
-        showResolveDialog(artist);
+        showResolveDialog(artist, node);
       };
 
       var wrap = row.closest(".lib-row-wrap");
@@ -279,29 +278,52 @@
     state.selected.clear(); reRender(node); BR.persist(); BR.toast("Removed", keys.length + " items", "ok");
   }
 
-  function showResolveDialog(artist) {
+  function showResolveDialog(artist, node) {
     var candidates = artist.candidates || [];
-    var html = '<h3 style="margin-bottom:4px">Which "' + esc(artist.name) + '"?</h3>' +
-      '<p style="color:var(--text-3);font-size:13px;margin-bottom:16px">Multiple matches found. Pick the correct one.</p>' +
+    var providerLabel = function(p) {
+      return p === "apple_music" ? "Apple Music" : p === "spotify" ? "Spotify" : p === "discogs" ? "Discogs" : p;
+    };
+    var html =
+      '<div style="padding:4px 0 12px">' +
+        '<p class="eyebrow">Artist identity</p>' +
+        '<h3 style="font-size:18px;font-weight:600;letter-spacing:-0.01em;margin-bottom:4px">' + esc(artist.name) + '</h3>' +
+        '<p style="color:var(--text-3);font-size:13px">Multiple matches found \u2014 pick the right one below.</p>' +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px">' +
       candidates.map(function(c, i) {
-        var provLabel = c.provider === "apple_music" ? "Apple Music" : c.provider === "spotify" ? "Spotify" : "Discogs";
-        return '<div class="svc" data-ci="' + i + '" style="margin-bottom:8px;display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:8px;cursor:pointer">' +
-          (c.artworkUrl ? '<img src="' + esc(c.artworkUrl) + '" style="width:36px;height:36px;border-radius:6px;object-fit:cover" />' : '<span style="width:36px;height:36px;border-radius:6px;background:var(--surface-2);display:grid;place-items:center;color:var(--text-4)">' + IC.discogs + '</span>') +
-          '<div style="flex:1"><div style="font-size:13px;font-weight:500">' + esc(c.name) + '</div><div style="font-size:11px;color:var(--text-3)">' + provLabel + (c.genre ? ' \u00b7 ' + esc(c.genre) : '') + '</div></div>' +
-          '<span class="svc-check" style="display:none;color:var(--accent)">' + IC.check + '</span></div>';
+        var prov = providerLabel(c.provider || "");
+        var provIcon = c.provider === "apple_music" ? IC.apple : c.provider === "discogs" ? IC.discogs : IC.releases;
+        return '<div class="resolve-opt" data-ci="' + i + '">' +
+          '<div class="resolve-art">' +
+            (c.artworkUrl
+              ? '<img src="' + esc(c.artworkUrl) + '" style="width:100%;height:100%;object-fit:cover;border-radius:6px" onerror="this.remove()" />'
+              : '<span style="color:var(--text-4);display:grid;place-items:center;height:100%">' + provIcon + '</span>') +
+          '</div>' +
+          '<div style="flex:1;min-width:0">' +
+            '<div style="font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(c.name) + '</div>' +
+            '<div style="font-size:11px;color:var(--text-3);margin-top:2px;display:flex;align-items:center;gap:4px">' +
+              '<span style="width:14px;height:14px;display:inline-grid;place-items:center;opacity:0.7">' + provIcon + '</span>' +
+              esc(prov) + (c.genre ? ' \u00b7 ' + esc(c.genre) : '') +
+            '</div>' +
+          '</div>' +
+          '<span class="resolve-check">' + IC.check + '</span>' +
+        '</div>';
       }).join("") +
-      '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn btn-primary btn-lg" id="resolveConfirm" disabled>Confirm</button><button class="btn btn-ghost" id="resolveCancel">Cancel</button></div>';
+      '</div>' +
+      '<div style="display:flex;gap:8px">' +
+        '<button class="btn btn-primary" id="resolveConfirm" disabled style="flex:1">Confirm match</button>' +
+        '<button class="btn btn-ghost" id="resolveCancel">Cancel</button>' +
+      '</div>';
 
     BR.openSheet(html);
     document.querySelector("#scrim").onclick = BR.closeSheet;
 
     var selected = -1;
-    var svcs = document.querySelectorAll("#sheet .svc");
-    svcs.forEach(function(svc, i) {
-      svc.onclick = function() {
-        svcs.forEach(function(s) { s.classList.remove("sel"); s.querySelector(".svc-check").style.display = "none"; });
-        svc.classList.add("sel");
-        svc.querySelector(".svc-check").style.display = "";
+    var opts = document.querySelectorAll("#sheet .resolve-opt");
+    opts.forEach(function(opt, i) {
+      opt.onclick = function() {
+        opts.forEach(function(o) { o.classList.remove("sel"); });
+        opt.classList.add("sel");
         selected = i;
         document.querySelector("#resolveConfirm").disabled = false;
       };
@@ -309,10 +331,15 @@
 
     document.querySelector("#resolveConfirm").onclick = function() {
       if (selected < 0) return;
+      var btn = document.querySelector("#resolveConfirm");
+      btn.disabled = true; btn.textContent = "Saving\u2026";
       window.API.resolveArtist(artist.id, selected).then(function() {
         BR.closeSheet();
-        loadFromAPI(document.querySelector(".lib-list[data-kind='artist']"));
-        BR.toast("Resolved", artist.name + " matched", "ok");
+        loadFromAPI(node);  // node is the page container \u2014 correct reference
+        BR.toast("Matched", artist.name + " identity confirmed", "ok");
+      }).catch(function() {
+        btn.disabled = false; btn.textContent = "Confirm match";
+        BR.toast("Error", "Could not save \u2014 try again", "err");
       });
     };
     document.querySelector("#resolveCancel").onclick = BR.closeSheet;
