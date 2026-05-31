@@ -157,13 +157,18 @@
   };
 
   function renderGrid(node) {
-    var g = document.querySelector("#relGrid"); if (!g) return;
-    g.innerHTML = gridHTML(); animateCards(node); bindGrid(node);
-    var cnt = document.querySelector("#relCount");
+    // Scope to node when available, fall back to document for stale-closure safety
+    var scope = (node && node.isConnected) ? node : document;
+    var g = scope.querySelector("#relGrid"); if (!g) return;
+    g.innerHTML = gridHTML();
+    // Animate cards using a scope that will actually find them
+    var animScope = (node && node.isConnected) ? node : document;
+    animateCards(animScope); bindGrid(animScope);
+    var cnt = scope.querySelector("#relCount");
     if (cnt) cnt.textContent = liveReleases.length;
     // Re-bind the empty-state button every time the grid is replaced
-    var es = document.querySelector("#emptySync");
-    if (es) es.onclick = function() { doSync(node); };
+    var es = scope.querySelector("#emptySync");
+    if (es) es.onclick = function() { doSync(animScope); };
   }
 
   function animateCards(scope) {
