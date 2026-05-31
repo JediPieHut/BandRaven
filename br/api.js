@@ -95,4 +95,55 @@ window.API = {
     return fetch("/me/data", { method: "DELETE", credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
+  disconnectApple: function() {
+    return fetch("/me/apple/disconnect", { method: "POST", credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
+  get2FAStatus: function() {
+    return fetch("/me/2fa", { credentials: "same-origin" }).then(function(r) { return r.json(); });
+  },
+  setup2FA: function() {
+    return fetch("/me/2fa/setup", { method: "POST", credentials: "same-origin" }).then(function(r) { return r.json(); });
+  },
+  verify2FA: function(code) {
+    return fetch("/me/2fa/verify", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: code })
+    }).then(function(r) { return r.json(); });
+  },
+  disable2FA: function() {
+    return fetch("/me/2fa/disable", { method: "POST", credentials: "same-origin" }).then(function(r) { return r.json(); });
+  },
+  getSessions: function() {
+    return fetch("/me/sessions", { credentials: "same-origin" }).then(function(r) { return r.json(); });
+  },
+  revokeSession: function(sid) {
+    return fetch("/me/sessions/" + encodeURIComponent(sid), { method: "DELETE", credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
+  getProfile: function() {
+    return fetch("/me/profile", { credentials: "same-origin" }).then(function(r) { return r.json(); });
+  },
+  updateProfile: function(fields) {
+    return fetch("/me/profile", {
+      method: "PATCH", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(fields)
+    }).then(function(r) { return r.json(); });
+  },
+  changePassword: function(current, newPassword) {
+    return fetch("/me/profile/password", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ current: current, newPassword: newPassword })
+    }).then(function(r) { return r.json(); });
+  },
+  uploadAvatar: function(dataUrl) {
+    return fetch("/me/profile/avatar", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ avatar: dataUrl })
+    }).then(function(r) { return r.json(); });
+  },
 };

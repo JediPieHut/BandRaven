@@ -320,11 +320,17 @@
   function updateBulk() { var b = document.querySelector("#bulkbar"); if (!b) return; b.classList.toggle("show", state.selected.size > 0); var c = document.querySelector("#bulkCt"); if (c) c.textContent = state.selected.size; }
 
   function doDelete(node) {
-    var keys = Array.from(state.selected), ids = [], byKind = { artist: [], label: [] };
-    keys.forEach(function(k) { var p = k.split(":"); if (p[0] === "artist") { var a = state.libArtists[+p[1]]; if (a && a.id) ids.push(a.id); } byKind[p[0]].push(+p[1]); });
+    var ids = [];
+    $$(".lib-row.sel", node).forEach(function(row) {
+      var id = row.dataset.id;
+      if (id) ids.push(id);
+      // Also remove from local state arrays by matching ID
+      state.libArtists = state.libArtists.filter(function(a) { return a.id !== id; });
+      state.libLabels = state.libLabels.filter(function(l) { return l.id !== id; });
+    });
     if (ids.length) window.API.deleteArtists(ids);
-    ["artist", "label"].forEach(function(k) { byKind[k].sort(function(a, b) { return b - a; }).forEach(function(i) { listFor(k).splice(i, 1); }); });
-    state.selected.clear(); reRender(node); BR.persist(); BR.toast("Removed", keys.length + " items", "ok");
+    state.selected.clear(); reRender(node); BR.persist();
+    BR.toast("Removed", ids.length + " item" + (ids.length === 1 ? "" : "s"), "ok");
   }
 
   function showResolveDialog(artist, node) {

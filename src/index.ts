@@ -33,11 +33,13 @@ app.route("/", libraryRoutes);
 
 // Service status — which integrations are configured server-side
 app.get("/status", sessionMiddleware, async (c) => {
-  const appleConfigured = !!(
+  const userId = (c.var as any).userId;
+  const disconnected = (globalThis as any)._appleDisconnected as Set<string> | undefined;
+  const appleConfigured = !!(disconnected?.has(userId) ? false : (
     process.env.APPLE_TEAM_ID &&
     process.env.APPLE_KEY_ID &&
     (process.env.APPLE_PRIVATE_KEY || process.env.APPLE_PRIVATE_KEY_PATH)
-  );
+  ));
   const discogsToken = !!process.env.DISCOGS_TOKEN;
   return c.json({ appleMusic: appleConfigured, discogsToken });
 });

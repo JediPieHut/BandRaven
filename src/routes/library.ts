@@ -361,15 +361,20 @@ async function processReleases(userId: string, artists: any[]) {
   for (let i = 0; i < artists.length; i++) {
     const artist = artists[i];
     try {
+      // Check if user has disconnected Apple Music
+      const disconnected = (globalThis as any)._appleDisconnected as Set<string> | undefined;
+
       // Use stored provider IDs for more accurate search
       let appleArtistId: string | null = null;
       let discogsArtistId: number | null = null;
 
-      if (artist.matchedProvider === "apple_music" && artist.matchedProviderId) {
-        appleArtistId = artist.matchedProviderId;
-      } else if (artist.matchedLinks?.apple_music) {
-        const m = (artist.matchedLinks.apple_music as string).match(/\/artist\/[^/]+\/(\d+)/);
-        if (m) appleArtistId = m[1];
+      if (!disconnected || !disconnected.has(userId)) {
+        if (artist.matchedProvider === "apple_music" && artist.matchedProviderId) {
+          appleArtistId = artist.matchedProviderId;
+        } else if (artist.matchedLinks?.apple_music) {
+          const m = (artist.matchedLinks.apple_music as string).match(/\/artist\/[^/]+\/(\d+)/);
+          if (m) appleArtistId = m[1];
+        }
       }
 
       if (artist.discogsId) {
