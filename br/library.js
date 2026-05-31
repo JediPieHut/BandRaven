@@ -56,7 +56,7 @@
       var unmatchedCt = state.libArtists.filter(function(a) { var s = a.status || a.matchStatus || "unmatched"; return s === "unmatched" || s === "not_found" || s === "ambiguous"; }).length;
       return '<div class="wrap">' +
         '<div class="page-head">' +
-          '<div style="flex:1;min-width:0"><p class="eyebrow">Your radar</p><h1>The <i>library</i></h1><p><span class="count" id="libCount">' + total + '</span> artists tracked</p></div>' +
+          '<div style="flex:1;min-width:0"><p class="eyebrow">Your radar</p><h1>The <i>library</i></h1><p><span class="count" id="libCount">' + total + '</span> artists tracked &middot; <span style="color:var(--accent)">' + state.libArtists.filter(function(a){return (a.status||a.matchStatus)==='matched'}).length + ' matched</span></p></div>' +
           '<div class="page-head-actions" style="flex-shrink:0;display:flex;flex-direction:column;gap:8px;align-items:flex-end">' +
             '<div class="search" style="width:220px"><span>' + IC.search + '</span><input class="input" id="libSearch" placeholder="Search artists   /" value="' + esc(q) + '" /></div>' +
             '<div style="display:flex;gap:6px;margin-top:4px">' +
