@@ -107,6 +107,10 @@ window.API = {
     return fetch('/library/artists/' + encodeURIComponent(artistId), { credentials: 'same-origin' })
       .then(function(r) { return r.json(); });
   },
+  syncArtist: function(artistId, months) {
+    return fetch('/library/artists/' + encodeURIComponent(artistId) + '/sync?months=' + (months||12), { method: 'POST', credentials: 'same-origin' })
+      .then(function(r) { return r.json(); });
+  },
   getArtistReleases: function(artistId) {
     return fetch('/library/artists/' + encodeURIComponent(artistId) + '/releases', { credentials: 'same-origin' })
       .then(function(r) { return r.json(); });

@@ -338,52 +338,77 @@ export async function findBandcampRelease(
   artistName: string,
   title: string
 ): Promise<{ url: string; albumId: string } | null> {
-  try {
-    const res = await fetch(
-      "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "User-Agent": UA },
-        body: JSON.stringify({
-          search_text: `${artistName} ${title}`.trim(),
-          search_filter: "a", // albums only
-          full_page: false,
-          fan_id: null,
-        }),
-        signal: AbortSignal.timeout(8000),
-      }
-    );
-    if (!res.ok) return null;
-    const data = await res.json() as { auto?: { results?: any[] } };
-    const results = data.auto?.results ?? [];
+  const artistNorm = norm(artistName);
+  const titleNorm = norm(title);
 
-    const artistNorm = norm(artistName);
-    const titleNorm = norm(title);
+  // Try multiple search strategies: artist+title, title-only, artist-only (with album filter)
+  const queries = [
+    { text: `${artistName} ${title}`.trim(), filter: "a" },
+    { text: title, filter: "a" },
+    { text: artistName, filter: "a" },
+  ];
 
-    const candidates = results.filter((r: any) =>
-      r.type === "a" && r.id && r.item_url_path && r.item_url_root
-    );
+  for (const q of queries) {
+    try {
+      const res = await fetch(
+        "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "User-Agent": UA },
+          body: JSON.stringify({
+            search_text: q.text,
+            search_filter: q.filter,
+            full_page: false,
+            fan_id: null,
+          }),
+          signal: AbortSignal.timeout(12000),
+        }
+      );
+      if (!res.ok) continue;
+      const data = await res.json() as { auto?: { results?: any[] } };
+      const results = data.auto?.results ?? [];
 
-    // Prefer an exact title match by the right artist, then a fuzzy contains.
-    const scored = candidates.map((r: any) => {
-      const bandNorm = norm(r.band_name || "");
-      const nameNorm = norm(r.name || "");
-      const artistOk = !bandNorm || bandNorm.includes(artistNorm) || artistNorm.includes(bandNorm);
-      let score = -1;
-      if (nameNorm === titleNorm) score = 2;
-      else if (nameNorm.includes(titleNorm) || titleNorm.includes(nameNorm)) score = 1;
-      if (!artistOk) score = -1;
-      return { r, score };
-    }).filter((x: any) => x.score >= 0)
-      .sort((a: any, b: any) => b.score - a.score);
+      const candidates = results.filter((r: any) =>
+        r.type === "a" && r.id && r.item_url_path && r.item_url_root
+      );
 
-    const best = scored[0]?.r;
-    if (!best) return null;
-    return { url: bandcampUrlFromResult(best), albumId: String(best.id) };
-  } catch (e) {
-    console.warn("[bandcamp] findRelease error:", e);
-    return null;
+      // For artist-only queries, require stronger title matching
+      const minScore = q.text === artistName ? 1 : 0;
+
+      // Prefer exact title match by the right artist, then fuzzy.
+      const scored = candidates.map((r: any) => {
+        const bandNorm = norm(r.band_name || "");
+        const nameNorm = norm(r.name || "");
+        // Artist match: band name contains artist norm, OR artist norm contains band norm
+        // OR band name contains the first word of the artist name (handles "Border One" vs "Borderland")
+        const artistFirstWord = artistNorm.split(/[^a-z0-9]/).filter(Boolean)[0] || artistNorm;
+        const artistOk = !bandNorm || bandNorm.includes(artistNorm) || artistNorm.includes(bandNorm)
+          || (artistFirstWord && artistFirstWord.length >= 4 && bandNorm.includes(artistFirstWord));
+        let score = -1;
+        if (nameNorm === titleNorm) score = 3;
+        else if (nameNorm.includes(titleNorm)) score = 2;
+        else if (titleNorm.includes(nameNorm)) score = 1;
+        else {
+          // Fuzzy: both share significant words
+          const titleWords = titleNorm.split(/[^a-z0-9]/).filter(Boolean);
+          const nameWords = nameNorm.split(/[^a-z0-9]/).filter(Boolean);
+          const overlap = titleWords.filter(w => nameWords.includes(w)).length;
+          if (overlap >= Math.min(2, titleWords.length)) score = 1;
+        }
+        if (!artistOk) score = -1;
+        return { r, score };
+      }).filter((x: any) => x.score >= minScore)
+        .sort((a: any, b: any) => b.score - a.score);
+
+      const best = scored[0]?.r;
+      if (best) return { url: bandcampUrlFromResult(best), albumId: String(best.id) };
+    } catch (e) {
+      console.warn("[bandcamp] findRelease attempt failed:", q.text, String(e).slice(0, 80));
+      continue;
+    }
   }
+  console.warn('[bandcamp] findRelease: no match for "%s" — "%s"', artistName, title);
+  return null;
 }
 
 export async function searchBandcampReleases(artistName: string): Promise<ReleaseResult[]> {

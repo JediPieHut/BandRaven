@@ -288,6 +288,73 @@ library.get("/library/artists/:id/releases", async (c) => {
 });
 
 
+/* ── POST /library/artists/:id/sync ───────────── */
+library.post("/library/artists/:id/sync", async (c) => {
+  const userId = c.var.userId;
+  const artistId = c.req.param("id");
+  const [artist] = await db.select().from(watchlistArtists)
+    .where(and(eq(watchlistArtists.id, artistId), eq(watchlistArtists.userId, userId)))
+    .limit(1);
+  if (!artist) return c.json({ error: "Not found" }, 404);
+
+  // Determine provider IDs
+  let appleArtistId: string | null = null;
+  let discogsArtistId: number | null = null;
+  const disconnected = (globalThis as any)._appleDisconnected as Set<string> | undefined;
+  if (!disconnected || !disconnected.has(userId)) {
+    if (artist.matchedProvider === "apple_music" && artist.matchedProviderId) {
+      appleArtistId = artist.matchedProviderId;
+    } else if (artist.matchedLinks?.apple_music) {
+      const m = (artist.matchedLinks.apple_music as string).match(/\/artist\/[^/]+\/(\d+)/);
+      if (m) appleArtistId = m[1];
+    }
+  }
+  if (artist.discogsId) {
+    discogsArtistId = artist.discogsId;
+  } else if (artist.matchedProvider === "discogs" && artist.matchedProviderId) {
+    discogsArtistId = parseInt(artist.matchedProviderId) || null;
+  }
+
+  const rawMonths = c.req.query("months") || "12";
+  const monthsBack = clampMonths(rawMonths);
+
+  const results = await searchAllReleases(artist.name, { appleArtistId, discogsArtistId, monthsBack });
+  let addedCount = 0;
+
+  const existing = await db.select({ title: releases.title })
+    .from(releases)
+    .where(and(eq(releases.userId, userId), eq(releases.artistId, artistId)));
+  const existingKeys = new Set(existing.map(e => e.title.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g,"")));
+
+  for (const r of results) {
+    const key = r.title.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g,"");
+    if (existingKeys.has(key)) continue;
+    const links = r.deepLinks as Record<string, string>;
+    let coverUrl = r.coverUrl;
+    if (!coverUrl && links.bandcamp) {
+      try { const art = await resolveBandcampEmbed(links.bandcamp); if (art.coverArt) coverUrl = art.coverArt; } catch {}
+    }
+    // Backfill Bandcamp embed link if not already present
+    if (!links.bandcamp) {
+      try {
+        const found = await findBandcampRelease(r.artistName, r.title);
+        if (found) { links.bandcamp = found.url; links.bc_album_id = found.albumId; }
+      } catch {}
+    }
+    await db.insert(releases).values({
+      id: crypto.randomUUID(), userId, artistId: artist.id,
+      artistName: artist.name, title: r.title,
+      releaseDate: r.releaseDate || null, releaseType: r.releaseType,
+      source: r.source, coverUrl, label: r.label, genre: r.genre,
+      deepLinks: links, tracks: r.tracks, amEmbedUrl: r.amEmbedUrl,
+    });
+    existingKeys.add(key);
+    addedCount++;
+  }
+  return c.json({ ok: true, added: addedCount });
+});
+
+
 /* ── GET /library/releases ──────────────────── */
 library.get("/library/releases", async (c) => {
   const userId = c.var.userId;

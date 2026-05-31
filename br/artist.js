@@ -11,7 +11,7 @@
           '<div style="display:flex;align-items:center;gap:16px;flex:1;min-width:0">' +
             '<div style="width:64px;height:64px;border-radius:8px;background:var(--surface-3);flex-shrink:0;' + (a.matchedArtwork ? 'background-image:url(' + esc(a.matchedArtwork) + ');background-size:cover;background-position:center' : 'display:grid;place-items:center') + '">' + (a.matchedArtwork ? '' : '<span style="font-size:24px">🎵</span>') + '</div>' +
             '<div style="min-width:0">' +
-              '<p class="eyebrow"><a href="javascript:BR.goTo(\'library\')" style="color:var(--text-3)">← Library</a>' + (a.matchedProvider ? ' · ' + esc(a.matchedProvider.replace(/_/g,' ')) : '') + (mg ? ' · ' + esc(mg) : '') + '</p>' +
+              '<p class="eyebrow"><a href="javascript:BR.goTo(\'library\')" style="color:var(--text-3)"><button class="btn btn-sm btn-primary" id="artistSync">Fetch releases</button> ← Librarynbsp;</a>' + (a.matchedProvider ? ' · ' + esc(a.matchedProvider.replace(/_/g,' ')) : '') + (mg ? ' · ' + esc(mg) : '') + '</p>' +
               '<h1>' + esc(a.matchedName || a.name || "Artist") + '</h1>' +
               (a.matchedName && a.matchedName !== a.name ? '<p style="color:var(--text-3);font-size:13px">Also known as: ' + esc(a.name) + '</p>' : '') +
             '</div>' +
@@ -26,17 +26,38 @@
       var artistId = state._artistId;
       if (!artistId) { BR.toast("Not found", "No artist selected", "err"); BR.goTo("library"); return; }
       // Load artist detail + releases in parallel
-      Promise.all([
-        window.API.getArtist(artistId),
-        window.API.getArtistReleases(artistId)
-      ]).then(function(res) {
-        var artist = res[0]; var releases = (res[1].releases || []);
-        if (artist.error) { BR.toast("Not found", "Artist not in your library", "err"); BR.goTo("library"); return; }
-        state._artist = artist;
-        renderDiscography(releases, node);
-      }).catch(function() {
-        BR.toast("Error", "Could not load artist", "err");
-      });
+      function loadArtist() {
+        Promise.all([
+          window.API.getArtist(artistId),
+          window.API.getArtistReleases(artistId)
+        ]).then(function(res) {
+          var artist = res[0]; var releases = (res[1].releases || []);
+          if (artist.error) { BR.toast("Not found", "Artist not in your library", "err"); BR.goTo("library"); return; }
+          state._artist = artist;
+          renderDiscography(releases, node);
+          var btn = $("#artistSync", node);
+          if (btn) { btn.disabled = false; btn.textContent = "Fetch releases"; }
+        }).catch(function() {
+          BR.toast("Error", "Could not load artist", "err");
+          var btn = $("#artistSync", node);
+          if (btn) { btn.disabled = false; btn.textContent = "Fetch releases"; }
+        });
+      }
+      loadArtist();
+
+      // Fetch releases button
+      var syncBtn = $("#artistSync", node);
+      if (syncBtn) syncBtn.onclick = function() {
+        syncBtn.disabled = true; syncBtn.textContent = "Fetching…";
+        var months = (state._settings && state._settings.monthsBack) || 12;
+        window.API.syncArtist(artistId, months).then(function(res) {
+          BR.toast("Sync complete", (res.added || 0) + " new releases added", "ok");
+          loadArtist();
+        }).catch(function() {
+          BR.toast("Error", "Sync failed", "err");
+          loadArtist();
+        });
+      };
     }
   };
 
