@@ -334,11 +334,29 @@ export async function searchBandcampReleases(artistName: string): Promise<Releas
           url = `https://${hostname}${rawPath}`;
         }
         const albumId = String(r.id);
+        // Try to extract release date from Bandcamp API response fields
+        var bcDate = (r.release_date || r.publish_date || r.date || "").toString().trim();
+        // Normalise common Bandcamp date formats: "01 Jan 2025 00:00:00 GMT" → "2025-01-01"
+        if (bcDate && bcDate.match(/^\d{1,2}\s\w{3}\s\d{4}/)) {
+          var months: Record<string, string> = {Jan:"01",Feb:"02",Mar:"03",Apr:"04",May:"05",Jun:"06",Jul:"07",Aug:"08",Sep:"09",Oct:"10",Nov:"11",Dec:"12"};
+          var parts = bcDate.split(" ");
+          var dd = parts[0].padStart(2, "0");
+          var mm = months[parts[1]] || "01";
+          var yyyy = parts[2];
+          bcDate = yyyy + "-" + mm + "-" + dd;
+        } else if (bcDate && bcDate.match(/^\d{4}-\d{2}-\d{2}/)) {
+          // Already ISO
+        } else if (bcDate && bcDate.match(/^\d{4}$/)) {
+          // Just a year — assume Jan 1
+          bcDate = bcDate + "-01-01";
+        } else {
+          bcDate = "";
+        }
 
         return {
           artistName,
           title: r.name || "Unknown",
-          releaseDate: "",
+          releaseDate: bcDate,
           releaseType: "Album",
           source: "bandcamp",
           coverUrl: null,

@@ -92,7 +92,7 @@
     var cutoffStr = threeMonthsAgo.toISOString().slice(0, 10);
     var visible = liveReleases.filter(function(r) {
       var d = r.releaseDate || r.release_date;
-      if (!d) return true;
+      if (!d) return false;
       return d >= cutoffStr;
     });
     if (!visible.length) return emptyHTML();
