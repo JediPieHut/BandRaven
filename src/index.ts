@@ -31,6 +31,17 @@ app.use("/me/*", sessionMiddleware);
 app.use("/library/*", sessionMiddleware);
 app.route("/", libraryRoutes);
 
+// Service status — which integrations are configured server-side
+app.get("/status", sessionMiddleware, async (c) => {
+  const appleConfigured = !!(
+    process.env.APPLE_TEAM_ID &&
+    process.env.APPLE_KEY_ID &&
+    (process.env.APPLE_PRIVATE_KEY || process.env.APPLE_PRIVATE_KEY_PATH)
+  );
+  const discogsToken = !!process.env.DISCOGS_TOKEN;
+  return c.json({ appleMusic: appleConfigured, discogsToken });
+});
+
 // Session check
 app.get("/me", (c) => {
   const user = (c.var as any).user;

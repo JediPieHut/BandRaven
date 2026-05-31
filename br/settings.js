@@ -14,13 +14,31 @@
     autosync: true, newonly: true, weekly: false, push: true, email: true, customcss: false, explicit: false,
   });
 
-  function connCard(logo, color, name, sub, connected) {
+  var _status = null; // cached server status
+
+  function appleCard(active) {
+    if (active) {
+      return `<div class="conn-card">
+        <div class="conn-logo" style="background:var(--surface-3);color:var(--text)">${IC.apple}</div>
+        <div class="conn-meta">
+          <div class="conn-name">Apple Music</div>
+          <div class="conn-sub">Catalog search &middot; album embeds &middot; 30s previews</div>
+        </div>
+        <span class="chip ok"><span class="dot"></span>Active</span>
+      </div>`;
+    }
     return `<div class="conn-card">
-      <div class="conn-logo" style="background:var(--surface-3);color:${color}">${logo}</div>
-      <div class="conn-meta"><div class="conn-name">${name}</div><div class="conn-sub">${sub}</div></div>
-      ${connected
-        ? `<span class="chip ok"><span class="dot"></span>Connected</span>`
-        : `<button class="btn btn-sm" data-connect="${name}">Connect ${IC.arrow}</button>`}
+      <div class="conn-logo" style="background:var(--surface-3);color:var(--text-4)">${IC.apple}</div>
+      <div class="conn-meta">
+        <div class="conn-name">Apple Music</div>
+        <div class="conn-sub">Add credentials to <span class="mono" style="font-size:11px">.env</span> to enable catalog search and embedded players</div>
+      </div>
+      <span class="chip"><span class="dot" style="background:var(--text-4)"></span>Not configured</span>
+    </div>
+    <div style="margin-top:12px;padding:14px 16px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-sm);font-size:12px;color:var(--text-3);line-height:1.7">
+      Add to your <span class="mono" style="font-size:11px">.env</span>:<br>
+      <span class="mono" style="color:var(--text-2);font-size:11px">APPLE_TEAM_ID=&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br>APPLE_KEY_ID=&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br>APPLE_PRIVATE_KEY=&nbsp;</span><br>
+      Generate a <strong>MusicKit key</strong> in your Apple Developer account under Certificates, IDs &amp; Profiles.
     </div>`;
   }
   function row(key, t, d) {
@@ -29,11 +47,23 @@
   }
 
   const SECTIONS = {
-    connections: () => `<div class="set-block"><h3>Streaming &amp; stores</h3><p class="desc">Match releases and build playlists across your services.</p>
-      ${connCard(IC.apple, "var(--text)", "Apple Music", "Library matching · playlists", true)}
-      ${connCard(IC.spotify, "#22c55e", "Spotify", "Match &amp; playlist sync", false)}
-      ${connCard(IC.bandcamp, "var(--accent)", "Bandcamp", "Purchase history import", true)}
-      ${connCard(IC.discogs, "var(--text-2)", "Discogs", "Collection &amp; wantlist", false)}</div>`,
+    connections: () => `<div class="set-block"><h3>Services</h3><p class="desc">Configure integrations for richer release data.</p>
+      ${appleCard(_status ? _status.appleMusic : null)}
+      <div class="set-row" style="margin-top:20px;border-top:1px solid var(--line);padding-top:16px;border-bottom:none">
+        <div class="set-row-meta">
+          <div class="t">Discogs</div>
+          <div class="d">Used automatically via public API &mdash; no account needed. Add a personal token to <span class="mono" style="font-size:11px">.env</span> as <span class="mono" style="font-size:11px">DISCOGS_TOKEN</span> for higher rate limits.</div>
+        </div>
+        <span class="chip"><span class="dot" style="background:var(--ok)"></span>Auto</span>
+      </div>
+      <div class="set-row" style="border-bottom:none">
+        <div class="set-row-meta">
+          <div class="t">Bandcamp</div>
+          <div class="d">Searched via public API &mdash; no account required.</div>
+        </div>
+        <span class="chip"><span class="dot" style="background:var(--ok)"></span>Auto</span>
+      </div>
+    </div>`,
     security: () => `<div class="set-block"><h3>Security</h3><p class="desc">Keep your radar locked down.</p>
       <div class="set-row"><div class="set-row-meta"><div class="t">Password</div><div class="d">Last changed 3 months ago</div></div><button class="btn btn-sm">Change</button></div>
       <div class="set-row"><div class="set-row-meta"><div class="t">Two-factor auth</div><div class="d">Authenticator app</div></div><span class="chip ok"><span class="dot"></span>On</span></div>
@@ -77,7 +107,13 @@
         $$(".set-section", node).forEach(s => s.classList.toggle("active", s.dataset.sec === id));
       });
       bindToggles(node); bindDanger(node);
-      $$("[data-connect]", node).forEach(b => b.onclick = () => { BR.toast("Connecting…", b.dataset.connect); });
+
+      // Load real service status and refresh connections section
+      window.API.getStatus().then(function(s) {
+        _status = s;
+        var sec = node.querySelector('.set-section[data-sec="connections"]');
+        if (sec) sec.innerHTML = SECTIONS.connections();
+      }).catch(function() {});
     },
   };
 

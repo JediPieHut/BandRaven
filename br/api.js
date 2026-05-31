@@ -4,6 +4,9 @@ window.API = {
     return fetch("/me", { credentials: "same-origin" })
       .then(function(r) { return r.json().then(function(data) { return { ok: r.ok, status: r.status, data: data }; }); });
   },
+  getStatus: function() {
+    return fetch("/status", { credentials: "same-origin" }).then(function(r) { return r.json(); });
+  },
   login: function(emailOrUsername, password) {
     return fetch("/auth/login", {
       method: "POST", credentials: "same-origin",
