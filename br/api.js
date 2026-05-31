@@ -56,8 +56,12 @@ window.API = {
       .then(function(r) { return r.json(); });
   },
   startReleaseSync: function() {
-    return fetch("/library/releases/sync", { method: "POST", credentials: "same-origin" })
-      .then(function(r) { return r.json(); });
+    var mb = (window.BR.state._settings && window.BR.state._settings.monthsBack) || 3;
+    return fetch("/library/releases/sync", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ months: mb })
+    }).then(function(r) { return r.json(); });
   },
   getSyncProgress: function() {
     return fetch("/library/releases/sync/progress", { credentials: "same-origin" })

@@ -6,6 +6,17 @@
 const APPLE_API = "https://api.music.apple.com";
 const UA = "BandRaven/2.0 (+https://bandraven.com)";
 
+// Default sync window if the caller doesn't pass one through from user settings.
+export const DEFAULT_MONTHS_BACK = 3;
+
+/** Start-of-day cutoff `monthsBack` months ago. */
+function cutoffDate(monthsBack: number): Date {
+  const d = new Date();
+  d.setMonth(d.getMonth() - (monthsBack > 0 ? monthsBack : DEFAULT_MONTHS_BACK));
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
 function normalizeDate(raw: string | undefined | null, fallbackYear?: number): string {
   if (!raw) return fallbackYear ? `${fallbackYear}-01-01` : "";
   // Already ISO YYYY-MM-DD
@@ -113,13 +124,11 @@ export async function getAppleDevToken(): Promise<string | null> {
 
 // ── Apple Music — releases by artist ID ─────────────────────
 
-async function fetchAppleAlbumsByArtistId(artistId: string, artistName: string): Promise<ReleaseResult[]> {
+async function fetchAppleAlbumsByArtistId(artistId: string, artistName: string, monthsBack = DEFAULT_MONTHS_BACK): Promise<ReleaseResult[]> {
   const token = await getAppleDevToken();
   if (!token) return [];
 
-  const cutoff = new Date();
-  cutoff.setMonth(cutoff.getMonth() - 3);
-  cutoff.setHours(0, 0, 0, 0);
+  const cutoff = cutoffDate(monthsBack);
   const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de").split(",").map(s => s.trim());
 
   for (const sf of storefronts) {
@@ -163,15 +172,13 @@ async function fetchAppleAlbumsByArtistId(artistId: string, artistName: string):
 
 // ── Apple Music — fallback name search ──────────────────────
 
-export async function searchAppleReleases(artistName: string, artistId?: string | null): Promise<ReleaseResult[]> {
-  if (artistId) return fetchAppleAlbumsByArtistId(artistId, artistName);
+export async function searchAppleReleases(artistName: string, artistId?: string | null, monthsBack = DEFAULT_MONTHS_BACK): Promise<ReleaseResult[]> {
+  if (artistId) return fetchAppleAlbumsByArtistId(artistId, artistName, monthsBack);
 
   const token = await getAppleDevToken();
   if (!token) return [];
 
-  const cutoff = new Date();
-  cutoff.setMonth(cutoff.getMonth() - 3);
-  cutoff.setHours(0, 0, 0, 0);
+  const cutoff = cutoffDate(monthsBack);
   const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de").split(",").map(s => s.trim());
 
   for (const sf of storefronts) {
@@ -235,11 +242,9 @@ export async function fetchDiscogsReleaseArtwork(discogsReleaseUrl: string): Pro
 
 // ── Discogs — releases by artist ID ─────────────────────────
 
-async function fetchDiscogsArtistReleases(artistId: number, artistName: string): Promise<ReleaseResult[]> {
+async function fetchDiscogsArtistReleases(artistId: number, artistName: string, monthsBack = DEFAULT_MONTHS_BACK): Promise<ReleaseResult[]> {
   const token = process.env.DISCOGS_TOKEN;
-  const cutoff = new Date();
-  cutoff.setMonth(cutoff.getMonth() - 3);
-  cutoff.setHours(0, 0, 0, 0);
+  const cutoff = cutoffDate(monthsBack);
 
   try {
     const headers: Record<string, string> = { "User-Agent": UA };
@@ -254,11 +259,14 @@ async function fetchDiscogsArtistReleases(artistId: number, artistName: string):
 
     return (data.releases || [])
       .filter((r: any) => {
-        const normDate = normalizeDate(r.released, r.year);
-        const rd = normDate ? new Date(normDate) : null;
-        if (rd && rd < cutoff) return false;
         const role = (r.role || "").toLowerCase();
-        return !role || role === "main" || role === "";
+        if (role && role !== "main") return false;
+        // Require a real date within the window — undated releases can't be
+        // grouped into a month and must not leak in as "Releases".
+        const normDate = normalizeDate(r.released, r.year);
+        if (!normDate) return false;
+        const rd = new Date(normDate);
+        return !isNaN(rd.getTime()) && rd >= cutoff;
       })
       .slice(0, 15)
       .map((r: any) => ({
@@ -281,8 +289,8 @@ async function fetchDiscogsArtistReleases(artistId: number, artistName: string):
 
 // ── Discogs — fallback name search ───────────────────────────
 
-export async function searchDiscogsReleases(artistName: string, artistId?: number | null): Promise<ReleaseResult[]> {
-  if (artistId) return fetchDiscogsArtistReleases(artistId, artistName);
+export async function searchDiscogsReleases(artistName: string, artistId?: number | null, monthsBack = DEFAULT_MONTHS_BACK): Promise<ReleaseResult[]> {
+  if (artistId) return fetchDiscogsArtistReleases(artistId, artistName, monthsBack);
 
   const token = process.env.DISCOGS_TOKEN;
 
@@ -299,7 +307,7 @@ export async function searchDiscogsReleases(artistName: string, artistId?: numbe
     const foundId = searchData.results?.[0]?.id;
     if (!foundId) return [];
 
-    return fetchDiscogsArtistReleases(foundId, artistName);
+    return fetchDiscogsArtistReleases(foundId, artistName, monthsBack);
   } catch (e) {
     console.warn("[discogs] search error:", e);
     return [];
@@ -500,15 +508,26 @@ export function buildBeatportSearchUrl(artist: string, title: string): string {
 export interface SearchOptions {
   appleArtistId?: string | null;
   discogsArtistId?: number | null;
+  monthsBack?: number;
+}
+
+/** Keep only releases with a real ISO date that falls within the sync window. */
+export function withinWindow(r: ReleaseResult, cutoffStr: string): boolean {
+  const d = r.releaseDate;
+  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  return d >= cutoffStr;
 }
 
 export async function searchAllReleases(
   artistName: string,
   opts: SearchOptions = {}
 ): Promise<ReleaseResult[]> {
+  const monthsBack = opts.monthsBack && opts.monthsBack > 0 ? opts.monthsBack : DEFAULT_MONTHS_BACK;
+  const cutoffStr = cutoffDate(monthsBack).toISOString().slice(0, 10);
+
   const [apple, discogs, bandcamp] = await Promise.all([
-    searchAppleReleases(artistName, opts.appleArtistId).catch(() => [] as ReleaseResult[]),
-    searchDiscogsReleases(artistName, opts.discogsArtistId).catch(() => [] as ReleaseResult[]),
+    searchAppleReleases(artistName, opts.appleArtistId, monthsBack).catch(() => [] as ReleaseResult[]),
+    searchDiscogsReleases(artistName, opts.discogsArtistId, monthsBack).catch(() => [] as ReleaseResult[]),
     searchBandcampReleases(artistName).catch(() => [] as ReleaseResult[]),
   ]);
 
@@ -544,5 +563,8 @@ export async function searchAllReleases(
     }
   }
 
-  return Array.from(seen.values());
+  // Final guard: only surface releases with a real date inside the window.
+  // Drops undated Bandcamp hits (which would otherwise group under "Releases")
+  // and anything older than the user's sync window.
+  return Array.from(seen.values()).filter(r => withinWindow(r, cutoffStr));
 }

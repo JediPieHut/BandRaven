@@ -96,16 +96,17 @@
 
   function gridHTML() {
     if (!liveReleases.length) return emptyHTML();
-    var threeMonthsAgo = new Date();
-    threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
-    threeMonthsAgo.setHours(0, 0, 0, 0);
-    var cutoffStr = threeMonthsAgo.toISOString().slice(0, 10);
+    var mb = (BR.state._settings && BR.state._settings.monthsBack) || 3;
+    var cutoff = new Date();
+    cutoff.setMonth(cutoff.getMonth() - mb);
+    cutoff.setHours(0, 0, 0, 0);
+    var cutoffStr = cutoff.toISOString().slice(0, 10);
     var visible = liveReleases.filter(function(r) {
       var d = r.releaseDate || r.release_date;
-      if (!d) return true;
-      if (typeof d !== "string") return true;
-      if (d === "undefined" || d === "null" || d === "NaN") return true;
-      if (!d.match(/^\d{4}-\d{2}-\d{2}$/)) return true;
+      // Require a real date inside the sync window — undated rows can't be
+      // grouped into a month and must not show up as a stray "Releases" pile.
+      if (!d || typeof d !== "string") return false;
+      if (!d.match(/^\d{4}-\d{2}-\d{2}$/)) return false;
       return d >= cutoffStr;
     });
     if (!visible.length) return emptyHTML();

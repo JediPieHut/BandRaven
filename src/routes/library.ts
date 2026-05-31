@@ -5,8 +5,8 @@ import crypto from "node:crypto";
 import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases, releaseCatalog } from "../db/schema.js";
-import { eq, and, or, desc, inArray, isNull, gte } from "drizzle-orm";
-import { searchAllReleases, resolveBandcampEmbed, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, type ReleaseResult } from "../services/releaseSearch.js";
+import { eq, and, desc, inArray, gte } from "drizzle-orm";
+import { searchAllReleases, resolveBandcampEmbed, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
@@ -263,15 +263,13 @@ library.get("/library/artists/search", async (c) => {
 /* ── GET /library/releases ──────────────────── */
 library.get("/library/releases", async (c) => {
   const userId = c.var.userId;
-  const threeMonthsAgo = new Date();
-  threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
-  threeMonthsAgo.setHours(0, 0, 0, 0);
-  const cutoffStr = threeMonthsAgo.toISOString().slice(0, 10);
+  // Honor the user's sync window (Settings › Library › Sync Window).
+  const cutoffStr = cutoffString(clampMonths(c.req.query("months")));
   const result = await db.select().from(releases)
     .where(and(
       eq(releases.userId, userId),
       eq(releases.dismissed, false),
-      or(gte(releases.releaseDate, cutoffStr), isNull(releases.releaseDate))
+      gte(releases.releaseDate, cutoffStr)
     ))
     .orderBy(desc(releases.releaseDate))
     .limit(200);
@@ -387,6 +385,12 @@ library.get("/library/releases/sync/progress", (c) => {
 library.post("/library/releases/sync", async (c) => {
   const userId = c.var.userId;
 
+  // Sync window (Settings › Library › Sync Window), in months. Accept from body
+  // or query; fall back to the default. Clamp to a sane 1–12 range.
+  const body = await c.req.json().catch(() => ({} as any));
+  const rawMonths = body?.months ?? c.req.query("months");
+  const monthsBack = clampMonths(rawMonths);
+
   // Sync all artists — use stored provider IDs for matched ones, name search for the rest
   const artists = await db.select().from(watchlistArtists)
     .where(eq(watchlistArtists.userId, userId));
@@ -394,19 +398,37 @@ library.post("/library/releases/sync", async (c) => {
   const total = artists.length;
   if (!total) return c.json({ ok: true, total: 0, added: 0 });
 
-  processReleases(userId, artists).catch(e => console.error("[sync] background error:", e));
+  processReleases(userId, artists, monthsBack).catch(e => console.error("[sync] background error:", e));
   return c.json({ ok: true, total, added: 0 });
 });
+
+/** Parse + clamp a months value to the supported 1–12 range. */
+function clampMonths(raw: unknown): number {
+  const n = parseInt(String(raw ?? ""), 10);
+  if (!Number.isFinite(n) || n < 1) return DEFAULT_MONTHS_BACK;
+  return Math.min(12, n);
+}
+
+/** Start-of-day cutoff date string (YYYY-MM-DD) `monthsBack` months ago. */
+function cutoffString(monthsBack: number): string {
+  const d = new Date();
+  d.setMonth(d.getMonth() - monthsBack);
+  d.setHours(0, 0, 0, 0);
+  return d.toISOString().slice(0, 10);
+}
 
 
 function normCatalog(s: string): string {
   return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
 }
 
-async function searchCatalogReleases(artistName: string): Promise<ReleaseResult[]> {
+async function searchCatalogReleases(artistName: string, cutoffStr: string): Promise<ReleaseResult[]> {
   const artistNorm = normCatalog(artistName);
   const rows = await db.select().from(releaseCatalog)
-    .where(eq(releaseCatalog.artistNormalized, artistNorm))
+    .where(and(
+      eq(releaseCatalog.artistNormalized, artistNorm),
+      gte(releaseCatalog.releaseDate, cutoffStr)
+    ))
     .limit(50);
   return rows.map(r => ({
     artistName: r.artistName,
@@ -462,9 +484,10 @@ function normTitle(s: string): string {
   return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
 }
 
-async function processReleases(userId: string, artists: any[]) {
+async function processReleases(userId: string, artists: any[], monthsBack: number = DEFAULT_MONTHS_BACK) {
   setProgress(userId, { phase: "searching", total: artists.length, done: 0, current: "", sources: "", startedAt: Date.now(), added: 0, artTotal: 0, artDone: 0 });
   let addedCount = 0;
+  const cutoffStr = cutoffString(monthsBack);
 
   for (let i = 0; i < artists.length; i++) {
     const artist = artists[i];
@@ -500,15 +523,20 @@ async function processReleases(userId: string, artists: any[]) {
 
       // Catalog-first: check shared DB before scraping
       let results: ReleaseResult[];
-      const catalogHits = await searchCatalogReleases(artist.name);
+      const catalogHits = await searchCatalogReleases(artist.name, cutoffStr);
       if (catalogHits.length > 0) {
         results = catalogHits;
         setProgress(userId, { done: i, current: artist.name, sources: "Catalog · " + catalogHits.length + " releases", added: addedCount });
       } else {
-        results = await searchAllReleases(artist.name, { appleArtistId, discogsArtistId });
+        results = await searchAllReleases(artist.name, { appleArtistId, discogsArtistId, monthsBack });
         // Populate the catalog so other users benefit
         if (results.length > 0) saveToCatalog(results).catch(() => {});
       }
+
+      // Final guard: only keep releases with a real date inside the window.
+      // Protects against stale catalog rows, undated hits, and anything older
+      // than the user's sync window slipping in regardless of source.
+      results = results.filter(r => withinWindow(r, cutoffStr));
 
       // Load existing titles for this artist to dedup in-memory (normalized)
       const existing = await db.select({ title: releases.title })
