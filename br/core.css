@@ -292,6 +292,8 @@ body {
 .btn-sm { height: 28px; padding: 0 10px; font-size: 12px; }
 .btn-icon { width: 34px; padding: 0; }
 .btn-icon.btn-sm { width: 28px; }
+.btn.on { background: var(--ok); border-color: transparent; color: #fff; }
+.btn.on.btn-primary { background: var(--ok); box-shadow: none; }
 
 .btn:disabled { opacity: 0.4; pointer-events: none; }
 
