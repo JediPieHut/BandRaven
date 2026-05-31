@@ -6,6 +6,24 @@
 const APPLE_API = "https://api.music.apple.com";
 const UA = "BandRaven/2.0 (+https://bandraven.com)";
 
+function normalizeDate(raw: string | undefined | null, fallbackYear?: number): string {
+  if (!raw) return fallbackYear ? `${fallbackYear}-01-01` : "";
+  // Already ISO YYYY-MM-DD
+  if (raw.match(/^\d{4}-\d{2}-\d{2}$/)) return raw;
+  // Try JavaScript date parsing
+  const d = new Date(raw);
+  if (!isNaN(d.getTime())) {
+    return d.toISOString().slice(0, 10);
+  }
+  // Year only?
+  const yr = raw.match(/^\d{4}$/);
+  if (yr) return yr[0] + "-01-01";
+  // Fallback to year parameter
+  if (fallbackYear) return `${fallbackYear}-01-01`;
+  return "";
+}
+
+
 export interface ReleaseResult {
   artistName: string;
   title: string;
@@ -236,7 +254,8 @@ async function fetchDiscogsArtistReleases(artistId: number, artistName: string):
 
     return (data.releases || [])
       .filter((r: any) => {
-        const rd = r.released ? new Date(r.released) : null;
+        const normDate = normalizeDate(r.released, r.year);
+        const rd = normDate ? new Date(normDate) : null;
         if (rd && rd < cutoff) return false;
         const role = (r.role || "").toLowerCase();
         return !role || role === "main" || role === "";
@@ -245,7 +264,7 @@ async function fetchDiscogsArtistReleases(artistId: number, artistName: string):
       .map((r: any) => ({
         artistName,
         title: r.title || "Unknown",
-        releaseDate: r.released || `${r.year}-01-01`,
+        releaseDate: normalizeDate(r.released, r.year),
         releaseType: r.format?.[0]?.includes("EP") ? "EP" : r.format?.[0]?.includes("Single") ? "Single" : "Album",
         source: "discogs",
         coverUrl: r.thumb || r.cover_image || null,
