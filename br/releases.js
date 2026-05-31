@@ -71,9 +71,10 @@
     var type = rel.releaseType || rel.release_type || "Album";
     var artist = rel.artistName || rel.artist_name || "";
     var isNew = rel.isNew && !state.dismissed.has(rel.id);
-    return '<div class="rel-card' + (isNew ? " rel-card-new" : "") + '" data-id="' + rel.id + '" style="animation-delay:' + ((idx % 5) * 40) + 'ms">' +
+    return '<div class="rel-card' + (isNew ? " rel-card-new" : "") + '" data-id="' + rel.id + '" data-artist-id="' + (rel.artistId || rel.artist_id || "") + '" style="animation-delay:' + ((idx % 5) * 40) + 'ms">' +
       artHTML(rel) +
       (isNew ? '<span class="rel-new"></span>' : '') +
+      '<div class="rel-acts-l"><button class="rel-act rel-act-unfollow" title="Unfollow & remove artist" data-artist-id="' + esc(rel.artistId || rel.artist_id || "") + '">🚫</button></div>' +
       '<div class="rel-acts"><button class="rel-act rel-del" title="Dismiss release">' + (IC.x || "×") + '</button></div>' +
       '<div class="rel-srcs">' + sourceBadge(rel) + '</div>' +
       '<div class="rel-strip"><div class="a">' + esc(artist) + '</div><div class="t">' + esc(rel.title) + '</div><div class="d">' + date + (type ? ' · ' + type : '') + '</div></div>' +
@@ -208,6 +209,35 @@
       if (delBtn) delBtn.onclick = function(e) {
         e.stopPropagation();
         dismissCard(card.dataset.id, card);
+      };
+      // Unfollow / remove artist button
+      var unfollowBtn = card.querySelector(".rel-act-unfollow");
+      if (unfollowBtn) unfollowBtn.onclick = function(e) {
+        e.stopPropagation();
+        var artistId = unfollowBtn.dataset.artistId;
+        if (!artistId) return;
+        var artistName = (card.querySelector(".rel-strip .a") || {}).textContent || "this artist";
+        if (!confirm("Remove " + artistName + " from your library? All their releases will be removed.")) return;
+        // Remove all releases by this artist from the grid
+        liveReleases = liveReleases.filter(function(r) { return r.artistId !== artistId && r.artist_id !== artistId; });
+        state.liveReleaseCount = liveReleases.length;
+        // Dismiss from visual grid
+        $$('.rel-card[data-artist-id="' + artistId + '"]').forEach(function(c) {
+          var wrap = c.closest(".rel-group");
+          c.style.opacity = "0"; c.style.transform = "scale(0.95)"; c.style.transition = "all 0.2s";
+          setTimeout(function() {
+            c.remove();
+            if (wrap && !wrap.querySelector(".rel-card")) wrap.remove();
+          }, 200);
+        });
+        // Delete artist from library
+        window.API.deleteArtists([artistId]).catch(function() {});
+        BR.persist();
+        // Update count
+        var cnt = document.querySelector("#relCount");
+        if (cnt) cnt.textContent = liveReleases.length;
+        BR.toast("Removed", artistName + " and all releases", "ok");
+        BR.renderRail();
       };
     });
   }

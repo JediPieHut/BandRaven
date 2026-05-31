@@ -226,6 +226,10 @@
 .rel-act.on { background: var(--accent); }
 .rel-del { color: rgba(255,255,255,0.7); }
 .rel-del:hover { background: var(--err) !important; }
+.rel-acts-l { position: absolute; top: 8px; left: 8px; z-index: 4; display: flex; gap: 5px; opacity: 0; transform: translateY(-4px); transition: opacity 180ms var(--ease), transform 180ms var(--ease); }
+.rel-card:hover .rel-acts-l { opacity: 1; transform: none; }
+.rel-act-unfollow { background: rgba(8,8,10,0.6); color: rgba(255,255,255,0.7); font-size: 14px; }
+.rel-act-unfollow:hover { background: var(--err) !important; }
 
 /* resting caption (below art) */
 .rel-cap { padding: 10px 11px 12px; }
