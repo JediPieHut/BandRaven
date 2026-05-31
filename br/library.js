@@ -55,6 +55,14 @@
               '<button class="btn btn-sm btn-primary" id="libSyncIdentities">' + IC.sync + ' Match identities</button>' +
               '<label class="btn btn-sm" style="cursor:pointer">' + IC.plus + ' Upload playlist<input type="file" id="libUpload" accept=".txt,.m3u,.m3u8,.xml" style="display:none" /></label>' +
               '<span style="font-size:10px;color:var(--text-3);line-height:28px">.txt .m3u8 .xml</span></div>' +
+            '<div id="libMatchProgress" style="display:none;width:100%;max-width:400px">' +
+              '<div style="display:flex;align-items:center;gap:10px">' +
+                '<span id="libMatchText" style="font-size:12px;color:var(--text-3);white-space:nowrap;min-width:130px">Matching…</span>' +
+                '<div style="flex:1;height:3px;background:var(--surface-4);border-radius:2px;overflow:hidden">' +
+                  '<div id="libMatchBar" style="height:100%;background:var(--accent);width:0%;transition:width 0.5s var(--ease);border-radius:2px"></div>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
           '</div>' +
         '</div>' +
         '<div class="lib-split">' +
@@ -83,18 +91,42 @@
       var syncBtn = $("#libSyncIdentities", node);
       if (syncBtn) syncBtn.onclick = function() {
         syncBtn.disabled = true; syncBtn.textContent = "\u2026 Matching";
-        window.API.syncArtists().then(function() {
-          // Poll for results
-          var attempts = 0;
+        window.API.syncArtists().then(function(res) {
+          var syncTotal = (res && res.total) || 0;
+          var prog = document.querySelector("#libMatchProgress");
+          var bar = document.querySelector("#libMatchBar");
+          var txt = document.querySelector("#libMatchText");
+          if (prog && syncTotal > 0) { prog.style.display = ""; }
+          if (txt && syncTotal > 0) { txt.textContent = "Matching 0 of " + syncTotal + "\u2026"; }
+          if (bar) { bar.style.width = "0%"; }
+
+          var attempts = 0, maxAttempts = Math.max(12, syncTotal * 2);
           function poll() {
             attempts++;
             loadFromAPI(node);
-            if (attempts < 8) setTimeout(poll, 1500);
-            else { if (syncBtn) { syncBtn.disabled = false; syncBtn.textContent = IC.sync + " Match identities"; } }
+            // Count how many are still "matching"
+            var stillMatching = state.libArtists.filter(function(a) { return a.status === "matching"; }).length;
+            var done = syncTotal > 0 ? Math.max(0, syncTotal - stillMatching) : 0;
+            var pct = syncTotal > 0 ? Math.min(100, Math.round(done / syncTotal * 100)) : 0;
+            if (bar) { bar.style.width = pct + "%"; }
+            if (txt && syncTotal > 0) { txt.textContent = done < syncTotal ? "Matching " + done + " of " + syncTotal + "\u2026" : "Matched " + syncTotal + " artists"; }
+            var finished = stillMatching === 0 && attempts > 1;
+            if (!finished && attempts < maxAttempts) {
+              setTimeout(poll, 1500);
+            } else {
+              if (bar) { bar.style.width = "100%"; }
+              if (txt && syncTotal > 0) { txt.textContent = "Matched " + syncTotal + " artists"; }
+              setTimeout(function() {
+                if (prog) { prog.style.display = "none"; }
+                if (syncBtn) { syncBtn.disabled = false; syncBtn.innerHTML = IC.sync + " Match identities"; }
+              }, 1200);
+            }
           }
           setTimeout(poll, 1500);
         }).catch(function() {
-          if (syncBtn) { syncBtn.disabled = false; syncBtn.textContent = IC.sync + " Match identities"; }
+          var prog = document.querySelector("#libMatchProgress");
+          if (prog) { prog.style.display = "none"; }
+          if (syncBtn) { syncBtn.disabled = false; syncBtn.innerHTML = IC.sync + " Match identities"; }
         });
       };
 
