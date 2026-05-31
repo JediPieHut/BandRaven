@@ -21,6 +21,7 @@ window.BR = (function () {
     seenNew: !!saved.seenNew,
     relTab: "artists",
     relView: "ready", // ready | loading | empty
+    liveReleaseCount: 0,
     _settings: saved._settings || null,
   };
   function persist() {
@@ -54,7 +55,7 @@ window.BR = (function () {
 
   /* ── rail ──────────────────────────────────── */
   const NAV = [
-    { id: "releases", label: "Releases", icon: IC.releases, count: () => DATA.releases.filter(r => r.isNew && !state.dismissed.has(r.id)).length },
+    { id: "releases", label: "Releases", icon: IC.releases, count: () => state.liveReleaseCount || 0 },
     { id: "library", label: "Library", icon: IC.library, count: () => state.libArtists.length + state.libLabels.length },
     { id: "purchase", label: "Purchase", icon: IC.purchase, count: () => state.purchase.filter(p => p.lane === "buy").length },
     { id: "settings", label: "Settings", icon: IC.settings, count: () => null },

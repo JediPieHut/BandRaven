@@ -219,6 +219,7 @@
     window.API.dismissRelease(id).catch(function() {});
     // Also remove from liveReleases so it doesn't come back on renderGrid
     liveReleases = liveReleases.filter(function(r) { return r.id !== id; });
+      state.liveReleaseCount = liveReleases.length;
     if (card) {
       var wrap = card.closest(".rel-group");
       card.style.opacity = "0"; card.style.transform = "scale(0.95)"; card.style.transition = "all 0.2s";
@@ -416,6 +417,7 @@
     try {
       var res = await window.API.getReleases();
       if (res.releases) liveReleases = res.releases;
+      if (res.releases) state.liveReleaseCount = res.releases.length;
     } catch (e) { console.error("loadReleases", e); }
   }
 
@@ -591,6 +593,7 @@
       window.API.deleteArtists([artistId]).then(function() {
         // Also dismiss all releases from this artist
         liveReleases = liveReleases.filter(function(r) { return r.artistId !== artistId; });
+        state.liveReleaseCount = liveReleases.length;
         // Remove cards from grid
         $$('.rel-card[data-id]').forEach(function(c) {
           var release = liveReleases.find(function(r) { return r.id === c.dataset.id; });
