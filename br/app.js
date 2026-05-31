@@ -134,6 +134,8 @@ window.BR = (function () {
     $("#sheet").classList.remove("show"); $("#sheet").setAttribute("aria-hidden", "true");
     $("#scrim").classList.remove("show");
   }
+    state.nowPlaying = null;
+    renderRail();
 
   /* ── count-up numbers ──────────────────────── */
   function countUp(node, target, opts) {

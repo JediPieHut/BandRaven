@@ -117,6 +117,7 @@ library.delete("/library/artists", zValidator("json", deleteSchema), async (c) =
     await db.delete(watchlistArtists).where(and(eq(watchlistArtists.id, id), eq(watchlistArtists.userId, userId)));
   }
   return c.json({ ok: true });
+});
 
 /* ── DELETE /library/artists/:id/releases ─────── */
 library.delete("/library/artists/:id/releases", async (c) => {
@@ -126,7 +127,6 @@ library.delete("/library/artists/:id/releases", async (c) => {
   return c.json({ ok: true });
 });
 
-});
 
 /* ── POST /library/artists/sync (match identities) ── */
 library.post("/library/artists/sync", async (c) => {
