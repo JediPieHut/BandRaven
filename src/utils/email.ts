@@ -29,7 +29,7 @@ export async function sendPasswordReset(toEmail: string, resetUrl: string): Prom
     .logo-word i { color: #6366f1; font-style: italic; }
     h1 { font-size: 22px; font-weight: 600; color: #fff; margin: 0 0 8px; letter-spacing: -0.02em; }
     p { font-size: 14px; color: #a1a1aa; line-height: 1.6; margin: 0 0 24px; }
-    .btn { display: inline-block; background: #6366f1; color: #fff; text-decoration: none; font-size: 14px; font-weight: 600; padding: 12px 28px; border-radius: 10px; letter-spacing: -0.01em; }
+    .btn { display: inline-block; background: #ffffff; color: #18181b; text-decoration: none; font-size: 14px; font-weight: 600; padding: 12px 28px; border-radius: 10px; letter-spacing: -0.01em; }
     .url { margin-top: 24px; padding: 14px 16px; background: #0d0d0f; border: 1px solid #27272a; border-radius: 8px; font-size: 11px; font-family: monospace; color: #71717a; word-break: break-all; }
     .footer { margin-top: 24px; font-size: 12px; color: #52525b; text-align: center; }
   </style>
