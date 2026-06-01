@@ -190,6 +190,7 @@
     });
     html += '</div>';
     labelsGrid.innerHTML = html;
+    animateCards(labelsGrid);
 
     $$(".lbl-card", labelsGrid).forEach(function(card) {
       card.onclick = function(e) {
@@ -274,6 +275,7 @@
         '<div class="rel-grid">' + groups[k].map(function(r) { return cardHTML(r, i++); }).join("") + '</div></div>';
     });
     grid.innerHTML = html;
+    animateCards(grid);
     bindGrid(node);
     var back = grid.querySelector("#lblBack");
     if (back) back.onclick = function() { renderLabelsView(node); };
