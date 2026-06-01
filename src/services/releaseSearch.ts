@@ -4,7 +4,7 @@
  */
 
 const APPLE_API = "https://api.music.apple.com";
-const UA = "BandRaven/2.0 (+https://bandraven.com)";
+export const UA = "BandRaven/2.0 (+https://bandraven.com)";
 
 // Default sync window if the caller doesn't pass one through from user settings.
 export const DEFAULT_MONTHS_BACK = 3;
@@ -315,10 +315,14 @@ export async function searchDiscogsReleases(artistName: string, artistId?: numbe
 }
 
 // ── Bandcamp search ──────────────────────────────────────────
-// Uses Bandcamp's public autocomplete API (same endpoint the site uses).
-// The API returns the numeric album ID directly — no page fetch needed.
+// Two-tier approach:
+//   1. autocomplete_elastic — fast, gives exact album URLs+IDs, but results
+//      rarely carry release_date so they get dropped by withinWindow.
+//   2. band search → band_details mobile API — same approach as label sync.
+//      Always returns release_date and item_id; URL is approximated from slug.
+//      Used as the primary path for searchBandcampReleases and as a fallback
+//      inside findBandcampRelease when autocomplete is blocked/rate-limited.
 
-// Build a usable album URL from a Bandcamp autocomplete result row.
 function bandcampUrlFromResult(r: any): string {
   const rawPath = (r.item_url_path as string).split("?")[0];
   if (rawPath.startsWith("http")) return rawPath;
@@ -327,12 +331,58 @@ function bandcampUrlFromResult(r: any): string {
   return `https://${hostname}${rawPath}`;
 }
 
+function slugifyTitle(title: string): string {
+  return title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
 /**
- * Find the Bandcamp album that matches a SPECIFIC release (artist + title),
- * so the expanded card can use Bandcamp's embedded player. Returns the album
- * URL and numeric album ID (which the embed player needs) when a confident
- * match is found. Searches by "artist title" and matches on the album title,
- * which is far more reliable than the artist-only top-albums search.
+ * Find an artist's Bandcamp band page then fetch their full discography via
+ * the mobile API. Returns the band's root URL plus raw discography items on
+ * success, null if the artist isn't found or the API fails.
+ */
+async function fetchBandcampBandDiscography(
+  artistName: string
+): Promise<{ bandRootUrl: string; items: any[] } | null> {
+  const artistNorm = norm(artistName);
+  try {
+    const searchRes = await fetch(
+      "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "User-Agent": UA },
+        body: JSON.stringify({ search_text: artistName, search_filter: "b", full_page: false, fan_id: null }),
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    if (!searchRes.ok) return null;
+    const searchData = await searchRes.json() as { auto?: { results?: any[] } };
+
+    const band = (searchData.auto?.results ?? []).find((r: any) => {
+      if (r.type !== "b") return false;
+      const bandNorm = norm(r.name || "");
+      return bandNorm === artistNorm || bandNorm.includes(artistNorm) || artistNorm.includes(bandNorm);
+    });
+    if (!band?.id) return null;
+
+    const bandRootUrl = ((band.item_url_root as string) || "").replace(/\/$/, "");
+
+    const detailRes = await fetch(
+      `https://bandcamp.com/api/mobile/24/band_details?band_id=${band.id}`,
+      { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(10000) }
+    );
+    if (!detailRes.ok) return null;
+    const detail = await detailRes.json() as { discography?: any[] };
+    return { bandRootUrl, items: detail.discography ?? [] };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Find the Bandcamp album that matches a SPECIFIC release (artist + title).
+ * Tries the autocomplete album search first (fast, gives the exact URL).
+ * Falls back to band → discography lookup (mobile API, same as label sync)
+ * when autocomplete is blocked or returns no match.
  */
 export async function findBandcampRelease(
   artistName: string,
@@ -341,7 +391,7 @@ export async function findBandcampRelease(
   const artistNorm = norm(artistName);
   const titleNorm = norm(title);
 
-  // Try multiple search strategies: artist+title, title-only, artist-only (with album filter)
+  // ── Strategy 1: autocomplete album search ────────────────────
   const queries = [
     { text: `${artistName} ${title}`.trim(), filter: "a" },
     { text: title, filter: "a" },
@@ -355,132 +405,105 @@ export async function findBandcampRelease(
         {
           method: "POST",
           headers: { "Content-Type": "application/json", "User-Agent": UA },
-          body: JSON.stringify({
-            search_text: q.text,
-            search_filter: q.filter,
-            full_page: false,
-            fan_id: null,
-          }),
-          signal: AbortSignal.timeout(12000),
+          body: JSON.stringify({ search_text: q.text, search_filter: q.filter, full_page: false, fan_id: null }),
+          signal: AbortSignal.timeout(6000),
         }
       );
       if (!res.ok) continue;
       const data = await res.json() as { auto?: { results?: any[] } };
-      const results = data.auto?.results ?? [];
-
-      const candidates = results.filter((r: any) =>
+      const candidates = (data.auto?.results ?? []).filter((r: any) =>
         r.type === "a" && r.id && r.item_url_path && r.item_url_root
       );
-
-      // For artist-only queries, require stronger title matching
       const minScore = q.text === artistName ? 1 : 0;
-
-      // Prefer exact title match by the right artist, then fuzzy.
       const scored = candidates.map((r: any) => {
         const bandNorm = norm(r.band_name || "");
         const nameNorm = norm(r.name || "");
-        // Artist match: band name contains artist norm, OR artist norm contains band norm
-        // OR band name contains the first word of the artist name (handles "Border One" vs "Borderland")
         const artistFirstWord = artistNorm.split(/[^a-z0-9]/).filter(Boolean)[0] || artistNorm;
         const artistOk = !bandNorm || bandNorm.includes(artistNorm) || artistNorm.includes(bandNorm)
-          || (artistFirstWord && artistFirstWord.length >= 4 && bandNorm.includes(artistFirstWord));
+          || (artistFirstWord.length >= 4 && bandNorm.includes(artistFirstWord));
         let score = -1;
         if (nameNorm === titleNorm) score = 3;
         else if (nameNorm.includes(titleNorm)) score = 2;
         else if (titleNorm.includes(nameNorm)) score = 1;
         else {
-          // Fuzzy: both share significant words
-          const titleWords = titleNorm.split(/[^a-z0-9]/).filter(Boolean);
-          const nameWords = nameNorm.split(/[^a-z0-9]/).filter(Boolean);
-          const overlap = titleWords.filter(w => nameWords.includes(w)).length;
-          if (overlap >= Math.min(2, titleWords.length)) score = 1;
+          const tw = titleNorm.split(/[^a-z0-9]/).filter(Boolean);
+          const nw = nameNorm.split(/[^a-z0-9]/).filter(Boolean);
+          if (tw.filter(w => nw.includes(w)).length >= Math.min(2, tw.length)) score = 1;
         }
         if (!artistOk) score = -1;
         return { r, score };
-      }).filter((x: any) => x.score >= minScore)
-        .sort((a: any, b: any) => b.score - a.score);
+      }).filter((x: any) => x.score >= minScore).sort((a: any, b: any) => b.score - a.score);
 
       const best = scored[0]?.r;
       if (best) return { url: bandcampUrlFromResult(best), albumId: String(best.id) };
-    } catch (e) {
-      console.warn("[bandcamp] findRelease attempt failed:", q.text, String(e).slice(0, 80));
+    } catch {
       continue;
     }
   }
-  console.warn('[bandcamp] findRelease: no match for "%s" — "%s"', artistName, title);
+
+  // ── Strategy 2: band page → discography (mobile API fallback) ─
+  try {
+    const disc = await fetchBandcampBandDiscography(artistName);
+    if (disc) {
+      const match = disc.items.find((item: any) =>
+        item.item_id && item.title && norm(item.title) === titleNorm
+      );
+      if (match) {
+        const slug = slugifyTitle(match.title);
+        const url = disc.bandRootUrl ? `${disc.bandRootUrl}/album/${slug}` : disc.bandRootUrl;
+        return { url, albumId: String(match.item_id) };
+      }
+    }
+  } catch { /* non-fatal */ }
+
   return null;
 }
 
-export async function searchBandcampReleases(artistName: string): Promise<ReleaseResult[]> {
+/**
+ * Get all recent releases for an artist from Bandcamp.
+ * Uses the band → discography mobile API (same as label sync) so results
+ * always carry a release_date and album ID — they won't be dropped by
+ * withinWindow and will merge correctly with Apple Music / Discogs results.
+ */
+export async function searchBandcampReleases(artistName: string, monthsBack = DEFAULT_MONTHS_BACK): Promise<ReleaseResult[]> {
+  const cutoff = cutoffDate(monthsBack);
   try {
-    const res = await fetch(
-      "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "User-Agent": UA },
-        body: JSON.stringify({
-          search_text: artistName,
-          search_filter: "",
-          full_page: false,
-          fan_id: null,
-        }),
-        signal: AbortSignal.timeout(8000),
-      }
-    );
-    if (!res.ok) return [];
-    const data = await res.json() as { auto?: { results?: any[] } };
-    const results = data.auto?.results ?? [];
+    const disc = await fetchBandcampBandDiscography(artistName);
+    if (!disc) return [];
 
-    const artistNorm = norm(artistName);
-
-    return results
-      .filter((r: any) => {
-        if (r.type !== "a") return false;
-        if (!r.id || !r.item_url_path || !r.item_url_root) return false;
-        // Only include results where the band name is a reasonable match
-        const bandNorm = norm(r.band_name || "");
-        return bandNorm.includes(artistNorm) || artistNorm.includes(bandNorm) || artistNorm === bandNorm;
+    return disc.items
+      .filter((item: any) => {
+        if (!item.title || !item.item_id) return false;
+        if (!item.release_date) return false;
+        const d = new Date(item.release_date);
+        return !isNaN(d.getTime()) && d >= cutoff;
       })
-      .slice(0, 5)
-      .map((r: any) => {
-        // item_url_path can be either a full URL or just a path — handle both
-        const url = bandcampUrlFromResult(r);
-        const albumId = String(r.id);
-        // Try to extract release date from Bandcamp API response fields
-        var bcDate = (r.release_date || r.publish_date || r.date || "").toString().trim();
-        // Normalise common Bandcamp date formats: "01 Jan 2025 00:00:00 GMT" → "2025-01-01"
-        if (bcDate && bcDate.match(/^\d{1,2}\s\w{3}\s\d{4}/)) {
-          var months: Record<string, string> = {Jan:"01",Feb:"02",Mar:"03",Apr:"04",May:"05",Jun:"06",Jul:"07",Aug:"08",Sep:"09",Oct:"10",Nov:"11",Dec:"12"};
-          var parts = bcDate.split(" ");
-          var dd = parts[0].padStart(2, "0");
-          var mm = months[parts[1]] || "01";
-          var yyyy = parts[2];
-          bcDate = yyyy + "-" + mm + "-" + dd;
-        } else if (bcDate && bcDate.match(/^\d{4}-\d{2}-\d{2}/)) {
-          // Already ISO
-        } else if (bcDate && bcDate.match(/^\d{4}$/)) {
-          // Just a year — assume Jan 1
-          bcDate = bcDate + "-01-01";
-        } else {
-          bcDate = "";
-        }
-
+      .map((item: any) => {
+        const releaseDate = new Date(item.release_date).toISOString().slice(0, 10);
+        const coverUrl = item.art_id ? `https://f4.bcbits.com/img/a${item.art_id}_16.jpg` : null;
+        // Construct album URL from band root + slugified title (reliable enough for the link;
+        // the embed player uses bc_album_id directly so even an approximate URL is fine)
+        const slug = slugifyTitle(item.title as string);
+        const albumUrl = disc.bandRootUrl ? `${disc.bandRootUrl}/album/${slug}` : "";
         return {
           artistName,
-          title: r.name || "Unknown",
-          releaseDate: bcDate,
-          releaseType: "Album",
+          title: item.title as string,
+          releaseDate,
+          releaseType: (item.item_type === "track" ? "Single" : "Album") as string,
           source: "bandcamp",
-          coverUrl: null,
+          coverUrl,
           label: null,
           genre: null,
-          deepLinks: { bandcamp: url, bc_album_id: albumId },
+          deepLinks: {
+            ...(albumUrl ? { bandcamp: albumUrl } : {}),
+            bc_album_id: String(item.item_id),
+          },
           amEmbedUrl: null,
           tracks: [],
-        };
+        } as ReleaseResult;
       });
   } catch (e) {
-    console.warn("[bandcamp] search error:", e);
+    console.warn("[bandcamp] artist releases error:", artistName, String(e).slice(0, 80));
     return [];
   }
 }
@@ -678,7 +701,7 @@ export async function searchAllReleases(
   const [apple, discogs, bandcamp] = await Promise.all([
     searchAppleReleases(artistName, opts.appleArtistId, monthsBack).catch(() => [] as ReleaseResult[]),
     searchDiscogsReleases(artistName, opts.discogsArtistId, monthsBack).catch(() => [] as ReleaseResult[]),
-    searchBandcampReleases(artistName).catch(() => [] as ReleaseResult[]),
+    searchBandcampReleases(artistName, monthsBack).catch(() => [] as ReleaseResult[]),
   ]);
 
   // Dedup: normalize title+artist, merge deep links across providers

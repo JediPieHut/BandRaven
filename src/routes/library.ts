@@ -6,7 +6,7 @@ import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases, releaseCatalog, libraryLabels } from "../db/schema.js";
 import { eq, and, desc, inArray, gte } from "drizzle-orm";
-import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, type ReleaseResult } from "../services/releaseSearch.js";
+import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, UA, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
@@ -226,36 +226,60 @@ library.post("/library/artists/:id/resolve", zValidator("json", resolveSchema), 
 
 /* ── GET /library/artists/search?name=X ──────── */
 library.get("/library/artists/search", async (c) => {
-  const userId = c.var.userId;
   const name = c.req.query("name") || "";
   if (!name) return c.json({ results: [] });
 
+  // Apple Music API (requires credentials) — richest data including artwork
   const token = await getAppleDevToken();
-  if (!token) return c.json({ results: [] });
+  if (token) {
+    const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de").split(",").map(s => s.trim());
+    for (const sf of storefronts) {
+      try {
+        const res = await fetch(
+          `https://api.music.apple.com/v1/catalog/${sf}/search?term=${encodeURIComponent(name)}&types=artists&limit=6`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        if (!res.ok) continue;
+        const data = await res.json() as { results?: { artists?: { data?: any[] } } };
+        const artists = data.results?.artists?.data || [];
+        if (artists.length > 0) {
+          return c.json({
+            results: artists.map((a: any) => ({
+              id: a.id || "",
+              name: a.attributes?.name || "Unknown",
+              genre: a.attributes?.genreNames?.[0] || "",
+              artworkUrl: a.attributes?.artwork?.url?.replace("{w}", "200").replace("{h}", "200") || null,
+              url: a.attributes?.url || `https://music.apple.com/${sf}/artist/${a.id}`,
+            }))
+          });
+        }
+      } catch { continue; }
+    }
+  }
 
-  const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de").split(",").map(s => s.trim());
-  for (const sf of storefronts) {
-    try {
-      const res = await fetch(
-        `https://api.music.apple.com/v1/catalog/${sf}/search?term=${encodeURIComponent(name)}&types=artists&limit=6`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      if (!res.ok) continue;
-      const data = await res.json() as { results?: { artists?: { data?: any[] } } };
-      const artists = data.results?.artists?.data || [];
+  // Fallback: iTunes Search API — free, no credentials, returns name + genre + Apple Music URL
+  try {
+    const res = await fetch(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=musicArtist&limit=6&media=music`,
+      { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) }
+    );
+    if (res.ok) {
+      const data = await res.json() as { results?: any[] };
+      const artists = (data.results || []).filter((r: any) => r.wrapperType === "artist");
       if (artists.length > 0) {
         return c.json({
           results: artists.map((a: any) => ({
-            id: a.id || "",
-            name: a.attributes?.name || "Unknown",
-            genre: a.attributes?.genreNames?.[0] || "",
-            artworkUrl: a.attributes?.artwork?.url?.replace("{w}", "200").replace("{h}", "200") || null,
-            url: a.attributes?.url || `https://music.apple.com/${sf}/artist/${a.id}`,
+            id: String(a.artistId || ""),
+            name: a.artistName || "Unknown",
+            genre: a.primaryGenreName || "",
+            artworkUrl: null,
+            url: a.artistLinkUrl || `https://music.apple.com/us/artist/${a.artistId}`,
           }))
         });
       }
-    } catch { continue; }
-  }
+    }
+  } catch { /* non-fatal */ }
+
   return c.json({ results: [] });
 });
 
@@ -385,12 +409,12 @@ library.get("/library/releases/:id", async (c) => {
   let tracks = rel.tracks || [];
   let updated = false;
 
-  // Bandcamp-first: if this release has no Bandcamp link yet, actively hunt for
-  // the matching album so the card can use Bandcamp's embedded player (the best
-  // listening experience) rather than falling back to Apple Music.
+  // Bandcamp-first: if this release has no Bandcamp link yet, hunt for it.
+  // Cap at 3 s so the sheet doesn't hang waiting for a slow/blocked API.
   if (!links.bandcamp && rel.artistName && rel.title) {
     try {
-      const found = await findBandcampRelease(rel.artistName, rel.title);
+      const timeout = new Promise<null>(r => setTimeout(() => r(null), 3000));
+      const found = await Promise.race([findBandcampRelease(rel.artistName, rel.title), timeout]);
       if (found) {
         links.bandcamp = found.url;
         links.bc_album_id = found.albumId;
