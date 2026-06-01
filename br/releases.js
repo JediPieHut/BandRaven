@@ -350,15 +350,6 @@
     },
   };
 
-      bindGrid(node);
-      var fab = $("#relSyncBtn", node);
-      if (fab) fab.onclick = function() { doSync(node); };
-      var es = document.querySelector("#emptySync"); if (es) es.onclick = function() { doSync(node); };
-
-      if (!liveReleases.length) loadReleases().then(function() { renderGrid(node); });
-    },
-  };
-
   function renderGrid(node) {
     // Scope to node when available, fall back to document for stale-closure safety
     var scope = (node && node.isConnected) ? node : document;
