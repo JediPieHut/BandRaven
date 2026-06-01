@@ -698,25 +698,22 @@
     var discogsUrl = links.discogs || "";
     var beatportUrl = links.beatport || "";
 
-    // Player: Bandcamp iframes go inline in the sheet body so the persistent
-    // player dock stays out of the way. Apple Music embeds still route
-    // through the dock since they lack a close-button.
+    // Both Bandcamp and Apple Music embeds route through the persistent dock
+    // so playback survives sheet close — the dock minimises to a mini-bar.
     var playerHTML = "";
-    var sheetEmbedHTML = "";
     if (bcAlbumId) {
-      sheetEmbedHTML = '<div style="margin-bottom:var(--s4)">' +
-        '<iframe style="border:0;width:100%;height:340px;border-radius:8px" ' +
+      playerHTML = '<iframe style="border:0;width:100%;height:340px;border-radius:8px" ' +
         'src="https://bandcamp.com/EmbeddedPlayer/album=' + esc(bcAlbumId) +
         '/size=large/bgcol=0d0d0f/linkcol=6366f1/tracklist=true/artwork=small/transparent=true/" ' +
-        'seamless></iframe></div>';
+        'seamless></iframe>';
     } else if (rel.amEmbedUrl || rel.am_embed_url) {
-      var embedUrl = rel.amEmbedUrl || rel.am_embed_url;
       playerHTML = '<iframe allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" ' +
         'frameborder="0" height="450" ' +
         'style="width:100%;overflow:hidden;border-radius:10px" ' +
         'sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation" ' +
-        'src="' + esc(embedUrl) + '"></iframe>';
+        'src="' + esc(rel.amEmbedUrl || rel.am_embed_url) + '"></iframe>';
     }
+    var sheetEmbedHTML = "";
 
     var date = rel.releaseDate || rel.release_date || "";
 
