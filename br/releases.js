@@ -299,25 +299,20 @@
         '</div>' +
         '<div id="relArtistsView"' + (tab === "labels" ? ' style="display:none"' : '') + '>' +
           '<div class="rel-toolbar">' +
-            '<div class="search"><span>' + IC.search + '</span><input class="input" id="relSearch" placeholder="Search releases  /" /></div>' +
-            '<div style="display:flex;align-items:center;gap:6px;margin-left:auto">' +
-              '<input class="input" id="relAddArtistInput" placeholder="Add artist…" style="width:140px;height:32px;font-size:12px;padding:0 8px" />' +
-              '<button class="btn btn-sm" id="relAddArtistBtn">' + IC.plus + ' Add</button>' +
-              '<button class="btn btn-primary" id="relSyncBtn">' +
-                '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
-                '<span class="sync-label">Check for new music</span>' +
-              '</button>' +
-            '</div>' +
+            '<div class="search"><span>' + IC.search + '</span><input class="input" id="relSearch" placeholder="Search releases  /" />' +
+              '<button class="btn btn-sm" id="relSearchAddArtist" style="flex-shrink:0">' + IC.plus + ' Add to library</button></div>' +
+            '<button class="btn btn-primary" id="relSyncBtn">' +
+              '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
+              '<span class="sync-label">Check for new music</span>' +
+            '</button>' +
           '</div>' +
           '<div id="syncPanel" style="display:none"></div>' +
           '<div id="relGrid">' + (state.relView === "loading" ? skeletonHTML() : gridHTML()) + '</div>' +
         '</div>' +
         '<div id="relLabelsView"' + (tab === "artists" ? ' style="display:none"' : '') + '>' +
           '<div class="rel-toolbar" style="margin-bottom:var(--s5)">' +
-            '<div style="display:flex;align-items:center;gap:6px">' +
-              '<input class="input" id="relAddLabelInput" placeholder="Add label…" style="width:140px;height:32px;font-size:12px;padding:0 8px" />' +
-              '<button class="btn btn-sm" id="relAddLabelBtn">' + IC.plus + ' Add</button>' +
-            '</div>' +
+            '<div class="search"><span>' + IC.search + '</span><input class="input" id="relLabelSearch" placeholder="Search labels" />' +
+              '<button class="btn btn-sm" id="relSearchAddLabel" style="flex-shrink:0">' + IC.plus + ' Add to library</button></div>' +
             '<button class="btn btn-primary" id="lblFetchAllBtn">' +
               '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
               '<span class="sync-label"> Fetch releases</span>' +
@@ -393,16 +388,15 @@
       if (fab) fab.onclick = function() { doSync(node); };
       var es = document.querySelector("#emptySync"); if (es) es.onclick = function() { doSync(node); };
 
-      // Add artist
-      var addArtistInput = node.querySelector("#relAddArtistInput");
-      var addArtistBtn = node.querySelector("#relAddArtistBtn");
+      // Search + add artist (share the search input)
+      var artistSearch = $("#relSearch", node);
+      var addArtistBtn = node.querySelector("#relSearchAddArtist");
       function addArtist() {
-        var name = addArtistInput ? addArtistInput.value.trim() : "";
+        var name = artistSearch ? artistSearch.value.trim() : "";
         if (!name) return;
         if (addArtistBtn) addArtistBtn.disabled = true;
         window.API.ingestArtists([name]).then(function(res) {
           BR.toast("Artist added", name + " added to library", "ok");
-          if (addArtistInput) addArtistInput.value = "";
           if (addArtistBtn) addArtistBtn.disabled = false;
         }).catch(function() {
           BR.toast("Error", "Could not add artist", "err");
@@ -410,18 +404,16 @@
         });
       }
       if (addArtistBtn) addArtistBtn.onclick = addArtist;
-      if (addArtistInput) addArtistInput.onkeydown = function(e) { if (e.key === "Enter") addArtist(); };
 
-      // Add label
-      var addLabelInput = node.querySelector("#relAddLabelInput");
-      var addLabelBtn = node.querySelector("#relAddLabelBtn");
-      function addLabel() {
-        var name = addLabelInput ? addLabelInput.value.trim() : "";
+      // Search + add label
+      var labelSearch = node.querySelector("#relLabelSearch");
+      var addLabelBtn = node.querySelector("#relSearchAddLabel");
+      function addLabelFromSearch() {
+        var name = labelSearch ? labelSearch.value.trim() : "";
         if (!name) return;
         if (addLabelBtn) addLabelBtn.disabled = true;
         window.API.ingestLabels([name]).then(function(res) {
           BR.toast("Label added", name + " added to library", "ok");
-          if (addLabelInput) addLabelInput.value = "";
           if (addLabelBtn) addLabelBtn.disabled = false;
           loadLabels(node);
         }).catch(function() {
@@ -429,8 +421,14 @@
           if (addLabelBtn) addLabelBtn.disabled = false;
         });
       }
-      if (addLabelBtn) addLabelBtn.onclick = addLabel;
-      if (addLabelInput) addLabelInput.onkeydown = function(e) { if (e.key === "Enter") addLabel(); };
+      if (addLabelBtn) addLabelBtn.onclick = addLabelFromSearch;
+      if (labelSearch) labelSearch.oninput = function() {
+        var q = labelSearch.value.toLowerCase();
+        $$(".lbl-card", node).forEach(function(c) {
+          var a = (c.querySelector(".rel-cap-main .a") || {}).textContent || "";
+          c.style.display = (!q || a.toLowerCase().indexOf(q) >= 0) ? "" : "none";
+        });
+      };
 
       if (!liveReleases.length) loadReleases().then(function() { renderGrid(node); });
     },
