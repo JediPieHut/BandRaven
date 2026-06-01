@@ -648,7 +648,8 @@
 
   /* ── detail sheet ────────────────────────────── */
   function openDetail(id) {
-    var rel = liveReleases.find(function(r) { return r.id === id; });
+    var rel = liveReleases.find(function(r) { return r.id === id; }) ||
+              liveLabelReleases.find(function(r) { return r.id === id; });
     if (!rel) return;
 
     BR.player.openSheetId = id;
