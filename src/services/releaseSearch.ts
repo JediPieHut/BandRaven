@@ -588,6 +588,87 @@ export function buildBeatportSearchUrl(artist: string, title: string): string {
   return `https://www.beatport.com/search?q=${encodeURIComponent(`${artist} ${title}`.trim())}`;
 }
 
+// ── Bandcamp — label releases (the most reliable source for label data) ──
+
+export async function searchBandcampLabelReleases(labelName: string, monthsBack = DEFAULT_MONTHS_BACK): Promise<ReleaseResult[]> {
+  const cutoff = cutoffDate(monthsBack);
+  try {
+    const res = await fetch(
+      "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "User-Agent": UA },
+        body: JSON.stringify({
+          search_text: labelName,
+          search_filter: "b",
+          full_page: false,
+          fan_id: null,
+        }),
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    if (!res.ok) return [];
+    const data = await res.json() as { auto?: { results?: any[] } };
+    const results = data.auto?.results ?? [];
+    const labelNorm = norm(labelName);
+    const labelResult = results.find((r: any) =>
+      r.type === "b" && norm(r.name || "").includes(labelNorm)
+    );
+    if (!labelResult || !labelResult.item_url_path && !labelResult.item_url_root) return [];
+
+    // Fetch the label page to get releases
+    const labelUrl = bandcampUrlFromResult(labelResult);
+    const pageRes = await fetch(labelUrl, {
+      headers: { "User-Agent": UA },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!pageRes.ok) return [];
+    const html = await pageRes.text();
+
+    // Parse release data from bandcamp label page
+    const releases: ReleaseResult[] = [];
+    const musicGridRe = /<li[^>]*data-item-id=["'](\d+)["'][^>]*>([\s\S]*?)<\/li>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = musicGridRe.exec(html)) !== null) {
+      const itemId = m[1];
+      const block = m[2];
+      const titleMatch = block.match(/<[^>]+class=["'][^"']*title[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
+      const artistMatch = block.match(/<[^>]+class=["'][^"']*artist[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
+      const bcDateMatch = block.match(/(\d{1,2}\s\w{3}\s\d{4})/);
+      const coverMatch = block.match(/src=["']([^"']+)["']/);
+      const itemUrlMatch = block.match(/href=["']([^"']+)["']/);
+      if (!titleMatch) continue;
+      const title = titleMatch[1].replace(/<[^>]*>/g, "").trim();
+      const artistName = artistMatch ? artistMatch[1].replace(/<[^>]*>/g, "").trim() : labelName;
+      let releaseDate = "";
+      if (bcDateMatch) {
+        const months: Record<string, string> = {Jan:"01",Feb:"02",Mar:"03",Apr:"04",May:"05",Jun:"06",Jul:"07",Aug:"08",Sep:"09",Oct:"10",Nov:"11",Dec:"12"};
+        const parts = bcDateMatch[1].split(" ");
+        const dd = parts[0].padStart(2, "0");
+        const mm = months[parts[1]] || "01";
+        releaseDate = parts[2] + "-" + mm + "-" + dd;
+      }
+      if (releaseDate && new Date(releaseDate) < cutoff) continue;
+      let coverUrl = coverMatch ? coverMatch[1] : null;
+      let itemUrl = "";
+      if (itemUrlMatch) {
+        itemUrl = itemUrlMatch[1];
+        if (itemUrl.startsWith("/")) itemUrl = "https://bandcamp.com" + itemUrl;
+      }
+      const deepLinks: Record<string, string> = { bandcamp: itemUrl, bc_album_id: itemId };
+      releases.push({
+        artistName, title, releaseDate,
+        releaseType: "Album", source: "bandcamp",
+        coverUrl, label: labelName, genre: null,
+        deepLinks, tracks: [], amEmbedUrl: null,
+      });
+    }
+    return releases;
+  } catch {
+    return [];
+  }
+}
+
 // ── Main: search all sources ─────────────────────────────────
 
 export interface SearchOptions {

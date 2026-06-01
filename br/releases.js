@@ -43,6 +43,7 @@
     bandcamp_rss: "BC",
     bandcamp_search: "BC",
     spotify: "SP",
+    beatport: "BP",
   };
   var SOURCE_ICONS = {
     apple_music: "apple",
@@ -50,6 +51,7 @@
     bandcamp: "bandcamp",
     bandcamp_rss: "bandcamp",
     bandcamp_search: "bandcamp",
+    beatport: "beatport",
   };
 
   function sourceBadge(rel) {
@@ -58,10 +60,13 @@
     if (links.apple_music) sources.push("apple_music");
     if (links.discogs) sources.push("discogs");
     if (links.bandcamp) sources.push("bandcamp");
+    if (links.beatport) sources.push("beatport");
     if (!sources.length) sources.push(rel.source || "?");
     return sources.map(function(s) {
-      return '<span class="rel-src mono" title="' + s.replace(/_/g, " ") + '">' +
+      var url = links[s.replace("_rss", "").replace("_search", "")];
+      var tag = '<span class="rel-src mono" title="' + s.replace(/_/g, " ") + '">' +
         (SOURCE_LABELS[s] || s.slice(0, 2).toUpperCase()) + '</span>';
+      return url ? '<a class="rel-src-link" href="' + esc(url) + '" target="_blank" rel="noopener">' + tag + '</a>' : tag;
     }).join("");
   }
 
@@ -71,14 +76,32 @@
     var type = rel.releaseType || rel.release_type || "Album";
     var artist = rel.artistName || rel.artist_name || "";
     var isNew = rel.isNew && !state.dismissed.has(rel.id);
+    var links = rel.deepLinks || rel.deep_links || {};
+    var appleUrl = links.apple_music || "";
+    var bandcampUrl = links.bandcamp || "";
+    var beatportUrl = links.beatport || "";
     return '<div class="rel-card' + (isNew ? " rel-card-new" : "") + '" data-id="' + rel.id + '" data-artist-id="' + (rel.artistId || rel.artist_id || "") + '" style="animation-delay:' + ((idx % 5) * 40) + 'ms">' +
       artHTML(rel) +
       (isNew ? '<span class="rel-new"></span>' : '') +
-      '<div class="rel-acts-l"><button class="rel-act rel-act-unfollow" title="Unfollow & remove artist" data-artist-id="' + esc(rel.artistId || rel.artist_id || "") + '">🚫</button></div>' +
-      '<div class="rel-acts"><button class="rel-act rel-del" title="Dismiss release">' + (IC.x || "×") + '</button></div>' +
       '<div class="rel-srcs">' + sourceBadge(rel) + '</div>' +
       '<div class="rel-strip"><div class="a"><a class="rel-artist-link" data-artist-id="' + (rel.artistId || rel.artist_id || '') + '">' + esc(artist) + '</a></div><div class="t">' + esc(rel.title) + '</div><div class="d">' + date + (type ? ' · ' + type : '') + '</div></div>' +
-      '<div class="rel-cap"><div class="a"><a class="rel-artist-link" data-artist-id="' + (rel.artistId || rel.artist_id || '') + '">' + esc(artist) + '</a></div><div class="t">' + esc(rel.title) + '</div></div>' +
+      '<div class="rel-cap">' +
+        '<div class="rel-cap-top">' +
+          '<div class="rel-cap-main">' +
+            '<div class="a"><a class="rel-artist-link" data-artist-id="' + (rel.artistId || rel.artist_id || '') + '">' + esc(artist) + '</a></div>' +
+            '<div class="t">' + esc(rel.title) + '</div>' +
+          '</div>' +
+          '<div class="rel-cap-top-actions">' +
+            '<button class="rel-cap-btn rel-cap-dismiss" title="Dismiss release">' + (IC.x || "×") + '</button>' +
+            '<button class="rel-cap-btn rel-cap-unfollow" title="Unfollow & remove artist" data-artist-id="' + esc(rel.artistId || rel.artist_id || "") + '">🚫</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="rel-cap-links">' +
+          (appleUrl ? '<a class="rel-cap-link" href="' + esc(appleUrl) + '" target="_blank" rel="noopener" title="Apple Music">' + (IC.apple || "AM") + '</a>' : '') +
+          (bandcampUrl ? '<a class="rel-cap-link" href="' + esc(bandcampUrl) + '" target="_blank" rel="noopener" title="Bandcamp">' + (IC.bandcamp || "BC") + '</a>' : '') +
+          (beatportUrl ? '<a class="rel-cap-link" href="' + esc(beatportUrl) + '" target="_blank" rel="noopener" title="Beatport"><span class="bp-label">BP</span></a>' : '') +
+        '</div>' +
+      '</div>' +
     '</div>';
   }
 
@@ -130,30 +153,182 @@
     return html;
   }
 
+  /* ── Labels view state ───────────────────────── */
+  var liveLabels = [];
+  var liveLabelReleases = [];
+  var selectedLabelId = null;
+
+  function loadLabels(node) {
+    window.API.getLabels().then(function(res) {
+      if (res.labels) {
+        liveLabels = res.labels.map(function(l) { return { id: l.id, name: l.name, matchStatus: l.matchStatus, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork, matchedName: l.matchedName, matchedProvider: l.matchedProvider }; });
+        renderLabelsView(node);
+      }
+    }).catch(function() {});
+  }
+
+  function renderLabelsView(node) {
+    var labelsGrid = node.querySelector("#labelsGrid");
+    if (!labelsGrid) return;
+    if (!liveLabels.length) {
+      labelsGrid.innerHTML = '<div style="text-align:center;padding:48px;color:var(--text-4)">No labels yet. Add labels from your Library page.</div>';
+      return;
+    }
+    var html = '<div class="rel-grid">';
+    liveLabels.forEach(function(l, i) {
+      html += '<div class="rel-card lbl-card" data-label-id="' + esc(l.id) + '" style="animation-delay:' + (i%5*40) + 'ms">' +
+        '<div class="rel-art" style="display:grid;place-items:center;background:var(--surface-3)">' +
+          (l.matchedArtwork ? '<img src="' + esc(l.matchedArtwork) + '" alt="" style="width:100%;height:100%;object-fit:cover" />' : '<span style="font-size:32px;opacity:0.3">' + IC.library + '</span>') +
+        '</div>' +
+        '<div class="rel-cap" style="padding:12px">' +
+          '<div class="rel-cap-main"><div class="a">' + esc(l.matchedName || l.name) + '</div></div>' +
+          '<div style="display:flex;gap:6px;margin-top:8px">' +
+            '<button class="btn btn-sm lbl-sync-btn" data-id="' + esc(l.id) + '">' + IC.sync + ' Fetch releases</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    });
+    html += '</div>';
+    labelsGrid.innerHTML = html;
+
+    $$(".lbl-card", labelsGrid).forEach(function(card) {
+      card.onclick = function(e) {
+        if (e.target.closest(".lbl-sync-btn")) return;
+        var lid = card.dataset.labelId;
+        if (!lid) return;
+        openLabelDetail(lid, node);
+      };
+      var syncBtn = card.querySelector(".lbl-sync-btn");
+      if (syncBtn) syncBtn.onclick = function(e) {
+        e.stopPropagation();
+        var lid = syncBtn.dataset.id;
+        syncBtn.disabled = true; syncBtn.textContent = "Fetching…";
+        var months = (state._settings && state._settings.monthsBack) || 12;
+        window.API.syncLabel(lid, months).then(function(res) {
+          BR.toast("Label sync", (res.added || 0) + " releases found", res.added > 0 ? "ok" : "");
+          syncBtn.disabled = false; syncBtn.textContent = IC.sync + " Fetch releases";
+        }).catch(function() {
+          BR.toast("Error", "Label sync failed", "err");
+          syncBtn.disabled = false; syncBtn.textContent = IC.sync + " Fetch releases";
+        });
+      };
+    });
+  }
+
+  function openLabelDetail(labelId, node) {
+    selectedLabelId = labelId;
+    var label = liveLabels.find(function(l) { return l.id === labelId; });
+    if (!label) return;
+    Promise.all([
+      window.API.getLabelReleases(labelId),
+      window.API.getLabels()
+    ]).then(function(res) {
+      var releases = (res[0].releases || []);
+      var labels = (res[1].labels || []);
+      liveLabels = labels.map(function(l) { return { id: l.id, name: l.name, matchStatus: l.matchStatus, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork, matchedName: l.matchedName, matchedProvider: l.matchedProvider }; });
+      renderLabelReleases(label, releases, node);
+    }).catch(function() {
+      BR.toast("Error", "Could not load label releases", "err");
+    });
+  }
+
+  function renderLabelReleases(label, labelReleases, node) {
+    var grid = node.querySelector("#labelsGrid");
+    if (!grid) return;
+    liveLabelReleases = labelReleases;
+    var artistReleases = liveLabelReleases.filter(function(r) { return !r.dismissed; });
+    var monthsBack = (state._settings && state._settings.monthsBack) || 3;
+    var cutoff = new Date();
+    cutoff.setMonth(cutoff.getMonth() - monthsBack);
+    cutoff.setHours(0, 0, 0, 0);
+    var cutoffStr = cutoff.toISOString().slice(0, 10);
+    var filtered = artistReleases.filter(function(r) {
+      var d = r.releaseDate || r.release_date;
+      return d && typeof d === "string" && d.match(/^\d{4}-\d{2}-\d{2}$/) && d >= cutoffStr;
+    });
+    if (!filtered.length) {
+      grid.innerHTML = '<div style="text-align:center;padding:40px;color:var(--text-4)">' +
+        '<h2 style="font-size:18px;font-weight:600;color:var(--text)">' + esc(label.matchedName || label.name) + '</h2>' +
+        '<p style="margin-top:8px">No recent releases found for this label.</p>' +
+        '<button class="btn btn-sm btn-primary" id="lblBack" style="margin-top:16px">' + IC.arrow + ' Back to labels</button></div>';
+      var back = grid.querySelector("#lblBack");
+      if (back) back.onclick = function() { renderLabelsView(node); };
+      return;
+    }
+    var groups = {};
+    filtered.forEach(function(r) {
+      var k = monthKey(r.releaseDate || r.release_date);
+      (groups[k] = groups[k] || []).push(r);
+    });
+    var i = 0, html = '<div style="display:flex;align-items:center;gap:12px;margin-bottom:20px">' +
+      '<button class="btn btn-sm btn-ghost" id="lblBack"><span style="font-size:16px;margin-right:4px">←</span> All labels</button>' +
+      '<h2 style="font-size:20px;font-weight:600">' + esc(label.matchedName || label.name) + '</h2>' +
+      '<span class="ct mono" style="color:var(--text-4)">' + filtered.length + ' releases</span></div>';
+    var keys = Object.keys(groups).sort(function(a, b) {
+      if (a === "0000-00") return -1;
+      if (b === "0000-00") return 1;
+      return a < b ? 1 : a > b ? -1 : 0;
+    });
+    keys.forEach(function(k) {
+      html += '<div class="rel-group"><div class="rel-group-head"><h2>' + monthLabel(k) + '</h2><span class="ct mono">' + groups[k].length + '</span></div>' +
+        '<div class="rel-grid">' + groups[k].map(function(r) { return cardHTML(r, i++); }).join("") + '</div></div>';
+    });
+    grid.innerHTML = html;
+    bindGrid(node);
+    var back = grid.querySelector("#lblBack");
+    if (back) back.onclick = function() { renderLabelsView(node); };
+  }
+
   /* ── page ────────────────────────────────────── */
   BR.pages.releases = {
     render: function() {
       var newCt = liveReleases.filter(function(r) { return r.isNew && !state.dismissed.has(r.id); }).length;
+      var tab = state.relTab || "artists";
       return '<div class="wrap">' +
         '<div class="page-head"><div>' +
           '<p class="eyebrow">Radar</p><h1>New <i>releases</i></h1>' +
           '<p><span class="count" id="relCount">0</span> tracked' + (newCt ? ' · <span style="color:var(--accent)">' + newCt + ' new</span>' : '') + '</p>' +
         '</div></div>' +
-        '<div class="rel-toolbar">' +
-          '<div class="search"><span>' + IC.search + '</span><input class="input" id="relSearch" placeholder="Search releases  /" /></div>' +
-          '<button class="btn btn-primary" id="relSyncBtn">' +
-            '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
-            '<span class="sync-label">Check for new music</span>' +
-          '</button>' +
+        '<div class="pills" style="margin-bottom:var(--s5)">' +
+          '<span class="pill' + (tab === "artists" ? ' active' : '') + '" data-rel-tab="artists">Artists</span>' +
+          '<span class="pill' + (tab === "labels" ? ' active' : '') + '" data-rel-tab="labels">Labels</span>' +
         '</div>' +
-        '<div id="syncPanel" style="display:none"></div>' +
-        '<div id="relGrid">' + (state.relView === "loading" ? skeletonHTML() : gridHTML()) + '</div></div>';
+        '<div id="relArtistsView"' + (tab === "labels" ? ' style="display:none"' : '') + '>' +
+          '<div class="rel-toolbar">' +
+            '<div class="search"><span>' + IC.search + '</span><input class="input" id="relSearch" placeholder="Search releases  /" /></div>' +
+            '<button class="btn btn-primary" id="relSyncBtn">' +
+              '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
+              '<span class="sync-label">Check for new music</span>' +
+            '</button>' +
+          '</div>' +
+          '<div id="syncPanel" style="display:none"></div>' +
+          '<div id="relGrid">' + (state.relView === "loading" ? skeletonHTML() : gridHTML()) + '</div>' +
+        '</div>' +
+        '<div id="relLabelsView"' + (tab === "artists" ? ' style="display:none"' : '') + '>' +
+          '<div id="labelsGrid">' +
+            '<div style="text-align:center;padding:48px;color:var(--text-4)">Loading labels…</div>' +
+          '</div>' +
+        '</div></div>';
     },
     init: function(node) {
+      var tab = state.relTab || "artists";
+      // Tab toggle
+      $$(".pill[data-rel-tab]", node).forEach(function(p) {
+        p.onclick = function() {
+          var t = p.dataset.relTab;
+          state.relTab = t;
+          $$(".pill[data-rel-tab]", node).forEach(function(x) { x.classList.toggle("active", x.dataset.relTab === t); });
+          var av = node.querySelector("#relArtistsView");
+          var lv = node.querySelector("#relLabelsView");
+          if (av) av.style.display = t === "artists" ? "" : "none";
+          if (lv) lv.style.display = t === "labels" ? "" : "none";
+          if (t === "labels") loadLabels(node);
+        };
+      });
+      if (tab === "labels") loadLabels(node);
       var total = liveReleases.length;
       var cnt = document.querySelector("#relCount"); if (cnt && total > 0) BR.countUp(cnt, total, { dur: 900 });
       if (state.relView !== "loading") animateCards(node);
-
       var search = $("#relSearch", node);
       if (search) search.oninput = function() {
         var q = search.value.toLowerCase();
@@ -162,12 +337,18 @@
           var t = (c.querySelector(".t") || {}).textContent || "";
           c.style.display = (!q || a.toLowerCase().indexOf(q) >= 0 || t.toLowerCase().indexOf(q) >= 0) ? "" : "none";
         });
-        // hide empty groups
         $$(".rel-group", node).forEach(function(g) {
           var visible = $$(".rel-card", g).some(function(c) { return c.style.display !== "none"; });
           g.style.display = visible ? "" : "none";
         });
       };
+      bindGrid(node);
+      var fab = $("#relSyncBtn", node);
+      if (fab) fab.onclick = function() { doSync(node); };
+      var es = document.querySelector("#emptySync"); if (es) es.onclick = function() { doSync(node); };
+      if (!liveReleases.length) loadReleases().then(function() { renderGrid(node); });
+    },
+  };
 
       bindGrid(node);
       var fab = $("#relSyncBtn", node);
@@ -201,7 +382,7 @@
   function bindGrid(node) {
     $$(".rel-card", node).forEach(function(card) {
       card.onclick = function(e) {
-        if (e.target.closest(".rel-act") || e.target.closest(".rel-act-unfollow")) return;
+        if (e.target.closest(".rel-cap-btn") || e.target.closest(".rel-cap-link")) return;
         if (e.target.closest(".rel-artist-link")) {
           e.stopPropagation();
           var aid = e.target.closest(".rel-artist-link").dataset.artistId;
@@ -210,19 +391,19 @@
         }
         openDetail(card.dataset.id);
       };
-      // Delete / dismiss button on card
-      var delBtn = card.querySelector(".rel-del");
+      // Dismiss release button in caption area
+      var delBtn = card.querySelector(".rel-cap-dismiss");
       if (delBtn) delBtn.onclick = function(e) {
         e.stopPropagation();
         dismissCard(card.dataset.id, card);
       };
-      // Unfollow / remove artist button
-      var unfollowBtn = card.querySelector(".rel-act-unfollow");
+      // Unfollow / remove artist button in caption area
+      var unfollowBtn = card.querySelector(".rel-cap-unfollow");
       if (unfollowBtn) unfollowBtn.onclick = function(e) {
         e.stopPropagation();
         var artistId = unfollowBtn.dataset.artistId;
         if (!artistId) return;
-        var artistName = (card.querySelector(".rel-strip .a") || {}).textContent || "this artist";
+        var artistName = (card.querySelector(".rel-cap-main .a") || card.querySelector(".rel-strip .a") || {}).textContent || "this artist";
         if (!confirm("Remove " + artistName + " from your library? All their releases will be removed.")) return;
         // Remove all releases by this artist from the grid
         liveReleases = liveReleases.filter(function(r) { return r.artistId !== artistId && r.artist_id !== artistId; });
@@ -513,13 +694,17 @@
     var discogsUrl = links.discogs || "";
     var beatportUrl = links.beatport || "";
 
-    // Player: embed only when we have a working Bandcamp or Apple Music embed
+    // Player: Bandcamp iframes go inline in the sheet body so the persistent
+    // player dock stays out of the way. Apple Music embeds still route
+    // through the dock since they lack a close-button.
     var playerHTML = "";
+    var sheetEmbedHTML = "";
     if (bcAlbumId) {
-      playerHTML = '<iframe style="border:0;width:100%;height:340px;border-radius:8px" ' +
+      sheetEmbedHTML = '<div style="margin-bottom:var(--s4)">' +
+        '<iframe style="border:0;width:100%;height:340px;border-radius:8px" ' +
         'src="https://bandcamp.com/EmbeddedPlayer/album=' + esc(bcAlbumId) +
         '/size=large/bgcol=0d0d0f/linkcol=6366f1/tracklist=true/artwork=small/transparent=true/" ' +
-        'seamless></iframe>';
+        'seamless></iframe></div>';
     } else if (rel.amEmbedUrl || rel.am_embed_url) {
       var embedUrl = rel.amEmbedUrl || rel.am_embed_url;
       playerHTML = '<iframe allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" ' +
@@ -544,12 +729,13 @@
       '</button>' +
     '</div>';
 
-    // Tracklist
+    // Tracklist — hide 30s preview buttons when Bandcamp embed is present (it has its own player)
+    var showTrackPreviews = !bcAlbumId;
     var tracksHTML = "";
     if (rel.tracks && rel.tracks.length) {
       tracksHTML = '<div class="tracklist">' +
         rel.tracks.map(function(t, i) {
-          var hasPreview = t.previewUrl;
+          var hasPreview = showTrackPreviews && t.previewUrl;
           return '<div class="track' + (hasPreview ? " track-playable" : "") + '" ' +
             (hasPreview ? 'data-preview="' + esc(t.previewUrl) + '"' : '') + '>' +
             '<span class="track-n">' + String(t.n || i + 1).padStart(2, "0") + '</span>' +
@@ -587,6 +773,7 @@
           (date ? '<span class="chip mono">' + esc(date) + '</span>' : '') +
           sourceChips.join("") +
         '</div>' +
+        sheetEmbedHTML +
         actionHTML +
         // Deep links row
         '<div class="sheet-links">' +
@@ -616,14 +803,12 @@
       };
     });
 
-    // Route the embedded player into the persistent dock so it survives the card
-    // being collapsed. If there's no embed, just re-expand the dock when it's
-    // already showing this release.
+    // Apple Music embeds route through the persistent dock so playback
+    // survives card collapse. Bandcamp embeds are rendered inline (above)
+    // and we hide the dock to avoid the inbuilt player showing behind the
+    // Bandcamp iframe.
     if (playerHTML) BR.player.showEmbed(rel, playerHTML);
-    else BR.player.syncOpen(rel.id);
-
-    if (playerHTML) BR.player.showEmbed(rel, playerHTML);
-    else BR.player.syncOpen(rel.id);
+    else BR.player.hide();
 
     // Dismiss handler
     var dismissBtn = document.getElementById("sheetDismiss");
@@ -696,6 +881,7 @@
         lane: "buy",
         bandcampUrl: links.bandcamp || null,
         discogsUrl: links.discogs || null,
+        beatportUrl: links.beatport || null,
       });
       BR.persist();
       BR.toast("Purchase list", esc(rel.title) + " added", "ok");

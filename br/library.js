@@ -185,16 +185,96 @@
 
   function ingest(artists, node) {
     if (!artists.length) return BR.toast("No artists found", "", "err");
+    // For multi-artist imports (playlists), show analysis before import
+    if (artists.length > 2) {
+      showPlaylistAnalysis(artists, node);
+      return;
+    }
+    doImport(artists, node);
+  }
+
+  function showPlaylistAnalysis(artists, node) {
+    var freq = {};
+    var totalTracks = artists.length;
+    artists.forEach(function(a) { freq[a] = (freq[a] || 0) + 1; });
+    var entries = Object.keys(freq).map(function(n) { return { name: n, count: freq[n], pct: Math.round(freq[n] / totalTracks * 100) }; }).sort(function(a, b) { return b.count - a.count; });
+    var top10 = entries.slice(0, 10);
+    var others = entries.slice(10);
+    var othersCount = others.reduce(function(s, e) { return s + e.count; }, 0);
+
+    var html = '<div style="padding:8px 0 16px">' +
+      '<p class="eyebrow">Playlist analysis</p>' +
+      '<h3 style="font-size:18px;font-weight:600;letter-spacing:-0.01em;margin-bottom:4px">' + totalTracks + ' tracks · ' + entries.length + ' unique artists</h3>' +
+      '<p style="color:var(--text-3);font-size:13px">The top ' + Math.min(10, entries.length) + ' artists account for ' + top10.reduce(function(s, e) { return s + e.count; }, 0) + ' of ' + totalTracks + ' tracks.</p>' +
+      '<div style="margin:16px 0 12px;display:flex;flex-direction:column;gap:6px">' +
+      top10.map(function(e) {
+        return '<div style="display:flex;align-items:center;gap:8px">' +
+          '<span style="width:80px;font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(e.name) + '</span>' +
+          '<div style="flex:1;height:6px;background:var(--surface-4);border-radius:3px;overflow:hidden">' +
+            '<div style="height:100%;background:var(--accent);border-radius:3px;width:' + e.pct + '%"></div>' +
+          '</div>' +
+          '<span style="font-family:var(--mono);font-size:11px;color:var(--text-3);width:40px;text-align:right">' + e.count + '</span>' +
+          '<span style="font-family:var(--mono);font-size:10px;color:var(--text-4);width:36px;text-align:right">' + e.pct + '%</span>' +
+        '</div>';
+      }).join("") +
+      (othersCount > 0 ? '<div style="display:flex;align-items:center;gap:8px;color:var(--text-4)">' +
+        '<span style="font-size:12px">+' + (entries.length - 10) + ' more</span>' +
+        '<div style="flex:1;height:6px;background:var(--surface-4);border-radius:3px;overflow:hidden">' +
+          '<div style="height:100%;background:var(--text-4);border-radius:3px;width:' + Math.round(othersCount / totalTracks * 100) + '%"></div>' +
+        '</div>' +
+        '<span style="font-family:var(--mono);font-size:11px;width:40px;text-align:right">' + othersCount + '</span>' +
+        '<span style="font-family:var(--mono);font-size:10px;width:36px;text-align:right">' + Math.round(othersCount / totalTracks * 100) + '%</span>' +
+      '</div>' : '') +
+      '</div>' +
+      '<div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;padding:12px;background:var(--surface-2);border-radius:var(--r-sm)">' +
+        '<label style="font-size:12px;color:var(--text-3);white-space:nowrap">Minimum tracks:</label>' +
+        '<input class="input" id="plMinTracks" type="number" min="1" max="' + top10[0].count + '" value="2" style="width:60px;height:32px;text-align:center;font-size:13px" />' +
+        '<span style="font-size:11px;color:var(--text-4)" id="plFilterPreview">Filters to artists with ≥2 tracks</span>' +
+      '</div>' +
+      '<div style="display:flex;gap:8px">' +
+        '<button class="btn btn-primary" id="plImportFiltered" style="flex:1">Import filtered</button>' +
+        '<button class="btn" id="plImportAll">Import all (' + entries.length + ')</button>' +
+        '<button class="btn btn-ghost" id="plCancel">Cancel</button>' +
+      '</div>' +
+    '</div>';
+
+    BR.openSheet(html);
+    document.querySelector("#scrim").onclick = BR.closeSheet;
+
+    var minInput = document.querySelector("#plMinTracks");
+    var preview = document.querySelector("#plFilterPreview");
+    if (minInput) minInput.oninput = function() {
+      var min = parseInt(minInput.value, 10) || 1;
+      var filtered = entries.filter(function(e) { return e.count >= min; });
+      if (preview) preview.textContent = 'Filters to ' + filtered.length + ' artists with \u2265' + min + ' tracks';
+    };
+
+    document.querySelector("#plImportFiltered").onclick = function() {
+      var min = parseInt((minInput || {}).value, 10) || 2;
+      var filtered = entries.filter(function(e) { return e.count >= min; }).map(function(e) { return e.name; });
+      BR.closeSheet();
+      doImport(filtered, node);
+    };
+
+    document.querySelector("#plImportAll").onclick = function() {
+      BR.closeSheet();
+      doImport(entries.map(function(e) { return e.name; }), node);
+    };
+
+    document.querySelector("#plCancel").onclick = BR.closeSheet;
+  }
+
+  function doImport(artists, node) {
+    if (!artists.length) return BR.toast("No artists to import", "", "err");
     var prog = document.querySelector("#libImportProgress");
     var bar = document.querySelector("#libImportBar");
     var txt = document.querySelector("#libImportText");
     if (prog) prog.style.display = "";
     if (bar) bar.style.width = "0%";
     if (txt) txt.textContent = "Importing " + artists.length + " artists\u2026";
-    // Animate progress over ~2s
-    var start = Date.now(), steps = 10;
+    var importStart = Date.now();
     var timer = setInterval(function() {
-      var pct = Math.min(95, Math.round((Date.now() - start) / 20));
+      var pct = Math.min(95, Math.round((Date.now() - importStart) / 20));
       if (bar) bar.style.width = pct + "%";
     }, 200);
     window.API.ingestArtists(artists).then(function() {
@@ -213,11 +293,19 @@
   }
 
   function loadFromAPI(node) {
-    window.API.getArtists().then(function(res) {
-      if (res.artists) {
-        state.libArtists = res.artists.map(function(a) { return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates }; });
-        state._libLoaded = true; BR.persist(); reRender(node);
+    Promise.all([
+      window.API.getArtists(),
+      window.API.getLabels()
+    ]).then(function(res) {
+      if (res[0].artists) {
+        state.libArtists = res[0].artists.map(function(a) { return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates }; });
       }
+      if (res[1].labels) {
+        state.libLabels = res[1].labels.map(function(l) { return { id: l.id, name: l.name, status: l.matchStatus || "unmatched", matchedProvider: l.matchedProvider, matchedName: l.matchedName, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork, syncEnabled: l.syncEnabled }; });
+      }
+      state._libLoaded = true;
+      BR.persist();
+      reRender(node);
     }).catch(function(){});
   }
 
@@ -262,7 +350,13 @@
         if (e.key === "Enter" && input.value.trim()) {
           var kind = add.dataset.kind;
           if (kind === "artist") { ingest([input.value.trim()], node); }
-          else { listFor(kind).unshift({ name: input.value.trim(), status: "unmatched", matchedLinks: {} }); reRender(node); BR.persist(); }
+          else {
+            window.API.ingestLabels([input.value.trim()]).then(function() {
+              loadFromAPI(node);
+            }).catch(function() {
+              listFor(kind).unshift({ name: input.value.trim(), status: "unmatched", matchedLinks: {} }); reRender(node); BR.persist();
+            });
+          }
           input.value = ""; add.classList.remove("open");
         }
       };
@@ -369,10 +463,12 @@
         e.stopPropagation();
         var id = delBtn.dataset.id;
         if (!id) return;
-        var artist = state.libArtists.find(function(a) { return a.id === id; });
-        var name = artist ? artist.name : "this artist";
-        if (!confirm("Delete " + name + "? All releases for this artist will be removed.")) return;
-        window.API.deleteArtists([id]).then(function() {
+        var item = state.libArtists.find(function(a) { return a.id === id; }) || state.libLabels.find(function(l) { return l.id === id; });
+        var name = item ? item.name : "this item";
+        var isLabel = !state.libArtists.find(function(a) { return a.id === id; });
+        if (!confirm("Delete " + name + "?" + (isLabel ? "" : " All releases for this artist will be removed."))) return;
+        var del = isLabel ? window.API.deleteLabels([id]) : window.API.deleteArtists([id]);
+        del.then(function() {
           state.libArtists = state.libArtists.filter(function(a) { return a.id !== id; });
           state.libLabels = state.libLabels.filter(function(l) { return l.id !== id; });
           reRender(node); BR.persist();
@@ -464,17 +560,24 @@
   function updateBulk() { var b = document.querySelector("#bulkbar"); if (!b) return; b.classList.toggle("show", state.selected.size > 0); var c = document.querySelector("#bulkCt"); if (c) c.textContent = state.selected.size; }
 
   function doDelete(node) {
-    var ids = [];
+    var artistIds = [], labelIds = [];
     $$(".lib-row.sel", node).forEach(function(row) {
       var id = row.dataset.id;
-      if (id) ids.push(id);
-      // Also remove from local state arrays by matching ID
-      state.libArtists = state.libArtists.filter(function(a) { return a.id !== id; });
-      state.libLabels = state.libLabels.filter(function(l) { return l.id !== id; });
+      if (!id) return;
+      if (state.libArtists.find(function(a) { return a.id === id; })) {
+        artistIds.push(id);
+        state.libArtists = state.libArtists.filter(function(a) { return a.id !== id; });
+      } else {
+        labelIds.push(id);
+        state.libLabels = state.libLabels.filter(function(l) { return l.id !== id; });
+      }
     });
-    if (ids.length) window.API.deleteArtists(ids);
+    var dels = [];
+    if (artistIds.length) dels.push(window.API.deleteArtists(artistIds));
+    if (labelIds.length) dels.push(window.API.deleteLabels(labelIds));
+    Promise.all(dels).catch(function() {});
     state.selected.clear(); reRender(node); BR.persist();
-    BR.toast("Removed", ids.length + " item" + (ids.length === 1 ? "" : "s"), "ok");
+    BR.toast("Removed", (artistIds.length + labelIds.length) + " item" + ((artistIds.length + labelIds.length) === 1 ? "" : "s"), "ok");
   }
 
   function showResolveDialog(artist, node) {

@@ -82,6 +82,26 @@ export const releases = pgTable("releases", {
   index("idx_releases_artist").on(t.artistId),
 ]);
 
+/* ══ library_labels ═══════════════════════════ */
+export const libraryLabels = pgTable("library_labels", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  normalizedName: text("normalized_name").notNull(),
+  trackCount: integer("track_count").notNull().default(0),
+  syncEnabled: boolean("sync_enabled").notNull().default(true),
+  matchStatus: text("match_status").notNull().default("unmatched"),
+  matchedProvider: text("matched_provider"),
+  matchedProviderId: text("matched_provider_id"),
+  matchedName: text("matched_name"),
+  matchedArtwork: text("matched_artwork"),
+  matchedLinks: jsonb("matched_links").$type<Record<string, string>>(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("idx_lbl_user_name").on(t.userId, t.normalizedName),
+  index("idx_lbl_user").on(t.userId),
+]);
+
 /* ══ release_catalog (shared global cache) ════ */
 export const releaseCatalog = pgTable("release_catalog", {
   id: text("id").primaryKey(),

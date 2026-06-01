@@ -4,9 +4,9 @@ import { zValidator } from "@hono/zod-validator";
 import crypto from "node:crypto";
 import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
-import { watchlistArtists, releases, releaseCatalog } from "../db/schema.js";
+import { watchlistArtists, releases, releaseCatalog, libraryLabels } from "../db/schema.js";
 import { eq, and, desc, inArray, gte } from "drizzle-orm";
-import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, type ReleaseResult } from "../services/releaseSearch.js";
+import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
@@ -744,5 +744,104 @@ async function processReleases(userId: string, artists: any[], monthsBack: numbe
   setTimeout(() => syncProgress.delete(userId), 90_000);
   console.log(`[sync] User ${userId}: added ${addedCount} releases from ${artists.length} matched artists`);
 }
+
+/* ════════════════════════════════════════════════════════════════
+   LABELS
+   ════════════════════════════════════════════════════════════════ */
+
+/* ── POST /library/labels/ingest ─────────────── */
+const ingestLabelSchema = z.object({ names: z.string().min(1).max(50000) });
+
+library.post("/library/labels/ingest", zValidator("json", ingestLabelSchema), async (c) => {
+  const userId = c.var.userId;
+  const { names } = c.req.valid("json");
+  const rawNames = names.split(/[\n,]+/).map((s: string) => s.trim()).filter(Boolean);
+  let added = 0;
+  for (const name of rawNames) {
+    const normalized = name.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+    if (!normalized) continue;
+    const [existing] = await db.select({ id: libraryLabels.id })
+      .from(libraryLabels)
+      .where(and(eq(libraryLabels.userId, userId), eq(libraryLabels.normalizedName, normalized)))
+      .limit(1);
+    if (existing) continue;
+    await db.insert(libraryLabels).values({
+      id: crypto.randomUUID(), userId, name, normalizedName: normalized,
+    });
+    added++;
+  }
+  return c.json({ ok: true, added });
+});
+
+/* ── GET /library/labels ─────────────────────── */
+library.get("/library/labels", async (c) => {
+  const userId = c.var.userId;
+  const result = await db.select().from(libraryLabels)
+    .where(eq(libraryLabels.userId, userId))
+    .orderBy(libraryLabels.name);
+  return c.json({ labels: result });
+});
+
+/* ── DELETE /library/labels ──────────────────── */
+const deleteLabelSchema = z.object({ ids: z.array(z.string()).min(1).max(500) });
+library.delete("/library/labels", zValidator("json", deleteLabelSchema), async (c) => {
+  const userId = c.var.userId;
+  const { ids } = c.req.valid("json");
+  for (const id of ids) {
+    await db.delete(libraryLabels).where(and(eq(libraryLabels.id, id), eq(libraryLabels.userId, userId)));
+  }
+  return c.json({ ok: true });
+});
+
+/* ── POST /library/labels/:id/sync ────────────── */
+library.post("/library/labels/:id/sync", async (c) => {
+  const userId = c.var.userId;
+  const labelId = c.req.param("id");
+  const [label] = await db.select().from(libraryLabels)
+    .where(and(eq(libraryLabels.id, labelId), eq(libraryLabels.userId, userId)))
+    .limit(1);
+  if (!label) return c.json({ error: "Not found" }, 404);
+  const rawMonths = c.req.query("months") || "12";
+  const monthsBack = clampMonths(rawMonths);
+  const cutoffStr = cutoffString(monthsBack);
+  const results = await searchBandcampLabelReleases(label.name, monthsBack);
+  let addedCount = 0;
+  const existing = await db.select({ title: releases.title })
+    .from(releases)
+    .where(and(eq(releases.userId, userId), eq(releases.artistId, labelId)));
+  const existingKeys = new Set(existing.map(e => e.title.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g,"")));
+  for (const r of results) {
+    const key = r.title.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g,"");
+    if (existingKeys.has(key)) continue;
+    const links = r.deepLinks as Record<string, string>;
+    await db.insert(releases).values({
+      id: crypto.randomUUID(), userId,
+      artistName: r.artistName, title: r.title,
+      releaseDate: r.releaseDate || null, releaseType: r.releaseType,
+      source: r.source, coverUrl: r.coverUrl,
+      label: label.name, genre: r.genre,
+      deepLinks: links,
+      tracks: r.tracks, amEmbedUrl: r.amEmbedUrl,
+    });
+    existingKeys.add(key);
+    addedCount++;
+  }
+  return c.json({ ok: true, added: addedCount });
+});
+
+/* ── GET /library/labels/:id/releases ─────────── */
+library.get("/library/labels/:id/releases", async (c) => {
+  const userId = c.var.userId;
+  const labelId = c.req.param("id");
+  const [label] = await db.select().from(libraryLabels)
+    .where(and(eq(libraryLabels.id, labelId), eq(libraryLabels.userId, userId)))
+    .limit(1);
+  if (!label) return c.json({ error: "Not found" }, 404);
+  const rows = await db.select().from(releases)
+    .where(and(eq(releases.userId, userId), eq(releases.label, label.name), eq(releases.dismissed, false)))
+    .orderBy(desc(releases.releaseDate))
+    .limit(200);
+  return c.json({ releases: rows, label: label });
+});
 
 export { library as libraryRoutes };

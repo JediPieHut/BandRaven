@@ -74,6 +74,24 @@ export async function migrate() {
       CREATE INDEX IF NOT EXISTS idx_releases_user ON releases(user_id);
       CREATE INDEX IF NOT EXISTS idx_releases_artist ON releases(artist_id);
 
+      CREATE TABLE IF NOT EXISTS library_labels (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        normalized_name TEXT NOT NULL,
+        track_count INTEGER NOT NULL DEFAULT 0,
+        sync_enabled BOOLEAN NOT NULL DEFAULT true,
+        match_status TEXT NOT NULL DEFAULT 'unmatched',
+        matched_provider TEXT,
+        matched_provider_id TEXT,
+        matched_name TEXT,
+        matched_artwork TEXT,
+        matched_links JSONB,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_lbl_user_name ON library_labels(user_id, normalized_name);
+      CREATE INDEX IF NOT EXISTS idx_lbl_user ON library_labels(user_id);
+
       CREATE TABLE IF NOT EXISTS release_catalog (
         id TEXT PRIMARY KEY,
         artist_name TEXT NOT NULL,
