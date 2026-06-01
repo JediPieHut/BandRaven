@@ -97,7 +97,7 @@ auth.post("/login", zValidator("json", loginSchema), async (c) => {
   const { sessionId, expiresAt } = await createSession(user.id, c.req.header("User-Agent") || null, null);
   setSessionCookie(c, sessionId, expiresAt);
 
-  return c.json({ user: { id: user.id, email: user.email, displayName: user.displayName } });
+  return c.json({ user: { id: user.id, email: user.email, displayName: user.displayName, username: user.username, avatarUrl: user.avatarUrl || null } });
 });
 
 /* ── POST /auth/logout ──────────────────────── */

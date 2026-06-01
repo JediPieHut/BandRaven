@@ -78,10 +78,21 @@ window.BR = (function () {
       var name = u.displayName || u.username || "";
       var email = u.email || "";
       var initials = name ? name.split(/\s+/).map(function(w) { return w[0]; }).join("").slice(0, 2).toUpperCase() : "?";
+      var avatar = u.avatarUrl || (state._profileAvatar) || null;
       var avEl = ru.querySelector(".rail-avatar");
       var nameEl = ru.querySelector(".rail-user-name");
       var mailEl = ru.querySelector(".rail-user-mail");
-      if (avEl) avEl.textContent = initials;
+      if (avEl) {
+        if (avatar) {
+          avEl.style.backgroundImage = "url(" + esc(avatar) + ")";
+          avEl.style.backgroundSize = "cover";
+          avEl.style.backgroundPosition = "center";
+          avEl.textContent = "";
+        } else {
+          avEl.style.backgroundImage = "";
+          avEl.textContent = initials;
+        }
+      }
       if (nameEl) nameEl.textContent = name;
       if (mailEl) mailEl.textContent = email;
       ru.onclick = () => goTo("settings");

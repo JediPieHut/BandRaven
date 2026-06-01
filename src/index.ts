@@ -55,10 +55,25 @@ app.get("/status", sessionMiddleware, async (c) => {
   return c.json({ appleMusic: appleConfigured, discogsToken: !!process.env.DISCOGS_TOKEN });
 });
 
-// Session check (no middleware — used to detect logged-in state on boot)
-app.get("/me", (c) => {
-  const user = (c.var as any).user;
+// Session check — validates cookie without returning 401 so boot can decide what to show
+app.get("/me", async (c) => {
+  const cookie = c.req.header("cookie") || "";
+  const match = cookie.match(/bg_session=([^;]+)/);
+  if (!match) return c.json({ user: null });
+
+  const { db } = await import("./db/index.js");
+  const { sessions, users } = await import("./db/schema.js");
+  const { eq, and, gt } = await import("drizzle-orm");
+
+  const [session] = await db.select({ userId: sessions.userId })
+    .from(sessions)
+    .where(and(eq(sessions.id, match[1]), gt(sessions.expiresAt, new Date())))
+    .limit(1);
+  if (!session) return c.json({ user: null });
+
+  const [user] = await db.select().from(users).where(eq(users.id, session.userId)).limit(1);
   if (!user) return c.json({ user: null });
+
   return c.json({
     user: {
       id: user.id,
@@ -66,6 +81,7 @@ app.get("/me", (c) => {
       displayName: user.displayName,
       username: user.username,
       isAdmin: user.isAdmin,
+      avatarUrl: user.avatarUrl || null,
     },
   });
 });

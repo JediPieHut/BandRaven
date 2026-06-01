@@ -528,14 +528,22 @@
     var avUpload = node.querySelector("#avatarUpload");
     if (avUpload) avUpload.onchange = function() {
       var f = avUpload.files && avUpload.files[0]; if (!f) return;
+      if (f.size > 500 * 1024) {
+        BR.toast("Image too large", "Please choose an image under 500 KB", "err");
+        avUpload.value = "";
+        return;
+      }
       var r = new FileReader();
       r.onload = function() {
         window.API.uploadAvatar(r.result).then(function(res) {
-          state._profileAvatar = res.avatarUrl || r.result;
+          var url = res.avatarUrl || r.result;
+          state._profileAvatar = url;
+          if (state.user) state.user.avatarUrl = url;
           var av = node.querySelector("#profileAvatar");
-          if (av) av.style.backgroundImage = "url(" + (res.avatarUrl || r.result) + ")";
+          if (av) av.style.backgroundImage = "url(" + url + ")";
+          BR.renderRail();
           BR.toast("Avatar updated", "", "ok");
-        }).catch(function() { BR.toast("Error", "Image too large or invalid", "err"); });
+        }).catch(function() { BR.toast("Error", "Could not save avatar", "err"); });
       };
       r.readAsDataURL(f);
     };
