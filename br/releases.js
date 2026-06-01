@@ -147,6 +147,22 @@
     return html;
   }
 
+  /* ── label art (procedural compilation grid) ─── */
+  function labelArtHTML(label) {
+    if (label.matchedArtwork) {
+      return '<img src="' + esc(label.matchedArtwork) + '" alt="" style="width:100%;height:100%;object-fit:cover" />';
+    }
+    var cells = "";
+    for (var i = 0; i < 4; i++) {
+      var cv = DATA.cover(label.name + "_lbl_" + i);
+      cells += '<div style="background:' + cv.bg + ';position:relative;overflow:hidden">' +
+        '<div class="motif">' + cv.motif + '</div>' +
+        '<div class="grain"></div>' +
+      '</div>';
+    }
+    return '<div style="display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;width:100%;height:100%">' + cells + '</div>';
+  }
+
   /* ── Labels view state ───────────────────────── */
   var liveLabels = [];
   var liveLabelReleases = [];
@@ -171,8 +187,8 @@
     var html = '<div class="rel-grid">';
     liveLabels.forEach(function(l, i) {
       html += '<div class="rel-card lbl-card" data-label-id="' + esc(l.id) + '" style="animation-delay:' + (i%5*40) + 'ms">' +
-        '<div class="rel-art" style="display:grid;place-items:center;background:var(--surface-3)">' +
-          (l.matchedArtwork ? '<img src="' + esc(l.matchedArtwork) + '" alt="" style="width:100%;height:100%;object-fit:cover" />' : '<span style="font-size:32px;opacity:0.3">' + IC.library + '</span>') +
+        '<div class="rel-art" style="display:grid;place-items:center">' +
+          labelArtHTML(l) +
         '</div>' +
         '<div class="rel-cap" style="padding:12px">' +
           '<div class="rel-cap-main"><div class="a">' + esc(l.matchedName || l.name) + '</div></div>' +
