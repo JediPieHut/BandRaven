@@ -11,19 +11,30 @@ import { migrate } from "./db/migrate.js";
 import { authRoutes } from "./routes/auth.js";
 import { libraryRoutes } from "./routes/library.js";
 import { sessionMiddleware } from "./middleware/session.js";
+import { checkRate } from "./utils/rateLimit.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const isProduction = process.env.NODE_ENV === "production";
 
 const app = new Hono<{ Variables: HonoVariables }>();
 
-// CORS
-app.use("*", cors({ origin: "*", credentials: true }));
+// ── CORS ─────────────────────────────────────────────────────
+// Reflect request origin so credentialed requests work.
+// In production, lock down via ALLOWED_ORIGINS env var.
+app.use("*", cors({
+  origin: (origin) => {
+    if (!origin) return "";
+    const allowed = (process.env.ALLOWED_ORIGINS || "").split(",").map(s => s.trim()).filter(Boolean);
+    if (allowed.includes(origin)) return origin;
+    if (process.env.NODE_ENV !== "production" && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
+    return allowed[0] || origin;
+  },
+  credentials: true,
+}));
 
 // Health
 app.get("/health", (c) => c.json({ ok: true }));
 
-// Auth routes (no session required)
+// Auth routes (no session required — rate limiting applied inside auth.ts)
 app.route("/auth", authRoutes);
 
 // Protected routes
@@ -31,20 +42,18 @@ app.use("/me/*", sessionMiddleware);
 app.use("/library/*", sessionMiddleware);
 app.route("/", libraryRoutes);
 
-// Service status — which integrations are configured server-side
+// Service status
 app.get("/status", sessionMiddleware, async (c) => {
-  const userId = (c.var as any).userId;
-  const disconnected = (globalThis as any)._appleDisconnected as Set<string> | undefined;
-  const appleConfigured = !!(disconnected?.has(userId) ? false : (
+  const user = c.var.user as any;
+  const appleConfigured = !!(user.appleDisconnected ? false : (
     process.env.APPLE_TEAM_ID &&
     process.env.APPLE_KEY_ID &&
     (process.env.APPLE_PRIVATE_KEY || process.env.APPLE_PRIVATE_KEY_PATH)
   ));
-  const discogsToken = !!process.env.DISCOGS_TOKEN;
-  return c.json({ appleMusic: appleConfigured, discogsToken });
+  return c.json({ appleMusic: appleConfigured, discogsToken: !!process.env.DISCOGS_TOKEN });
 });
 
-// Session check
+// Session check (no middleware — used to detect logged-in state on boot)
 app.get("/me", (c) => {
   const user = (c.var as any).user;
   if (!user) return c.json({ user: null });
@@ -59,9 +68,19 @@ app.get("/me", (c) => {
   });
 });
 
-// Wipe all user data
+// Delete account
+app.delete("/me", sessionMiddleware, async (c) => {
+  const userId = c.var.userId;
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  await db.delete(users).where(eq(users.id, userId));
+  return c.json({ ok: true });
+});
+
+// Wipe library data (keep account)
 app.delete("/me/data", sessionMiddleware, async (c) => {
-  const userId = (c.var as any).userId;
+  const userId = c.var.userId;
   const { db } = await import("./db/index.js");
   const { releases, watchlistArtists, libraryLabels } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
@@ -71,22 +90,24 @@ app.delete("/me/data", sessionMiddleware, async (c) => {
   return c.json({ ok: true });
 });
 
-// Profile — get current user
+// Profile — get
 app.get("/me/profile", sessionMiddleware, (c) => {
-  const user = (c.var as any).user;
-  if (!user) return c.json({ error: "Unauthorized" }, 401);
+  const user = c.var.user as any;
   return c.json({
     id: user.id,
     email: user.email,
     username: user.username,
     displayName: user.displayName,
     avatarUrl: user.avatarUrl || null,
+    subscriptionStatus: user.subscriptionStatus || "free",
+    appliedDiscountCode: user.appliedDiscountCode || null,
+    preferences: user.preferences || {},
   });
 });
 
 // Profile — update
 app.patch("/me/profile", sessionMiddleware, async (c) => {
-  const userId = (c.var as any).userId;
+  const userId = c.var.userId;
   const body = await c.req.json().catch(() => ({}));
   const { db } = await import("./db/index.js");
   const { users } = await import("./db/schema.js");
@@ -102,7 +123,7 @@ app.patch("/me/profile", sessionMiddleware, async (c) => {
 
 // Profile — change password
 app.post("/me/profile/password", sessionMiddleware, async (c) => {
-  const userId = (c.var as any).userId;
+  const userId = c.var.userId;
   const body = await c.req.json().catch(() => ({}));
   const { current, newPassword } = body;
   if (!current || !newPassword) return c.json({ error: "Missing fields" }, 400);
@@ -122,7 +143,7 @@ app.post("/me/profile/password", sessionMiddleware, async (c) => {
 
 // Profile — upload avatar (base64)
 app.post("/me/profile/avatar", sessionMiddleware, async (c) => {
-  const userId = (c.var as any).userId;
+  const userId = c.var.userId;
   const body = await c.req.json().catch(() => ({}));
   const dataUrl = body.avatar;
   if (!dataUrl || !dataUrl.startsWith("data:image/")) return c.json({ error: "Invalid image" }, 400);
@@ -134,10 +155,26 @@ app.post("/me/profile/avatar", sessionMiddleware, async (c) => {
   return c.json({ ok: true, avatarUrl: dataUrl });
 });
 
+// Preferences — get/set (autosync, push, email, weekly, monthsBack)
+app.get("/me/preferences", sessionMiddleware, (c) => {
+  const user = c.var.user as any;
+  return c.json(user.preferences || {});
+});
+app.patch("/me/preferences", sessionMiddleware, async (c) => {
+  const userId = c.var.userId;
+  const user = c.var.user as any;
+  const body = await c.req.json().catch(() => ({}));
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  const merged = { ...(user.preferences || {}), ...body };
+  await db.update(users).set({ preferences: merged }).where(eq(users.id, userId));
+  return c.json({ ok: true, preferences: merged });
+});
+
 // 2FA — status
-app.get("/me/2fa", sessionMiddleware, async (c) => {
-  const userId = (c.var as any).userId;
-  const user = (c.var as any).user;
+app.get("/me/2fa", sessionMiddleware, (c) => {
+  const user = c.var.user as any;
   return c.json({
     enabled: !!(user.twoFactorEnabled),
     setupSecret: user.twoFactorEnabled ? null : (user.twoFactorSecret || null),
@@ -160,29 +197,27 @@ function encodeBase32(bytes: Buffer): string {
   return output;
 }
 
-// 2FA — setup (generate secret)
+// 2FA — setup
 app.post("/me/2fa/setup", sessionMiddleware, async (c) => {
-  const userId = (c.var as any).userId;
-  const user = (c.var as any).user;
+  const userId = c.var.userId;
+  const user = c.var.user as any;
   if (user.twoFactorEnabled) return c.json({ error: "2FA already enabled" }, 400);
   const crypto = await import("node:crypto");
-  const secretBytes = crypto.randomBytes(20);
-  const secret = encodeBase32(secretBytes);
+  const secret = encodeBase32(crypto.randomBytes(20));
   const { db } = await import("./db/index.js");
   const { users } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
   await db.update(users).set({ twoFactorSecret: secret }).where(eq(users.id, userId));
-  const uri = "otpauth://totp/BandRaven:" + encodeURIComponent(user.email) + "?secret=" + secret + "&issuer=BandRaven";
-  return c.json({ ok: true, secret: secret, uri: uri });
+  const uri = `otpauth://totp/BandRaven:${encodeURIComponent(user.email)}?secret=${secret}&issuer=BandRaven`;
+  return c.json({ ok: true, secret, uri });
 });
 
 async function verifyTotp(secret: string, token: string): Promise<boolean> {
   const crypto = await import("node:crypto");
   const now = Math.floor(Date.now() / 30000);
   for (let i = -1; i <= 1; i++) {
-    const counter = now + i;
     const buf = Buffer.alloc(8);
-    buf.writeBigInt64BE(BigInt(counter));
+    buf.writeBigInt64BE(BigInt(now + i));
     const hmac = crypto.createHmac("sha1", Buffer.from(secret, "utf-8")).update(buf).digest();
     const offset = hmac[hmac.length - 1] & 0x0f;
     const code = ((hmac[offset] & 0x7f) << 24 | hmac[offset + 1] << 16 | hmac[offset + 2] << 8 | hmac[offset + 3]) % 1_000_000;
@@ -193,8 +228,8 @@ async function verifyTotp(secret: string, token: string): Promise<boolean> {
 
 // 2FA — verify and enable
 app.post("/me/2fa/verify", sessionMiddleware, async (c) => {
-  const userId = (c.var as any).userId;
-  const user = (c.var as any).user;
+  const userId = c.var.userId;
+  const user = c.var.user as any;
   const body = await c.req.json().catch(() => ({}));
   const { code } = body;
   if (!code || !code.match(/^\d{6}$/)) return c.json({ error: "Invalid code" }, 400);
@@ -209,7 +244,7 @@ app.post("/me/2fa/verify", sessionMiddleware, async (c) => {
 
 // 2FA — disable
 app.post("/me/2fa/disable", sessionMiddleware, async (c) => {
-  const userId = (c.var as any).userId;
+  const userId = c.var.userId;
   const { db } = await import("./db/index.js");
   const { users } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
@@ -219,18 +254,18 @@ app.post("/me/2fa/disable", sessionMiddleware, async (c) => {
 
 // Sessions — list
 app.get("/me/sessions", sessionMiddleware, async (c) => {
-  const userId = (c.var as any).userId;
+  const userId = c.var.userId;
   const { db } = await import("./db/index.js");
   const { sessions } = await import("./db/schema.js");
   const { eq, desc } = await import("drizzle-orm");
   const rows = await db.select().from(sessions).where(eq(sessions.userId, userId)).orderBy(desc(sessions.createdAt));
   const currentId = c.var.sessionId;
-  return c.json({ sessions: rows.map(function(s: any) { return { id: s.id, ip: s.ip, userAgent: s.userAgent, createdAt: s.createdAt, current: s.id === currentId }; }) });
+  return c.json({ sessions: rows.map((s: any) => ({ id: s.id, ip: s.ip, userAgent: s.userAgent, createdAt: s.createdAt, current: s.id === currentId })) });
 });
 
 // Sessions — revoke
 app.delete("/me/sessions/:id", sessionMiddleware, async (c) => {
-  const userId = (c.var as any).userId;
+  const userId = c.var.userId;
   const sessionId = c.req.param("id");
   const { db } = await import("./db/index.js");
   const { sessions } = await import("./db/schema.js");
@@ -239,19 +274,119 @@ app.delete("/me/sessions/:id", sessionMiddleware, async (c) => {
   return c.json({ ok: true });
 });
 
-// Apple Music — disconnect (per-session in-memory flag)
+// Apple Music — disconnect (persisted to DB)
 app.post("/me/apple/disconnect", sessionMiddleware, async (c) => {
-  const userId = (c.var as any).userId;
-  (globalThis as any)._appleDisconnected = (globalThis as any)._appleDisconnected || new Set<string>();
-  ((globalThis as any)._appleDisconnected as Set<string>).add(userId);
+  const userId = c.var.userId;
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  await db.update(users).set({ appleDisconnected: true }).where(eq(users.id, userId));
   return c.json({ ok: true });
 });
 
-// Serve frontend SPA.
-// Both src/ (tsx dev) and dist/ (compiled prod) sit one level under the project
-// root, where BandRaven.html and br/ live — so the path is the same in both modes.
-// (The old dev path resolve(__dirname,"..","..") pointed above the project root,
-//  which 404'd every static asset under `npm run dev`.)
+// Billing — get status
+app.get("/me/billing", sessionMiddleware, (c) => {
+  const user = c.var.user as any;
+  return c.json({
+    status: user.subscriptionStatus || "free",
+    appliedCode: user.appliedDiscountCode || null,
+  });
+});
+
+// Billing — redeem discount code
+app.post("/me/billing/redeem", sessionMiddleware, async (c) => {
+  const userId = c.var.userId;
+  const user = c.var.user as any;
+  const body = await c.req.json().catch(() => ({}));
+  const code = (body.code || "").trim().toUpperCase();
+  if (!code) return c.json({ error: "No code provided" }, 400);
+  if (user.appliedDiscountCode) return c.json({ error: "You have already applied a discount code" }, 409);
+
+  const { db } = await import("./db/index.js");
+  const { users, discountCodes } = await import("./db/schema.js");
+  const { eq, and, or, isNull, gt, sql } = await import("drizzle-orm");
+
+  const [dc] = await db.select().from(discountCodes)
+    .where(and(
+      eq(discountCodes.code, code),
+      or(isNull(discountCodes.maxUses), gt(discountCodes.maxUses, discountCodes.usedCount)),
+      or(isNull(discountCodes.expiresAt), gt(discountCodes.expiresAt, new Date()))
+    )).limit(1);
+
+  if (!dc) return c.json({ error: "Invalid or expired code" }, 404);
+
+  await db.update(discountCodes)
+    .set({ usedCount: sql`used_count + 1` })
+    .where(eq(discountCodes.id, dc.id));
+
+  const newStatus = dc.percentOff >= 100 ? "beta" : user.subscriptionStatus;
+  await db.update(users)
+    .set({ appliedDiscountCode: code, subscriptionStatus: newStatus })
+    .where(eq(users.id, userId));
+
+  return c.json({ ok: true, status: newStatus, percentOff: dc.percentOff, description: dc.description });
+});
+
+// Password reset — request token (beta: token returned in response for manual distribution)
+app.post("/auth/forgot-password", async (c) => {
+  const ip = c.req.header("x-forwarded-for") || "anon";
+  if (!checkRate(`forgot:${ip}`, 3, 60_000)) return c.json({ ok: true });
+  const body = await c.req.json().catch(() => ({}));
+  const email = (body.email || "").toLowerCase().trim();
+  if (!email) return c.json({ ok: true });
+
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  const crypto = await import("node:crypto");
+
+  const [user] = await db.select({ id: users.id, email: users.email })
+    .from(users).where(eq(users.email, email)).limit(1);
+
+  if (!user) return c.json({ ok: true }); // don't reveal whether the email exists
+
+  const token = crypto.randomBytes(32).toString("hex");
+  const expires = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+  await db.update(users).set({ passwordResetToken: token, passwordResetExpires: expires }).where(eq(users.id, user.id));
+
+  // Log to server console — admin manually sends the link to the user
+  const proto = process.env.NODE_ENV === "production" ? "https" : "http";
+  const host = process.env.PUBLIC_HOST || `localhost:${process.env.PORT || 3000}`;
+  console.log(`[password-reset] ${user.email} → ${proto}://${host}/?reset=${token}`);
+
+  // In beta, return the token so admin can grab it from the response if needed
+  const isDev = process.env.NODE_ENV !== "production";
+  return c.json({ ok: true, ...(isDev ? { resetToken: token } : {}) });
+});
+
+// Password reset — set new password
+app.post("/auth/reset-password", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const { token, newPassword } = body;
+  if (!token || !newPassword) return c.json({ error: "Missing fields" }, 400);
+  if (newPassword.length < 8) return c.json({ error: "Password too short" }, 400);
+
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq, and, gt } = await import("drizzle-orm");
+  const bcrypt = await import("bcrypt");
+
+  const [user] = await db.select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.passwordResetToken, token), gt(users.passwordResetExpires!, new Date())))
+    .limit(1);
+
+  if (!user) return c.json({ error: "Invalid or expired reset token" }, 400);
+
+  const hash = await bcrypt.hash(newPassword, 12);
+  await db.update(users)
+    .set({ passwordHash: hash, passwordResetToken: null, passwordResetExpires: null })
+    .where(eq(users.id, user.id));
+
+  return c.json({ ok: true });
+});
+
+// Serve frontend SPA
 const publicDir = resolve(__dirname, "..");
 app.use("/br/*", serveStatic({ root: publicDir }));
 app.get("/app", (c) => c.redirect("/app.html"));
@@ -260,7 +395,12 @@ app.get("/app.html", (c) => {
   const html = readFileSync(path, "utf-8");
   return c.html(html);
 });
-app.get("/", (c) => c.redirect("/app.html"));
+app.get("/", (c) => {
+  const url = new URL(c.req.url);
+  // Pass reset token through to the SPA
+  if (url.searchParams.has("reset")) return c.redirect(`/app.html?reset=${url.searchParams.get("reset")}`);
+  return c.redirect("/app.html");
+});
 
 // Error handling
 app.onError((err, c) => {
@@ -268,7 +408,6 @@ app.onError((err, c) => {
   return c.json({ error: "Internal server error" }, 500);
 });
 
-// Start
 const PORT = parseInt(process.env.PORT || "3000");
 
 async function start() {

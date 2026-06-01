@@ -150,6 +150,44 @@ window.API = {
     return fetch("/me/apple/disconnect", { method: "POST", credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
+  deleteAccount: function() {
+    return fetch("/me", { method: "DELETE", credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
+  getPreferences: function() {
+    return fetch("/me/preferences", { credentials: "same-origin" }).then(function(r) { return r.json(); });
+  },
+  savePreferences: function(prefs) {
+    return fetch("/me/preferences", {
+      method: "PATCH", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(prefs)
+    }).then(function(r) { return r.json(); });
+  },
+  getBilling: function() {
+    return fetch("/me/billing", { credentials: "same-origin" }).then(function(r) { return r.json(); });
+  },
+  redeemCode: function(code) {
+    return fetch("/me/billing/redeem", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: code })
+    }).then(function(r) { return r.json(); });
+  },
+  forgotPassword: function(email) {
+    return fetch("/auth/forgot-password", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: email })
+    }).then(function(r) { return r.json(); });
+  },
+  resetPassword: function(token, newPassword) {
+    return fetch("/auth/reset-password", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: token, newPassword: newPassword })
+    }).then(function(r) { return r.json(); });
+  },
   get2FAStatus: function() {
     return fetch("/me/2fa", { credentials: "same-origin" }).then(function(r) { return r.json(); });
   },

@@ -12,10 +12,30 @@ export const users = pgTable("users", {
   twoFactorSecret: text("two_factor_secret"),
   twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
   twoFactorVerifiedAt: timestamp("two_factor_verified_at"),
+  appleDisconnected: boolean("apple_disconnected").notNull().default(false),
+  subscriptionStatus: text("subscription_status").notNull().default("free"),
+  appliedDiscountCode: text("applied_discount_code"),
+  preferences: jsonb("preferences").$type<Record<string, any>>(),
+  passwordResetToken: text("password_reset_token"),
+  passwordResetExpires: timestamp("password_reset_expires"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [
   uniqueIndex("idx_users_email_lower").on(t.email),
   uniqueIndex("idx_users_username_lower").on(t.username),
+]);
+
+/* ══ discount_codes ═══════════════════════════ */
+export const discountCodes = pgTable("discount_codes", {
+  id: text("id").primaryKey(),
+  code: varchar("code", { length: 64 }).notNull().unique(),
+  description: text("description"),
+  percentOff: integer("percent_off").notNull().default(100),
+  maxUses: integer("max_uses"),
+  usedCount: integer("used_count").notNull().default(0),
+  expiresAt: timestamp("expires_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("idx_discount_codes_code").on(t.code),
 ]);
 
 /* ══ sessions ═════════════════════════════════ */

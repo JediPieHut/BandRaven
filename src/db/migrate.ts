@@ -120,7 +120,25 @@ export async function migrate() {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_secret TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT false;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_verified_at TIMESTAMPTZ;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS apple_disconnected BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_status TEXT NOT NULL DEFAULT 'free';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS applied_discount_code TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS preferences JSONB;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_token TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_expires TIMESTAMPTZ;
       UPDATE releases SET release_date = created_at::date::text WHERE release_date IS NULL;
+
+      CREATE TABLE IF NOT EXISTS discount_codes (
+        id TEXT PRIMARY KEY,
+        code VARCHAR(64) NOT NULL UNIQUE,
+        description TEXT,
+        percent_off INTEGER NOT NULL DEFAULT 100,
+        max_uses INTEGER,
+        used_count INTEGER NOT NULL DEFAULT 0,
+        expires_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_discount_codes_code ON discount_codes(code);
     `);
     console.log("[migrate] Schema up-to-date");
   } finally {

@@ -350,10 +350,21 @@
         var name = quickAdd.value.trim(); if (!name) return;
         var isLabels = state.relTab === "labels";
         quickAdd.value = "";
-        (isLabels ? window.API.ingestLabels([name]) : window.API.ingestArtists([name])).then(function(res) {
+        (isLabels ? window.API.ingestLabels([name]) : window.API.ingestArtists([name])).then(function() {
           BR.toast("Added", name + " added to library", "ok");
-          if (isLabels) loadLabels(node);
-          else { state.libArtists.push({ id: res.id || "", name: name, status: "unmatched", matchedLinks: {} }); BR.renderRail(); }
+          if (isLabels) {
+            loadLabels(node);
+          } else {
+            // Reload artists from API to get real IDs
+            window.API.getArtists().then(function(res) {
+              if (res.artists) {
+                state.libArtists = res.artists.map(function(a) {
+                  return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork };
+                });
+              }
+              BR.renderRail();
+            }).catch(function() {});
+          }
         }).catch(function() { BR.toast("Error", "Could not add " + name, "err"); });
       };
       if (tab === "labels") loadLabels(node);

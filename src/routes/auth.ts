@@ -6,7 +6,8 @@ import crypto from "node:crypto";
 import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { users, sessions } from "../db/schema.js";
-import { eq, or, ne } from "drizzle-orm";
+import { eq, or } from "drizzle-orm";
+import { checkRate } from "../utils/rateLimit.js";
 
 const auth = new Hono<{ Variables: HonoVariables }>();
 
@@ -40,6 +41,8 @@ function setSessionCookie(c: any, sessionId: string, expiresAt: Date) {
 
 /* ── POST /auth/register ─────────────────────── */
 auth.post("/register", zValidator("json", registerSchema), async (c) => {
+  const ip = c.req.header("x-forwarded-for") || "anon";
+  if (!checkRate(`reg:${ip}`, 5, 60_000)) return c.json({ error: "Too many requests" }, 429);
   const data = c.req.valid("json");
   const email = data.email.toLowerCase().trim();
   const username = data.username.toLowerCase().trim();
@@ -76,6 +79,8 @@ auth.post("/register", zValidator("json", registerSchema), async (c) => {
 
 /* ── POST /auth/login ───────────────────────── */
 auth.post("/login", zValidator("json", loginSchema), async (c) => {
+  const ip = c.req.header("x-forwarded-for") || "anon";
+  if (!checkRate(`login:${ip}`, 10, 60_000)) return c.json({ error: "Too many requests" }, 429);
   const data = c.req.valid("json");
   const emailOrUsername = data.emailOrUsername.toLowerCase().trim();
   const password = data.password;
