@@ -63,10 +63,11 @@ app.get("/me", (c) => {
 app.delete("/me/data", sessionMiddleware, async (c) => {
   const userId = (c.var as any).userId;
   const { db } = await import("./db/index.js");
-  const { releases, watchlistArtists } = await import("./db/schema.js");
+  const { releases, watchlistArtists, libraryLabels } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
   await db.delete(releases).where(eq(releases.userId, userId));
   await db.delete(watchlistArtists).where(eq(watchlistArtists.userId, userId));
+  await db.delete(libraryLabels).where(eq(libraryLabels.userId, userId));
   return c.json({ ok: true });
 });
 

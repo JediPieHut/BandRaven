@@ -808,7 +808,7 @@ library.post("/library/labels/:id/sync", async (c) => {
   let addedCount = 0;
   const existing = await db.select({ title: releases.title })
     .from(releases)
-    .where(and(eq(releases.userId, userId), eq(releases.artistId, labelId)));
+    .where(and(eq(releases.userId, userId), eq(releases.label, label.name)));
   const existingKeys = new Set(existing.map(e => e.title.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g,"")));
   for (const r of results) {
     const key = r.title.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g,"");

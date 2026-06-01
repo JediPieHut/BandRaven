@@ -178,19 +178,22 @@
     if (ext === "xml") { var m; var re = /<TRACK[^>]*>([\s\S]*?)<\/TRACK>/gi; while ((m = re.exec(content)) !== null) { var am = /Artist=["']([^"']*)["']/i.exec(m[1]); if (am) artists.push(am[1].trim()); } }
     else if (ext === "m3u" || ext === "m3u8") { var lines = content.split(/\r?\n/); for (var i = 0; i < lines.length; i++) { var line = lines[i].trim(); if (line.startsWith("#EXTINF:")) { var c = line.indexOf(","); if (c >= 0) { var info = line.slice(c+1).trim(); var d = info.indexOf(" - "); if (d >= 0) artists.push(info.slice(0, d).trim()); } } } }
     else { var lines = content.split(/\r?\n/); for (var i = 0; i < lines.length; i++) { var line = lines[i].trim(); if (!line || line.startsWith("#")) continue; var d = line.indexOf(" - "); artists.push(d >= 0 ? line.slice(0, d).trim() : line); } }
-    var seen = {}, uniq = [];
-    for (var i = 0; i < artists.length; i++) { var a = artists[i]; if (a && !seen[a.toLowerCase()]) { seen[a.toLowerCase()] = true; uniq.push(a); } }
-    return uniq;
+    // Return raw per-track list (may contain repeats) so callers can count frequencies
+    return artists.filter(Boolean);
   }
 
-  function ingest(artists, node) {
-    if (!artists.length) return BR.toast("No artists found", "", "err");
-    // For multi-artist imports (playlists), show analysis before import
-    if (artists.length > 2) {
-      showPlaylistAnalysis(artists, node);
+  function ingest(rawArtists, node) {
+    if (!rawArtists.length) return BR.toast("No artists found", "", "err");
+    // Deduplicate to count unique artists
+    var seen = {}, uniq = [];
+    rawArtists.forEach(function(a) { if (a && !seen[a.toLowerCase()]) { seen[a.toLowerCase()] = true; uniq.push(a); } });
+    if (!uniq.length) return BR.toast("No artists found", "", "err");
+    // For multi-artist playlists show frequency analysis before import
+    if (uniq.length > 2) {
+      showPlaylistAnalysis(rawArtists, node);
       return;
     }
-    doImport(artists, node);
+    doImport(uniq, node);
   }
 
   function showPlaylistAnalysis(artists, node) {
@@ -333,11 +336,7 @@
       }
       r.closest(".lib-row-wrap").style.display = visible ? "" : "none";
     });
-    $$(".lib-row", node).forEach(function(r) {
-      var n = (r.querySelector(".lib-name") || {}).textContent || "";
-      r.closest(".lib-row-wrap").style.display = (!q || n.toLowerCase().indexOf(q) >= 0) ? "" : "none";
-    });
-    var artCt = document.querySelector("#libArtCt"); if (artCt) { var v = 0; $$(".lib-list[data-kind='artist'] .lib-row-wrap", node).forEach(function(w) { if (w.style.display !== "none") v++; }); artCt.textContent = (q ? v + "/" : "") + state.libArtists.length; }
+    var artCt = document.querySelector("#libArtCt"); if (artCt) { var v = 0; $$(".lib-list[data-kind='artist'] .lib-row-wrap", node).forEach(function(w) { if (w.style.display !== "none") v++; }); artCt.textContent = (q || unmatchedOnly ? v + "/" : "") + state.libArtists.length; }
   }
 
   function listFor(k) { return k === "artist" ? state.libArtists : state.libLabels; }
@@ -499,7 +498,8 @@
           window.API.deleteArtistReleases(id).catch(function() {});
           BR.toast("Saved", "", "ok"); loadFromAPI(node);
         });
-    
+      };
+
       // Apple Music search toggle
       var amToggle = det.querySelector(".lib-am-toggle");
       if (amToggle) amToggle.onclick = function(e) {
@@ -551,7 +551,6 @@
         }).catch(function() {
           resultsDiv.innerHTML = '<div style="padding:8px;color:var(--err);font-size:12px">Search failed</div>';
         });
-      };
       };
     });
   }

@@ -515,7 +515,6 @@ window.BR = (function () {
     setAccent(state.accent);
     bindKeys();
     initPlayer();
-    initPlayer();
     // Check for existing session — skip auth if logged in
     if (window.API) {
       window.API.me().then(function(res) {

@@ -630,17 +630,12 @@
 
     BR.player.openSheetId = id;
 
-    BR.player.openSheetId = id;
-
     // Show sheet immediately with loading state
     BR.openSheet(sheetLoadingHTML(rel));
     document.getElementById("sheetClose").onclick = BR.closeSheet;
     document.getElementById("scrim").onclick = BR.closeSheet;
 
     // If this release is already loaded in the player dock, re-expand it at once
-    if (BR.player.cur && BR.player.cur.id === id) BR.player.setExpanded(true);
-
-    // Fetch enriched detail (lazy-resolves tracklist + Bandcamp embed)
     if (BR.player.cur && BR.player.cur.id === id) BR.player.setExpanded(true);
     window.API.getRelease(id).then(function(res) {
       var enriched = res.release || rel;
@@ -886,8 +881,22 @@
       if (s2) s2.textContent = "In playlist queue";
     };
 
-    // 30s preview clips → routed through the persistent player dock so they keep    // playing (with the track title shown) when the card is collapsed.    $$(".track-playable", sheet).forEach(function(row) {      row.onclick = function(e) {        if (!e.target.closest(".track-play")) return;        e.stopPropagation();        var url = row.dataset.preview;        var name = (row.querySelector(".track-name") || {}).textContent || "";        var isCurrent = BR.player.cur && BR.player.cur.kind === "preview" &&          BR.player.cur.id === rel.id && BR.player.cur.track === name && BR.player.audio;        if (isCurrent) { BR.player.togglePreview(); return; }        $$(".track-playable.playing", sheet).forEach(function(r) { r.classList.remove("playing"); });        row.classList.add("playing");        BR.player.playPreview(rel, name, url);      };    });    // Keep the currently-playing track highlighted when the card is re-opened.    if (BR.player.cur && BR.player.cur.kind === "preview" && BR.player.cur.id === rel.id && BR.player.playing) {      $$(".track-playable", sheet).forEach(function(row) {        var name = (row.querySelector(".track-name") || {}).textContent || "";        if (name === BR.player.cur.track) row.classList.add("playing");      });    }
-    // Keep the currently-playing track highlighted when the card is re-opened.
+    // 30s track previews — route through the dock so they keep playing on card collapse
+    $$(".track-playable", sheet).forEach(function(row) {
+      row.onclick = function(e) {
+        if (!e.target.closest(".track-play")) return;
+        e.stopPropagation();
+        var url = row.dataset.preview;
+        var name = (row.querySelector(".track-name") || {}).textContent || "";
+        var isCurrent = BR.player.cur && BR.player.cur.kind === "preview" &&
+          BR.player.cur.id === rel.id && BR.player.cur.track === name && BR.player.audio;
+        if (isCurrent) { BR.player.togglePreview(); return; }
+        $$(".track-playable.playing", sheet).forEach(function(r) { r.classList.remove("playing"); });
+        row.classList.add("playing");
+        BR.player.playPreview(rel, name, url);
+      };
+    });
+    // Keep the currently-playing track highlighted when the card is re-opened
     if (BR.player.cur && BR.player.cur.kind === "preview" && BR.player.cur.id === rel.id && BR.player.playing) {
       $$(".track-playable", sheet).forEach(function(row) {
         var name = (row.querySelector(".track-name") || {}).textContent || "";
