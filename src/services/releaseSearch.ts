@@ -335,6 +335,40 @@ function slugifyTitle(title: string): string {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
+/** Search Bandcamp for band pages matching a name — used for artist URL autofill. */
+export async function searchBandcampBands(
+  artistName: string
+): Promise<Array<{ name: string; url: string; imageUrl: string | null }>> {
+  try {
+    const res = await fetch(
+      "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "User-Agent": UA },
+        body: JSON.stringify({ search_text: artistName, search_filter: "b", full_page: false, fan_id: null }),
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    if (!res.ok) return [];
+    const data = await res.json() as { auto?: { results?: any[] } };
+    const artistNorm = norm(artistName);
+    return (data.auto?.results ?? [])
+      .filter((r: any) => r.type === "b" && r.name && (r.item_url_root || r.item_url_path))
+      .filter((r: any) => {
+        const n = norm(r.name || "");
+        return n.includes(artistNorm) || artistNorm.includes(n) || n === artistNorm;
+      })
+      .slice(0, 5)
+      .map((r: any) => ({
+        name: r.name as string,
+        url: ((r.item_url_root as string) || "").replace(/\/$/, "") || "",
+        imageUrl: r.img ? (r.img as string) : null,
+      }));
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Find an artist's Bandcamp band page then fetch their full discography via
  * the mobile API. Returns the band's root URL plus raw discography items on

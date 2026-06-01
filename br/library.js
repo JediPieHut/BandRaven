@@ -30,7 +30,7 @@
             '<input class="input detail-inp" data-key="apple_music" value="' + esc(links.apple_music || "") + '" placeholder="https://music.apple.com/..." style="width:200px;height:30px;font-size:12px;display:none" /></div>' +
           '<div class="lib-am-search">' +
             '<button class="lib-am-toggle" data-id="' + esc(item.id || "") + '" data-name="' + esc(item.name) + '"><span class="lib-am-chev">' + IC.chevD + '</span> Find Apple Music matches</button>' +
-            '<div class="lib-am-results"></div>' +
+            '<div class="lib-am-results" style="display:none"></div>' +
           '</div>' +
           '<div style="display:flex;align-items:center;gap:8px"><span style="width:20px;text-align:center">' + IC.discogs + '</span><span style="font-size:11px;width:80px;color:var(--text-3)">Discogs</span>' +
             (links.discogs ? '<a href="' + esc(links.discogs) + '" target="_blank" style="font-size:13px;color:var(--accent);text-decoration:underline;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(links.discogs) + '</a>' : '<span style="font-size:13px;color:var(--text-4);flex:1">—</span>') +
@@ -38,6 +38,10 @@
           '<div style="display:flex;align-items:center;gap:8px"><span style="width:20px;text-align:center">' + IC.bandcamp + '</span><span style="font-size:11px;width:80px;color:var(--text-3)">Bandcamp</span>' +
             (links.bandcamp ? '<a href="' + esc(links.bandcamp) + '" target="_blank" style="font-size:13px;color:var(--accent);text-decoration:underline;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(links.bandcamp) + '</a>' : '<span style="font-size:13px;color:var(--text-4);flex:1">—</span>') +
             '<input class="input detail-inp" data-key="bandcamp" value="' + esc(links.bandcamp || "") + '" placeholder="https://...bandcamp.com" style="width:200px;height:30px;font-size:12px;display:none" /></div>' +
+          '<div class="lib-bc-search">' +
+            '<button class="lib-bc-toggle" data-id="' + esc(item.id || "") + '" data-name="' + esc(item.name) + '"><span class="lib-am-chev">' + IC.chevD + '</span> Find Bandcamp page</button>' +
+            '<div class="lib-bc-results" style="display:none"></div>' +
+          '</div>' +
           '<button class="btn btn-sm btn-primary detail-save" data-id="' + esc(item.id) + '" style="align-self:flex-start;margin-top:4px;display:none">Save</button>' +
         '</div></div></div>';
   }
@@ -546,6 +550,58 @@
               // Auto-save
               var saveBtn = det.querySelector(".detail-save");
               if (saveBtn) saveBtn.click();
+            };
+          });
+        }).catch(function() {
+          resultsDiv.innerHTML = '<div style="padding:8px;color:var(--err);font-size:12px">Search failed</div>';
+        });
+      };
+
+      // Bandcamp page search toggle
+      var bcToggle = det.querySelector(".lib-bc-toggle");
+      if (bcToggle) bcToggle.onclick = function(e) {
+        e.stopPropagation();
+        var resultsDiv = det.querySelector(".lib-bc-results");
+        var chevSpan = bcToggle.querySelector(".lib-am-chev");
+        if (!resultsDiv || !chevSpan) return;
+        var isOpen = resultsDiv.style.display !== "none";
+        if (isOpen) {
+          resultsDiv.style.display = "none";
+          chevSpan.innerHTML = IC.chevD;
+          return;
+        }
+        resultsDiv.style.display = "";
+        chevSpan.innerHTML = IC.chevR;
+        if (resultsDiv.dataset.loaded) return;
+        resultsDiv.innerHTML = '<div style="padding:8px;color:var(--text-4);font-size:12px">Searching…</div>';
+        var name = bcToggle.dataset.name || "";
+        window.API.searchBandcampArtist(name).then(function(res) {
+          var bands = res.results || [];
+          resultsDiv.dataset.loaded = "1";
+          if (!bands.length) {
+            resultsDiv.innerHTML = '<div style="padding:8px;color:var(--text-4);font-size:12px">No Bandcamp page found</div>';
+            return;
+          }
+          resultsDiv.innerHTML = bands.map(function(b) {
+            return '<div class="lib-am-match" data-url="' + esc(b.url || "") + '" data-name="' + esc(b.name || "") + '">' +
+              '<span class="lib-am-art" style="' + (b.imageUrl ? 'background-image:url(' + esc(b.imageUrl) + ')' : 'background:var(--surface-3)') + '">' +
+                (!b.imageUrl ? IC.bandcamp : '') +
+              '</span>' +
+              '<div class="lib-am-meta">' +
+                '<div class="lib-am-name">' + esc(b.name) + '</div>' +
+                '<div class="lib-am-genre" style="color:var(--accent)">' + esc(b.url || "") + '</div>' +
+              '</div>' +
+            '</div>';
+          }).join("");
+          resultsDiv.querySelectorAll(".lib-am-match").forEach(function(match) {
+            match.onclick = function() {
+              var url = match.dataset.url;
+              var bcInp = det.querySelector('.detail-inp[data-key="bandcamp"]');
+              if (bcInp) { bcInp.style.display = ""; bcInp.value = url; }
+              var saveBtn = det.querySelector(".detail-save");
+              if (saveBtn) { saveBtn.style.display = ""; saveBtn.click(); }
+              resultsDiv.style.display = "none";
+              chevSpan.innerHTML = IC.chevD;
             };
           });
         }).catch(function() {

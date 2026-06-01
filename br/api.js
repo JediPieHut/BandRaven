@@ -99,6 +99,10 @@ window.API = {
     return fetch("/library/artists/search?name=" + encodeURIComponent(name), { credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
+  searchBandcampArtist: function(name) {
+    return fetch("/library/artists/bandcamp-search?name=" + encodeURIComponent(name), { credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
   deleteArtistReleases: function(artistId) {
     return fetch("/library/artists/" + encodeURIComponent(artistId) + "/releases", { method: "DELETE", credentials: "same-origin" })
       .then(function(r) { return r.json(); });

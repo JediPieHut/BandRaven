@@ -6,7 +6,7 @@ import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases, releaseCatalog, libraryLabels } from "../db/schema.js";
 import { eq, and, desc, inArray, gte } from "drizzle-orm";
-import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, UA, type ReleaseResult } from "../services/releaseSearch.js";
+import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, UA, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
@@ -281,6 +281,18 @@ library.get("/library/artists/search", async (c) => {
   } catch { /* non-fatal */ }
 
   return c.json({ results: [] });
+});
+
+/* ── GET /library/artists/bandcamp-search?name=X ── */
+library.get("/library/artists/bandcamp-search", async (c) => {
+  const name = c.req.query("name") || "";
+  if (!name) return c.json({ results: [] });
+  try {
+    const results = await searchBandcampBands(name);
+    return c.json({ results });
+  } catch {
+    return c.json({ results: [] });
+  }
 });
 
 /* ── GET /library/artists/:id ───────────────── */
