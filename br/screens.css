@@ -206,17 +206,6 @@
 .rel-src { font-family: var(--mono); font-size: 9px; letter-spacing: 0.05em; padding: 2px 5px; border-radius: 3px; background: rgba(0,0,0,0.55); color: rgba(255,255,255,0.75); backdrop-filter: blur(4px); }
 .rel-card-new { border-color: var(--accent-line) !important; }
 
-/* frosted info strip */
-.rel-strip {
-  position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; padding: 10px 11px;
-  background: rgba(8,8,10,0.6); backdrop-filter: blur(12px) saturate(120%);
-  border-top: 1px solid rgba(255,255,255,0.08);
-  transform: translateY(101%); transition: transform 300ms var(--sheet);
-}
-.rel-card:hover .rel-strip { transform: none; }
-.rel-strip .a { font-size: 13px; font-weight: 600; color: #fff; line-height: 1.2; }
-.rel-strip .t { font-size: 11px; color: rgba(255,255,255,0.7); line-height: 1.25; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rel-strip .d { font-family: var(--mono); font-size: 9.5px; color: rgba(255,255,255,0.5); margin-top: 3px; }
 
 /* clickable source badges (over artwork) */
 .rel-src-link { text-decoration: none; display: inline-flex; }

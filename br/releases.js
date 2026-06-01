@@ -84,7 +84,6 @@
       artHTML(rel) +
       (isNew ? '<span class="rel-new"></span>' : '') +
       '<div class="rel-srcs">' + sourceBadge(rel) + '</div>' +
-      '<div class="rel-strip"><div class="a">' + esc(artist) + '</div><div class="t">' + esc(rel.title) + '</div><div class="d">' + date + (type ? ' · ' + type : '') + '</div></div>' +
       '<div class="rel-cap">' +
         '<div class="rel-cap-top">' +
           '<div class="rel-cap-main">' +
@@ -307,6 +306,13 @@
           '<div id="relGrid">' + (state.relView === "loading" ? skeletonHTML() : gridHTML()) + '</div>' +
         '</div>' +
         '<div id="relLabelsView"' + (tab === "artists" ? ' style="display:none"' : '') + '>' +
+          '<div class="rel-toolbar" style="margin-bottom:var(--s5)">' +
+            '<div></div>' +
+            '<button class="btn btn-primary" id="lblFetchAllBtn">' +
+              '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
+              '<span class="sync-label"> Fetch releases</span>' +
+            '</button>' +
+          '</div>' +
           '<div id="labelsGrid">' +
             '<div style="text-align:center;padding:48px;color:var(--text-4)">Loading labels…</div>' +
           '</div>' +
@@ -328,6 +334,34 @@
         };
       });
       if (tab === "labels") loadLabels(node);
+
+      // Fetch releases for all followed labels (12 months back)
+      var lblFetchBtn = node.querySelector("#lblFetchAllBtn");
+      if (lblFetchBtn) lblFetchBtn.onclick = function() {
+        if (!liveLabels.length) { BR.toast("No labels", "Add labels in your Library first", ""); return; }
+        lblFetchBtn.disabled = true;
+        var label = lblFetchBtn.querySelector(".sync-label");
+        var total = liveLabels.length, done = 0, added = 0;
+        if (label) label.textContent = " 0 / " + total;
+        var queue = liveLabels.slice();
+        function next() {
+          if (!queue.length) {
+            lblFetchBtn.disabled = false;
+            if (label) label.textContent = " Fetch releases";
+            BR.toast("Labels synced", added + " release" + (added === 1 ? "" : "s") + " added", added > 0 ? "ok" : "");
+            return;
+          }
+          var lbl = queue.shift();
+          window.API.syncLabel(lbl.id, 12).then(function(res) {
+            added += res.added || 0;
+            done++;
+            if (label) label.textContent = " " + done + " / " + total;
+            next();
+          }).catch(function() { done++; if (label) label.textContent = " " + done + " / " + total; next(); });
+        }
+        next();
+      };
+
       var total = liveReleases.length;
       var cnt = document.querySelector("#relCount"); if (cnt && total > 0) BR.countUp(cnt, total, { dur: 900 });
       if (state.relView !== "loading") animateCards(node);
