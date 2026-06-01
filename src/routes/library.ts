@@ -839,6 +839,19 @@ library.post("/library/labels/:id/sync", async (c) => {
   const rawMonths = c.req.query("months") || "12";
   const monthsBack = clampMonths(rawMonths);
   const cutoffStr = cutoffString(monthsBack);
+
+  // Fetch label artwork from Bandcamp if not already stored
+  if (!label.matchedArtwork) {
+    try {
+      const bands = await searchBandcampBands(label.name);
+      const artwork = bands.find(b => b.imageUrl)?.imageUrl || null;
+      if (artwork) {
+        await db.update(libraryLabels).set({ matchedArtwork: artwork }).where(eq(libraryLabels.id, labelId));
+        (label as any).matchedArtwork = artwork;
+      }
+    } catch { /* non-fatal */ }
+  }
+
   const results = await searchBandcampLabelReleases(label.name, monthsBack);
   let addedCount = 0;
   const existing = await db.select({ title: releases.title })
