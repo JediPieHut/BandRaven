@@ -95,11 +95,6 @@
             '<button class="rel-cap-btn rel-cap-unfollow" title="Unfollow & remove artist" data-artist-id="' + esc(rel.artistId || rel.artist_id || "") + '">🚫</button>' +
           '</div>' +
         '</div>' +
-        '<div class="rel-cap-links">' +
-          (appleUrl ? '<a class="rel-cap-link" href="' + esc(appleUrl) + '" target="_blank" rel="noopener" title="Apple Music">' + (IC.apple || "AM") + '</a>' : '') +
-          (bandcampUrl ? '<a class="rel-cap-link" href="' + esc(bandcampUrl) + '" target="_blank" rel="noopener" title="Bandcamp">' + (IC.bandcamp || "BC") + '</a>' : '') +
-          (beatportUrl ? '<a class="rel-cap-link" href="' + esc(beatportUrl) + '" target="_blank" rel="noopener" title="Beatport"><span class="bp-label">BP</span></a>' : '') +
-        '</div>' +
       '</div>' +
     '</div>';
   }
