@@ -12,6 +12,7 @@ import { authRoutes } from "./routes/auth.js";
 import { libraryRoutes } from "./routes/library.js";
 import { sessionMiddleware } from "./middleware/session.js";
 import { checkRate } from "./utils/rateLimit.js";
+import { sendPasswordReset, sendWeeklyDigest } from "./utils/email.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -349,12 +350,19 @@ app.post("/auth/forgot-password", async (c) => {
   const expires = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
   await db.update(users).set({ passwordResetToken: token, passwordResetExpires: expires }).where(eq(users.id, user.id));
 
-  // Log to server console — admin manually sends the link to the user
   const proto = process.env.NODE_ENV === "production" ? "https" : "http";
   const host = process.env.PUBLIC_HOST || `localhost:${process.env.PORT || 3000}`;
-  console.log(`[password-reset] ${user.email} → ${proto}://${host}/?reset=${token}`);
+  const resetUrl = `${proto}://${host}/?reset=${token}`;
 
-  // In beta, return the token so admin can grab it from the response if needed
+  try {
+    await sendPasswordReset(user.email, resetUrl);
+  } catch (e) {
+    // Email failed — log the link so admin can send it manually
+    console.error("[password-reset] email send failed:", e);
+    console.log(`[password-reset] manual link for ${user.email}: ${resetUrl}`);
+  }
+
+  // Return token in dev so you can test without email configured
   const isDev = process.env.NODE_ENV !== "production";
   return c.json({ ok: true, ...(isDev ? { resetToken: token } : {}) });
 });
@@ -384,6 +392,49 @@ app.post("/auth/reset-password", async (c) => {
     .where(eq(users.id, user.id));
 
   return c.json({ ok: true });
+});
+
+// Weekly digest — send to all users who have email + weekly prefs enabled.
+// Trigger with: POST /admin/digest  (requires ADMIN_SECRET header)
+app.post("/admin/digest", async (c) => {
+  const secret = process.env.ADMIN_SECRET;
+  if (!secret || c.req.header("x-admin-secret") !== secret) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+  const { db } = await import("./db/index.js");
+  const { users, releases } = await import("./db/schema.js");
+  const { eq, and, gte, desc } = await import("drizzle-orm");
+
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - 7);
+  const cutoffStr = cutoff.toISOString().slice(0, 10);
+
+  const allUsers = await db.select().from(users);
+  let sent = 0, skipped = 0;
+
+  for (const u of allUsers) {
+    const prefs = (u.preferences as Record<string, any>) || {};
+    if (!prefs.email || !prefs.weekly) { skipped++; continue; }
+    try {
+      const newReleases = await db.select().from(releases)
+        .where(and(eq(releases.userId, u.id), eq(releases.dismissed, false), gte(releases.releaseDate, cutoffStr)))
+        .orderBy(desc(releases.releaseDate))
+        .limit(20);
+      if (!newReleases.length) { skipped++; continue; }
+      await sendWeeklyDigest(u.email, u.displayName, newReleases.map(r => ({
+        artistName: r.artistName, title: r.title,
+        releaseDate: r.releaseDate || "", releaseType: r.releaseType || "Album",
+        deepLinks: (r.deepLinks as Record<string, string>) || {},
+      })));
+      sent++;
+    } catch (e) {
+      console.error(`[digest] failed for ${u.email}:`, e);
+    }
+    await new Promise(r => setTimeout(r, 200));
+  }
+
+  console.log(`[digest] sent=${sent} skipped=${skipped}`);
+  return c.json({ ok: true, sent, skipped });
 });
 
 // Serve frontend SPA
