@@ -167,6 +167,14 @@ window.API = {
   getBilling: function() {
     return fetch("/me/billing", { credentials: "same-origin" }).then(function(r) { return r.json(); });
   },
+  startCheckout: function() {
+    return fetch("/me/billing/checkout", { method: "POST", credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
+  openPortal: function() {
+    return fetch("/me/billing/portal", { method: "POST", credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
   redeemCode: function(code) {
     return fetch("/me/billing/redeem", {
       method: "POST", credentials: "same-origin",

@@ -13,6 +13,7 @@ import { libraryRoutes } from "./routes/library.js";
 import { sessionMiddleware } from "./middleware/session.js";
 import { checkRate } from "./utils/rateLimit.js";
 import { sendPasswordReset, sendWeeklyDigest } from "./utils/email.js";
+import { stripe, PRICE_ID, WEBHOOK_SECRET, getOrCreateCustomer } from "./utils/stripe.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -392,6 +393,130 @@ app.post("/auth/reset-password", async (c) => {
     .where(eq(users.id, user.id));
 
   return c.json({ ok: true });
+});
+
+// ── Stripe ───────────────────────────────────────────────────
+
+// POST /me/billing/checkout — create a Stripe Checkout session
+app.post("/me/billing/checkout", sessionMiddleware, async (c) => {
+  if (!stripe || !PRICE_ID) return c.json({ error: "Payments not configured" }, 503);
+  const user = c.var.user as any;
+  const userId = c.var.userId;
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+
+  const customerId = await getOrCreateCustomer(userId, user.email, user.stripeCustomerId);
+  if (!user.stripeCustomerId) {
+    await db.update(users).set({ stripeCustomerId: customerId }).where(eq(users.id, userId));
+  }
+
+  const proto = process.env.NODE_ENV === "production" ? "https" : "http";
+  const host = process.env.PUBLIC_HOST || `localhost:${process.env.PORT || 3000}`;
+  const baseUrl = `${proto}://${host}`;
+
+  const session = await stripe.checkout.sessions.create({
+    customer: customerId,
+    mode: "subscription",
+    line_items: [{ price: PRICE_ID, quantity: 1 }],
+    success_url: `${baseUrl}/?subscribed=true`,
+    cancel_url: `${baseUrl}/?subscribed=cancelled`,
+    allow_promotion_codes: true,
+    metadata: { userId },
+  });
+
+  return c.json({ url: session.url });
+});
+
+// POST /me/billing/portal — Stripe Customer Portal (manage / cancel)
+app.post("/me/billing/portal", sessionMiddleware, async (c) => {
+  if (!stripe) return c.json({ error: "Payments not configured" }, 503);
+  const user = c.var.user as any;
+  if (!user.stripeCustomerId) return c.json({ error: "No billing account found" }, 404);
+
+  const proto = process.env.NODE_ENV === "production" ? "https" : "http";
+  const host = process.env.PUBLIC_HOST || `localhost:${process.env.PORT || 3000}`;
+
+  const session = await stripe.billingPortal.sessions.create({
+    customer: user.stripeCustomerId,
+    return_url: `${proto}://${host}/`,
+  });
+
+  return c.json({ url: session.url });
+});
+
+// POST /webhooks/stripe — Stripe event handler (no session middleware — uses signature)
+app.post("/webhooks/stripe", async (c) => {
+  if (!stripe || !WEBHOOK_SECRET) return c.json({ error: "Not configured" }, 503);
+
+  const sig = c.req.header("stripe-signature") || "";
+  const rawBody = await c.req.text();
+
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(rawBody, sig, WEBHOOK_SECRET);
+  } catch (e: any) {
+    console.error("[stripe] webhook signature failed:", e.message);
+    return c.json({ error: "Invalid signature" }, 400);
+  }
+
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+
+  const obj = event.data.object as any;
+  const customerId = obj.customer as string | undefined;
+
+  async function userByCustomer(cid: string) {
+    const [row] = await db.select({ id: users.id }).from(users).where(eq(users.stripeCustomerId, cid)).limit(1);
+    return row;
+  }
+
+  switch (event.type) {
+    case "checkout.session.completed": {
+      const userId = obj.metadata?.userId;
+      const subId = obj.subscription as string | undefined;
+      if (userId) {
+        await db.update(users)
+          .set({ subscriptionStatus: "pro", stripeSubscriptionId: subId || null })
+          .where(eq(users.id, userId));
+        console.log(`[stripe] checkout.session.completed → user ${userId} → pro`);
+      }
+      break;
+    }
+    case "customer.subscription.deleted": {
+      if (customerId) {
+        const row = await userByCustomer(customerId);
+        if (row) {
+          await db.update(users)
+            .set({ subscriptionStatus: "free", stripeSubscriptionId: null })
+            .where(eq(users.id, row.id));
+          console.log(`[stripe] subscription.deleted → user ${row.id} → free`);
+        }
+      }
+      break;
+    }
+    case "customer.subscription.updated": {
+      if (customerId) {
+        const row = await userByCustomer(customerId);
+        if (row) {
+          const status = obj.status === "active" ? "pro" : "free";
+          await db.update(users).set({ subscriptionStatus: status }).where(eq(users.id, row.id));
+          console.log(`[stripe] subscription.updated → user ${row.id} → ${status}`);
+        }
+      }
+      break;
+    }
+    case "invoice.payment_failed": {
+      if (customerId) {
+        const row = await userByCustomer(customerId);
+        if (row) console.warn(`[stripe] payment failed for user ${row.id}`);
+      }
+      break;
+    }
+  }
+
+  return c.json({ received: true });
 });
 
 // Weekly digest — send to all users who have email + weekly prefs enabled.

@@ -368,6 +368,14 @@ window.BR = (function () {
         if (res.ok && res.data.user) {
           state.user = res.data.user;
           enterApp();
+          // Handle post-Stripe-checkout redirect
+          var params = new URLSearchParams(location.search);
+          if (params.get("subscribed") === "true") {
+            history.replaceState({}, "", "/");
+            setTimeout(function() { BR.toast("Subscribed!", "Welcome to BandRaven Pro.", "ok"); BR.goTo("settings"); }, 400);
+          } else if (params.get("subscribed") === "cancelled") {
+            history.replaceState({}, "", "/");
+          }
         } else {
           BR.showAuth();
         }

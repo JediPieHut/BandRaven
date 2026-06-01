@@ -18,6 +18,8 @@ export const users = pgTable("users", {
   preferences: jsonb("preferences").$type<Record<string, any>>(),
   passwordResetToken: text("password_reset_token"),
   passwordResetExpires: timestamp("password_reset_expires"),
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [
   uniqueIndex("idx_users_email_lower").on(t.email),

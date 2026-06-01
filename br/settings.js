@@ -99,29 +99,42 @@
     var appliedCode = (_billing && _billing.appliedCode) || (state._profile && state._profile.appliedDiscountCode) || null;
     var isBeta = status === "beta";
     var isPro = status === "pro";
+    var isFree = !isBeta && !isPro;
 
     return '<div class="set-block"><h3>Billing</h3><p class="desc">Your subscription and access.</p>' +
       '<div class="conn-card">' +
         '<div class="conn-logo" style="background:var(--accent-soft);color:var(--accent)">' + IC.card + '</div>' +
         '<div class="conn-meta">' +
           '<div class="conn-name">' + (isBeta ? 'Beta Access — Free' : isPro ? 'BandRaven Pro · $6/mo' : 'Free tier') + '</div>' +
-          '<div class="conn-sub">' + (isBeta ? 'You have full access during the beta. Thank you for testing!' : isPro ? 'Pro plan active' : 'Upgrade with a discount code') + '</div>' +
+          '<div class="conn-sub">' + (isBeta ? 'Full access during the beta. Thank you for testing!' : isPro ? 'Pro plan active — full access to BandRaven' : 'Subscribe to unlock full access') + '</div>' +
         '</div>' +
-        '<span class="chip ' + (isBeta || isPro ? "ok" : "") + '"><span class="dot"></span>' + (isBeta ? 'Beta' : isPro ? 'Pro' : 'Free') + '</span>' +
+        (isPro
+          ? '<button class="btn btn-sm btn-ghost" id="manageSubBtn">Manage</button>'
+          : '<span class="chip ' + (isBeta ? "ok" : "") + '"><span class="dot"></span>' + (isBeta ? 'Beta' : 'Free') + '</span>') +
       '</div>' +
-      (appliedCode
-        ? '<div style="margin-top:12px;font-size:12px;color:var(--text-3)">Applied code: <span class="mono" style="color:var(--text)">' + esc(appliedCode) + '</span></div>'
-        : '') +
-      (!appliedCode
-        ? '<div style="margin-top:16px">' +
-            '<div style="font-size:13px;font-weight:500;margin-bottom:8px">Redeem a discount code</div>' +
-            '<div style="display:flex;gap:8px;max-width:360px">' +
-              '<input class="input" id="discountCodeInput" placeholder="Enter code" style="flex:1;text-transform:uppercase" />' +
-              '<button class="btn btn-sm btn-primary" id="redeemCodeBtn">Apply</button>' +
+      (appliedCode ? '<div style="margin-top:10px;font-size:12px;color:var(--text-3)">Applied code: <span class="mono" style="color:var(--text)">' + esc(appliedCode) + '</span></div>' : '') +
+      (isFree
+        ? '<div style="margin-top:20px">' +
+            '<button class="btn btn-primary" id="subscribeBtn" style="width:100%;max-width:320px">Subscribe — $6 / month</button>' +
+            '<div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--line)">' +
+              '<div style="font-size:13px;font-weight:500;margin-bottom:8px">Have a discount code?</div>' +
+              '<div style="display:flex;gap:8px;max-width:320px">' +
+                '<input class="input" id="discountCodeInput" placeholder="Enter code" style="flex:1;text-transform:uppercase" />' +
+                '<button class="btn btn-sm btn-primary" id="redeemCodeBtn">Apply</button>' +
+              '</div>' +
+              '<div class="auth-err" id="codeErr" style="margin-top:8px;font-size:12px"></div>' +
             '</div>' +
-            '<div class="auth-err" id="codeErr" style="margin-top:8px;font-size:12px"></div>' +
           '</div>'
-        : '') +
+        : (!appliedCode && isBeta
+          ? '<div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--line)">' +
+              '<div style="font-size:13px;font-weight:500;margin-bottom:8px">Have a discount code?</div>' +
+              '<div style="display:flex;gap:8px;max-width:320px">' +
+                '<input class="input" id="discountCodeInput" placeholder="Enter code" style="flex:1;text-transform:uppercase" />' +
+                '<button class="btn btn-sm btn-primary" id="redeemCodeBtn">Apply</button>' +
+              '</div>' +
+              '<div class="auth-err" id="codeErr" style="margin-top:8px;font-size:12px"></div>' +
+            '</div>'
+          : '')) +
     '</div>';
   }
 
@@ -437,6 +450,24 @@
   }
 
   function bindBilling(node) {
+    var subBtn = node.querySelector("#subscribeBtn");
+    if (subBtn) subBtn.onclick = function() {
+      subBtn.disabled = true; subBtn.textContent = "Loading…";
+      window.API.startCheckout().then(function(res) {
+        if (res.url) { window.location.href = res.url; }
+        else { BR.toast("Error", res.error || "Could not start checkout", "err"); subBtn.disabled = false; subBtn.textContent = "Subscribe — $6 / month"; }
+      }).catch(function() { BR.toast("Error", "Could not start checkout", "err"); subBtn.disabled = false; subBtn.textContent = "Subscribe — $6 / month"; });
+    };
+
+    var portalBtn = node.querySelector("#manageSubBtn");
+    if (portalBtn) portalBtn.onclick = function() {
+      portalBtn.disabled = true; portalBtn.textContent = "Loading…";
+      window.API.openPortal().then(function(res) {
+        if (res.url) { window.location.href = res.url; }
+        else { BR.toast("Error", res.error || "Could not open portal", "err"); portalBtn.disabled = false; portalBtn.textContent = "Manage"; }
+      }).catch(function() { BR.toast("Error", "Could not open portal", "err"); portalBtn.disabled = false; portalBtn.textContent = "Manage"; });
+    };
+
     var inp = node.querySelector("#discountCodeInput");
     var btn = node.querySelector("#redeemCodeBtn");
     var errEl = node.querySelector("#codeErr");
