@@ -431,11 +431,6 @@
 }
 
 
-.rel-artist-link { color: var(--accent); cursor: pointer; text-decoration: none; }
-.rel-artist-link:hover { text-decoration: underline; }
-.sheet-titleblock .by .rel-artist-link { color: var(--text-2); font-size: 13px; }
-.sheet-titleblock .by .rel-artist-link:hover { color: var(--accent); text-decoration: underline; }
-
 /* ══ LIBRARY ══════════════════════════════════ */
 .lib-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s6); align-items: start; }
 @media (max-width: 880px) { .lib-split { grid-template-columns: 1fr; gap: var(--s5); } }

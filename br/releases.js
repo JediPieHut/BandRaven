@@ -84,11 +84,11 @@
       artHTML(rel) +
       (isNew ? '<span class="rel-new"></span>' : '') +
       '<div class="rel-srcs">' + sourceBadge(rel) + '</div>' +
-      '<div class="rel-strip"><div class="a"><a class="rel-artist-link" data-artist-id="' + (rel.artistId || rel.artist_id || '') + '">' + esc(artist) + '</a></div><div class="t">' + esc(rel.title) + '</div><div class="d">' + date + (type ? ' · ' + type : '') + '</div></div>' +
+      '<div class="rel-strip"><div class="a">' + esc(artist) + '</div><div class="t">' + esc(rel.title) + '</div><div class="d">' + date + (type ? ' · ' + type : '') + '</div></div>' +
       '<div class="rel-cap">' +
         '<div class="rel-cap-top">' +
           '<div class="rel-cap-main">' +
-            '<div class="a"><a class="rel-artist-link" data-artist-id="' + (rel.artistId || rel.artist_id || '') + '">' + esc(artist) + '</a></div>' +
+            '<div class="a">' + esc(artist) + '</div>' +
             '<div class="t">' + esc(rel.title) + '</div>' +
           '</div>' +
           '<div class="rel-cap-top-actions">' +
@@ -383,12 +383,6 @@
     $$(".rel-card", node).forEach(function(card) {
       card.onclick = function(e) {
         if (e.target.closest(".rel-cap-btn") || e.target.closest(".rel-cap-link")) return;
-        if (e.target.closest(".rel-artist-link")) {
-          e.stopPropagation();
-          var aid = e.target.closest(".rel-artist-link").dataset.artistId;
-          if (aid && BR.goToArtist) BR.goToArtist(aid);
-          return;
-        }
         openDetail(card.dataset.id);
       };
       // Dismiss release button in caption area
@@ -674,7 +668,7 @@
         '<div class="sheet-titleblock">' +
           '<p class="eyebrow">' + esc(rel.label || "") + (rel.releaseType ? ' · ' + rel.releaseType : '') + '</p>' +
           '<h2>' + esc(rel.title) + '</h2>' +
-          '<div class="by"><a class="rel-artist-link" data-artist-id="' + (rel.artistId || rel.artist_id || '') + '">' + esc(rel.artistName || rel.artist_name || "") + '</a></div>' +
+          '<div class="by">' + esc(rel.artistName || rel.artist_name || "") + '</div>' +
         '</div>' +
         '<div class="sheet-loading" style="display:flex;align-items:center;gap:8px;color:var(--text-4);font-size:13px;padding:8px 0">' +
           '<span class="spin" style="width:14px;height:14px;border:2px solid var(--line-3);border-top-color:var(--accent);border-radius:50%;display:inline-block;animation:spin 700ms linear infinite"></span>' +
@@ -767,7 +761,7 @@
             (rel.genre ? ' · ' + esc(rel.genre) : '') +
           '</p>' +
           '<h2>' + esc(rel.title) + '</h2>' +
-          '<div class="by"><a class="rel-artist-link" data-artist-id="' + (rel.artistId || rel.artist_id || '') + '">' + esc(rel.artistName || rel.artist_name || "") + '</a></div>' +
+          '<div class="by">' + esc(rel.artistName || rel.artist_name || "") + '</div>' +
         '</div>' +
         '<div class="sheet-meta">' +
           (date ? '<span class="chip mono">' + esc(date) + '</span>' : '') +
@@ -793,15 +787,6 @@
     sheet.innerHTML = html;
     document.getElementById("sheetClose").onclick = BR.closeSheet;
     document.getElementById("scrim").onclick = BR.closeSheet;
-
-    // Artist name links in the sheet
-    sheet.querySelectorAll(".rel-artist-link").forEach(function(link) {
-      link.onclick = function(e) {
-        e.stopPropagation();
-        var aid = link.dataset.artistId;
-        if (aid && BR.goToArtist) BR.goToArtist(aid);
-      };
-    });
 
     // Apple Music embeds route through the persistent dock so playback
     // survives card collapse. Bandcamp embeds are rendered inline (above)

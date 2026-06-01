@@ -78,12 +78,6 @@ window.BR = (function () {
   }
 
   /* ── router ────────────────────────────────── */
-  function goToArtist(artistId) {
-    state._artistId = artistId;
-    state._artist = null;
-    goTo("artist");
-  }
-
   function goTo(route) {
     if (!pages[route]) return;
     state.route = route;
@@ -591,6 +585,6 @@ window.BR = (function () {
 
   return {
     state, pages, NAV, boot, goTo, toast, openSheet, closeSheet, countUp, enterApp,
-    persist, persistSettings, setAccent, prefersReduced, esc, $, $$, IC, DATA, vinylSVG, ravenMark, renderRail, player, goToArtist, player,
+    persist, persistSettings, setAccent, prefersReduced, esc, $, $$, IC, DATA, vinylSVG, ravenMark, renderRail, player,
   };
 })();
