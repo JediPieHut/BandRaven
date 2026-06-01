@@ -294,7 +294,7 @@
 .sheet-close { position: absolute; top: 14px; right: 14px; z-index: 3; width: 32px; height: 32px; border-radius: 99px; border: none; cursor: pointer; background: rgba(0,0,0,0.4); backdrop-filter: blur(8px); color: #fff; display: grid; place-items: center; }
 .sheet-close:hover { background: rgba(0,0,0,0.6); }
 .sheet-body { flex: 1; overflow-y: auto; padding: 0 var(--s5) var(--s7); }
-.sheet-titleblock { margin-top: -28px; position: relative; z-index: 2; margin-bottom: var(--s5); }
+.sheet-titleblock { margin-top: 12px; position: relative; z-index: 2; margin-bottom: var(--s5); }
 .sheet-titleblock .eyebrow { margin-bottom: 6px; }
 .sheet-titleblock h2 { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.05; }
 .sheet-titleblock .by { color: var(--text-2); font-size: 14px; margin-top: 4px; }

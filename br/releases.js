@@ -258,16 +258,8 @@
     var i = 0, html = '<div style="display:flex;align-items:center;gap:12px;margin-bottom:20px">' +
       '<button class="btn btn-sm btn-ghost" id="lblBack"><span style="font-size:16px;margin-right:4px">←</span> All labels</button>' +
       '<h2 style="font-size:20px;font-weight:600">' + esc(label.matchedName || label.name) + '</h2>' +
-      '<span class="ct mono" style="color:var(--text-4)">' + filtered.length + ' releases</span></div>';
-    var keys = Object.keys(groups).sort(function(a, b) {
-      if (a === "0000-00") return -1;
-      if (b === "0000-00") return 1;
-      return a < b ? 1 : a > b ? -1 : 0;
-    });
-    keys.forEach(function(k) {
-      html += '<div class="rel-group"><div class="rel-group-head"><h2>' + monthLabel(k) + '</h2><span class="ct mono">' + groups[k].length + '</span></div>' +
-        '<div class="rel-grid">' + groups[k].map(function(r) { return cardHTML(r, i++); }).join("") + '</div></div>';
-    });
+      '<span class="ct mono" style="color:var(--text-4)">' + filtered.length + ' releases</span></div>' +
+      '<div class="rel-grid">' + filtered.map(function(r) { return cardHTML(r, i++); }).join("") + '</div>';
     grid.innerHTML = html;
     animateCards(grid);
     bindGrid(node);
@@ -784,6 +776,10 @@
           (date ? '<span class="chip mono">' + esc(date) + '</span>' : '') +
           sourceChips.join("") +
         '</div>' +
+        (rel.label ? '<div style="display:flex;align-items:center;gap:8px;margin-bottom:var(--s4)">' +
+          '<span class="chip mono" style="font-size:11px">' + esc(rel.label) + '</span>' +
+          '<button class="btn btn-sm" id="sheetFollowLabel" style="font-size:11px;padding:0 10px;height:24px">' + IC.plus + ' Follow label</button>' +
+        '</div>' : '') +
         sheetEmbedHTML +
         actionHTML +
         // Deep links row
@@ -862,6 +858,26 @@
         if (cnt) cnt.textContent = liveReleases.length;
       }).catch(function() {
         BR.toast("Error", "Could not unfollow " + artistName, "err");
+      });
+    };
+
+    // Follow label
+    var followLabelBtn = document.getElementById("sheetFollowLabel");
+    if (followLabelBtn && rel.label) followLabelBtn.onclick = function() {
+      followLabelBtn.disabled = true;
+      window.API.ingestLabels([rel.label]).then(function(res) {
+        if (res.added > 0) {
+          BR.toast("Following", rel.label + " added to your library", "ok");
+          followLabelBtn.innerHTML = IC.check + ' Following';
+          state.libLabels.push({ id: res.id || ("_" + Date.now()), name: rel.label, status: "unmatched", matchedLinks: {} });
+          BR.renderRail();
+        } else {
+          BR.toast("Already following", rel.label + " is in your library", "");
+          followLabelBtn.innerHTML = IC.check + ' Following';
+        }
+      }).catch(function() {
+        followLabelBtn.disabled = false;
+        BR.toast("Error", "Could not add label", "err");
       });
     };
 
