@@ -217,10 +217,10 @@
         var months = (state._settings && state._settings.monthsBack) || 12;
         window.API.syncLabel(lid, months).then(function(res) {
           BR.toast("Label sync", (res.added || 0) + " releases found", res.added > 0 ? "ok" : "");
-          syncBtn.disabled = false; syncBtn.textContent = IC.sync + " Fetch releases";
+          syncBtn.disabled = false; syncBtn.innerHTML = IC.sync + " Fetch releases";
         }).catch(function() {
           BR.toast("Error", "Label sync failed", "err");
-          syncBtn.disabled = false; syncBtn.textContent = IC.sync + " Fetch releases";
+          syncBtn.disabled = false; syncBtn.innerHTML = IC.sync + " Fetch releases";
         });
       };
     });
@@ -293,9 +293,13 @@
           '<p class="eyebrow">Radar</p><h1>New <i>releases</i></h1>' +
           '<p><span class="count" id="relCount">0</span> tracked' + (newCt ? ' · <span style="color:var(--accent)">' + newCt + ' new</span>' : '') + '</p>' +
         '</div></div>' +
-        '<div class="pills" style="margin-bottom:var(--s5)">' +
-          '<span class="pill' + (tab === "artists" ? ' active' : '') + '" data-rel-tab="artists">Artists</span>' +
-          '<span class="pill' + (tab === "labels" ? ' active' : '') + '" data-rel-tab="labels">Labels</span>' +
+        '<div style="display:flex;align-items:center;gap:12px;margin-bottom:var(--s5)">' +
+          '<div class="pills">' +
+            '<span class="pill' + (tab === "artists" ? ' active' : '') + '" data-rel-tab="artists">Artists</span>' +
+            '<span class="pill' + (tab === "labels" ? ' active' : '') + '" data-rel-tab="labels">Labels</span>' +
+          '</div>' +
+          '<div class="search" style="flex:1;max-width:260px"><span>' + IC.plus + '</span>' +
+            '<input class="input" id="relQuickAdd" placeholder="' + (tab === "artists" ? "Add artist…" : "Add label…") + '" /></div>' +
         '</div>' +
         '<div id="relArtistsView"' + (tab === "labels" ? ' style="display:none"' : '') + '>' +
           '<div class="rel-toolbar">' +
@@ -336,8 +340,22 @@
           if (av) av.style.display = t === "artists" ? "" : "none";
           if (lv) lv.style.display = t === "labels" ? "" : "none";
           if (t === "labels") loadLabels(node);
+          var qa = node.querySelector("#relQuickAdd");
+          if (qa) qa.placeholder = t === "artists" ? "Add artist…" : "Add label…";
         };
       });
+      var quickAdd = node.querySelector("#relQuickAdd");
+      if (quickAdd) quickAdd.onkeydown = function(e) {
+        if (e.key !== "Enter") return;
+        var name = quickAdd.value.trim(); if (!name) return;
+        var isLabels = state.relTab === "labels";
+        quickAdd.value = "";
+        (isLabels ? window.API.ingestLabels([name]) : window.API.ingestArtists([name])).then(function(res) {
+          BR.toast("Added", name + " added to library", "ok");
+          if (isLabels) loadLabels(node);
+          else { state.libArtists.push({ id: res.id || "", name: name, status: "unmatched", matchedLinks: {} }); BR.renderRail(); }
+        }).catch(function() { BR.toast("Error", "Could not add " + name, "err"); });
+      };
       if (tab === "labels") loadLabels(node);
 
       // Fetch releases for all followed labels (12 months back)

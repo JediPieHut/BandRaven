@@ -100,7 +100,6 @@ library.patch("/library/artists/:id", zValidator("json", updateArtistSchema), as
   if (bandcampUrl) links.bandcamp = bandcampUrl;
   update.matchedLinks = links;
   if (name) update.name = name;
-  if (bandcampUrl) links.bandcamp = bandcampUrl;
   if (matchedName) update.matchedName = matchedName;
 
   await db.update(watchlistArtists).set(update).where(eq(watchlistArtists.id, artistId));

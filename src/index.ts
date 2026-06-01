@@ -224,7 +224,7 @@ app.get("/me/sessions", sessionMiddleware, async (c) => {
   const { sessions } = await import("./db/schema.js");
   const { eq, desc } = await import("drizzle-orm");
   const rows = await db.select().from(sessions).where(eq(sessions.userId, userId)).orderBy(desc(sessions.createdAt));
-  const currentId = (c.var as any).sessionId;
+  const currentId = c.var.sessionId;
   return c.json({ sessions: rows.map(function(s: any) { return { id: s.id, ip: s.ip, userAgent: s.userAgent, createdAt: s.createdAt, current: s.id === currentId }; }) });
 });
 

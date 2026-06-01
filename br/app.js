@@ -70,7 +70,23 @@ window.BR = (function () {
         ${n.icon}<span class="rail-label">${n.label}</span>${c ? `<span class="rail-count">${c}</span>` : ""}</div>`;
     }).join("");
     $$("#railNav .rail-item").forEach(it => it.onclick = () => goTo(it.dataset.route));
-    $("#railUser").onclick = () => goTo("settings");
+
+    // Update logged-in user display
+    var ru = $("#railUser");
+    if (ru) {
+      var u = state.user || {};
+      var name = u.displayName || u.username || "";
+      var email = u.email || "";
+      var initials = name ? name.split(/\s+/).map(function(w) { return w[0]; }).join("").slice(0, 2).toUpperCase() : "?";
+      var avEl = ru.querySelector(".rail-avatar");
+      var nameEl = ru.querySelector(".rail-user-name");
+      var mailEl = ru.querySelector(".rail-user-mail");
+      if (avEl) avEl.textContent = initials;
+      if (nameEl) nameEl.textContent = name;
+      if (mailEl) mailEl.textContent = email;
+      ru.onclick = () => goTo("settings");
+    }
+
     // mobile tabbar
     $("#tabbar").innerHTML = NAV.map(n =>
       `<a data-route="${n.id}" class="${state.route === n.id ? "active" : ""}">${n.icon}<span>${n.label}</span></a>`).join("");
@@ -296,175 +312,6 @@ window.BR = (function () {
   }
 
   
-  /* ── persistent player dock ────────────────── */
-  var player = {
-    cur: null,
-    audio: null,
-    engaged: false,
-    playing: false,
-    expanded: false,
-    openSheetId: null,
-
-    els: function () {
-      return {
-        dock: $("#playerDock"), bar: $("#pdockBar"), art: $("#pdockArt"),
-        title: $("#pdockTitle"), sub: $("#pdockSub"), embed: $("#pdockEmbed"),
-        pp: $("#pdockPlay"), toggle: $("#pdockToggle"),
-      };
-    },
-
-    showEmbed: function (rel, embedHTML) {
-      var e = this.els(); if (!e.dock) return;
-      var same = this.cur && this.cur.kind === "embed" && this.cur.id === rel.id && e.embed.querySelector("iframe");
-      this._stopAudio();
-      this.cur = {
-        id: rel.id, kind: "embed",
-        artist: rel.artistName || rel.artist_name || "",
-        title: rel.title || "",
-        cover: rel.coverUrl || rel.cover_url || null,
-        track: "",
-      };
-      if (!same) {
-        this.engaged = false; this.playing = false;
-        this._clearRows();
-        e.embed.innerHTML = embedHTML;
-      }
-      this.renderMeta();
-      this.setPlaying(this.playing);
-      this.show();
-      this.setExpanded(true);
-    },
-
-    playPreview: function (rel, trackName, url) {
-      var e = this.els(); if (!e.dock || !url) return;
-      this._stopAudio();
-      this._clearRows();
-      e.embed.innerHTML = "";
-      this.cur = {
-        id: rel.id, kind: "preview",
-        artist: rel.artistName || rel.artist_name || "",
-        title: rel.title || "",
-        cover: rel.coverUrl || rel.cover_url || null,
-        track: trackName || "",
-      };
-      this.engaged = true;
-      var self = this;
-      this.audio = new Audio(url);
-      this.audio.onended = function () { self.setPlaying(false); self._clearRows(); };
-      this.audio.play().catch(function () {});
-      this.renderMeta();
-      this.setPlaying(true);
-      this.show();
-      this.setExpanded(this.openSheetId === rel.id);
-    },
-
-    togglePreview: function () {
-      if (!this.audio) return;
-      if (this.audio.paused) { this.audio.play().catch(function () {}); this.setPlaying(true); }
-      else { this.audio.pause(); this.setPlaying(false); }
-    },
-
-    syncOpen: function (id) {
-      if (this.cur && this.cur.id === id) { this.show(); this.setExpanded(true); }
-    },
-
-    reopen: function () { if (this.cur && BR.openReleaseDetail) BR.openReleaseDetail(this.cur.id); },
-
-    onSheetClose: function () {
-      if (this.cur && this.engaged) this.setExpanded(false);
-      else this.hide();
-    },
-
-    setExpanded: function (on) {
-      var e = this.els(); if (!e.dock) return;
-      this.expanded = !!(on && this.cur);
-      e.dock.classList.toggle("expanded", this.expanded);
-      this.updateToggle();
-      var body = document.querySelector("#sheet .sheet-body");
-      var self = this;
-      requestAnimationFrame(function () {
-        if (self.expanded && body) body.style.paddingBottom = (e.dock.offsetHeight + 24) + "px";
-        else if (body) body.style.paddingBottom = "";
-      });
-    },
-
-    setPlaying: function (on) {
-      var e = this.els(); if (!e.dock) return;
-      this.playing = !!on;
-      e.dock.classList.toggle("playing", this.playing);
-      if (e.pp) e.pp.innerHTML = this.playing ? IC.pause : IC.playFill;
-    },
-
-    updateToggle: function () {
-      var e = this.els(); if (!e.toggle) return;
-      e.toggle.innerHTML = this.expanded ? IC.chevD : IC.chevU;
-      e.toggle.title = this.expanded ? "Minimise player" : "Expand player";
-    },
-
-    renderMeta: function () {
-      var e = this.els(), c = this.cur; if (!e.dock || !c) return;
-      e.dock.classList.toggle("kind-embed", c.kind === "embed");
-      e.dock.classList.toggle("kind-preview", c.kind === "preview");
-      e.dock.classList.toggle("has-embed", c.kind === "embed");
-      e.art.innerHTML = c.cover ? '<img src="' + esc(c.cover) + '" alt="" />' : vinylSVG;
-      var primary = c.track || c.title || "";
-      var secondary = c.track ? (c.artist + (c.title ? " · " + c.title : "")) : c.artist;
-      e.title.textContent = primary;
-      e.sub.textContent = secondary;
-    },
-
-    show: function () {
-      var e = this.els(); if (!e.dock) return;
-      e.dock.classList.add("show"); e.dock.setAttribute("aria-hidden", "false");
-    },
-
-    hide: function () {
-      var e = this.els(); if (!e.dock) return;
-      this._stopAudio();
-      this._clearRows();
-      e.embed.innerHTML = "";
-      e.dock.classList.remove("show", "expanded", "playing", "has-embed", "kind-embed", "kind-preview");
-      e.dock.setAttribute("aria-hidden", "true");
-      var body = document.querySelector("#sheet .sheet-body");
-      if (body) body.style.paddingBottom = "";
-      this.cur = null; this.engaged = false; this.playing = false; this.expanded = false;
-    },
-
-    _stopAudio: function () { if (this.audio) { try { this.audio.pause(); } catch (x) {} this.audio = null; } },
-    _clearRows: function () { $$(".track-playable.playing").forEach(function (r) { r.classList.remove("playing"); }); },
-  };
-
-  function initPlayer() {
-    var dock = $("#playerDock"); if (!dock) return;
-    dock.innerHTML =
-      '<div class="pdock-bar" id="pdockBar">' +
-        '<button class="pdock-art" id="pdockArt" title="Expand player"></button>' +
-        '<div class="pdock-info" id="pdockInfo">' +
-          '<div class="pdock-title" id="pdockTitle"></div>' +
-          '<div class="pdock-sub" id="pdockSub"></div>' +
-        '</div>' +
-        '<span class="pdock-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' +
-        '<button class="pdock-btn pdock-pp" id="pdockPlay" title="Play / pause">' + IC.playFill + '</button>' +
-        '<button class="pdock-btn pdock-toggle" id="pdockToggle" title="Expand player">' + IC.chevU + '</button>' +
-        '<button class="pdock-btn pdock-x" id="pdockClose" title="Close player">' + IC.x + '</button>' +
-      '</div>' +
-      '<div class="pdock-embed" id="pdockEmbed"></div>';
-    $("#pdockClose").onclick = function (e) { e.stopPropagation(); player.hide(); };
-    $("#pdockToggle").onclick = function (e) { e.stopPropagation(); player.expanded ? closeSheet() : player.reopen(); };
-    $("#pdockPlay").onclick = function (e) { e.stopPropagation(); player.togglePreview(); };
-    var expandIfMini = function () { if (!player.expanded) player.reopen(); };
-    $("#pdockArt").onclick = expandIfMini;
-    $("#pdockInfo").onclick = expandIfMini;
-    window.addEventListener("blur", function () {
-      setTimeout(function () {
-        var emb = $("#pdockEmbed");
-        if (emb && document.activeElement && emb.contains(document.activeElement)) {
-          player.engaged = true; player.setPlaying(true);
-        }
-      }, 0);
-    });
-  }
-
   /* ── count-up numbers ──────────────────────── */
   function countUp(node, target, opts) {
     opts = opts || {}; const dur = opts.dur || 800; const t0 = performance.now();

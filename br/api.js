@@ -14,11 +14,11 @@ window.API = {
       body: JSON.stringify({ emailOrUsername: emailOrUsername, password: password })
     }).then(function(r) { return r.json().then(function(data) { return { ok: r.ok, status: r.status, data: data }; }); });
   },
-  register: function(email, username, password, displayName) {
+  register: function(email, username, password, displayName, inviteCode) {
     return fetch("/auth/register", {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email, username: username, password: password, displayName: displayName })
+      body: JSON.stringify({ email: email, username: username, password: password, displayName: displayName, inviteCode: inviteCode || undefined })
     }).then(function(r) { return r.json().then(function(data) { return { ok: r.ok, status: r.status, data: data }; }); });
   },
   logout: function() {

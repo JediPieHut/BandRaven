@@ -28,5 +28,6 @@ export const sessionMiddleware = createMiddleware<{ Variables: HonoVariables }>(
 
   c.set("user", user);
   c.set("userId", user.id);
+  c.set("sessionId", sessionId);
   await next();
 });
