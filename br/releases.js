@@ -109,6 +109,13 @@
       '<button class="btn btn-primary btn-lg" id="emptySync">Check for new music</button></div>';
   }
 
+  function monthSepHTML(k, count, isFirst) {
+    return '<div class="rel-month-sep' + (isFirst ? ' rel-month-sep-first' : '') + '" data-month-key="' + esc(k) + '">' +
+      '<span class="rel-month-label">' + monthLabel(k) + '</span>' +
+      '<span class="rel-month-ct mono">' + count + '</span>' +
+    '</div>';
+  }
+
   function gridHTML() {
     if (!liveReleases.length) return emptyHTML();
     var threeMonthsAgo = new Date();
@@ -129,18 +136,19 @@
       var k = monthKey(r.releaseDate || r.release_date);
       (groups[k] = groups[k] || []).push(r);
     });
-    var i = 0, html = "";
     // Sort dated groups newest-first; put undated group ("0000-00") first
     // since those are freshly synced Bandcamp releases with no date metadata
     var keys = Object.keys(groups).sort(function(a, b) {
       if (a === "0000-00") return -1;
       if (b === "0000-00") return 1;
-      return a < b ? 1 : a > b ? -1 : 0; // descending date
+      return a < b ? 1 : a > b ? -1 : 0;
     });
-    keys.forEach(function(k) {
-      html += '<div class="rel-group"><div class="rel-group-head"><h2>' + monthLabel(k) + '</h2><span class="ct mono">' + groups[k].length + '</span></div>' +
-        '<div class="rel-grid">' + groups[k].map(function(r) { return cardHTML(r, i++); }).join("") + '</div></div>';
+    var i = 0, html = '<div class="rel-grid">';
+    keys.forEach(function(k, ki) {
+      html += monthSepHTML(k, groups[k].length, ki === 0);
+      html += groups[k].map(function(r) { return cardHTML(r, i++); }).join("");
     });
+    html += '</div>';
     return html;
   }
 
@@ -278,10 +286,12 @@
     });
     var i = 0;
     var keys = Object.keys(groups).sort(function(a, b) { return a < b ? 1 : a > b ? -1 : 0; });
-    var releaseRows = keys.map(function(k) {
-      return '<div class="rel-group"><div class="rel-group-head"><h2>' + monthLabel(k) + '</h2><span class="ct mono">' + groups[k].length + '</span></div>' +
-        '<div class="rel-grid">' + groups[k].map(function(r) { return cardHTML(r, i++); }).join("") + '</div></div>';
-    }).join("");
+    var releaseRows = '<div class="rel-grid">';
+    keys.forEach(function(k, ki) {
+      releaseRows += monthSepHTML(k, groups[k].length, ki === 0);
+      releaseRows += groups[k].map(function(r) { return cardHTML(r, i++); }).join("");
+    });
+    releaseRows += '</div>';
 
     grid.innerHTML = labelHeader + releaseRows + fetchMoreBtn;
     animateCards(grid);
@@ -392,10 +402,14 @@
           var a = (c.querySelector(".a") || {}).textContent || "";
           c.style.display = (!q || a.toLowerCase().indexOf(q) >= 0) ? "" : "none";
         });
-        // hide empty groups
-        $$(".rel-group", node).forEach(function(g) {
-          var visible = $$(".rel-card", g).some(function(c) { return c.style.display !== "none"; });
-          g.style.display = visible ? "" : "none";
+        // hide month separators whose section has no matching cards
+        $$(".rel-month-sep", node).forEach(function(sep) {
+          var next = sep.nextElementSibling, hasVisible = false;
+          while (next && !next.classList.contains("rel-month-sep")) {
+            if (next.classList.contains("rel-card") && next.style.display !== "none") { hasVisible = true; break; }
+            next = next.nextElementSibling;
+          }
+          sep.style.display = hasVisible ? "" : "none";
         });
       };
 
@@ -576,12 +590,24 @@
     liveReleases = liveReleases.filter(function(r) { return r.id !== id; });
       state.liveReleaseCount = liveReleases.length;
     if (card) {
-      var wrap = card.closest(".rel-group");
+      // Find the preceding month separator so we can clean it up if the section empties
+      var sep = null;
+      var prev = card.previousElementSibling;
+      while (prev) {
+        if (prev.classList.contains("rel-month-sep")) { sep = prev; break; }
+        prev = prev.previousElementSibling;
+      }
       card.style.opacity = "0"; card.style.transform = "scale(0.95)"; card.style.transition = "all 0.2s";
       setTimeout(function() {
         card.remove();
-        if (wrap && !wrap.querySelector(".rel-card")) wrap.remove();
-        // Update count
+        if (sep) {
+          var sibling = sep.nextElementSibling, hasCards = false;
+          while (sibling && !sibling.classList.contains("rel-month-sep")) {
+            if (sibling.classList.contains("rel-card")) { hasCards = true; break; }
+            sibling = sibling.nextElementSibling;
+          }
+          if (!hasCards) sep.remove();
+        }
         var cnt = document.querySelector("#relCount");
         if (cnt) cnt.textContent = liveReleases.length;
       }, 200);
