@@ -311,7 +311,7 @@
       btn.disabled = true;
       btn.textContent = "Fetching\u2026";
       var wrap = node.querySelector("#lblFetchMoreWrap");
-      if (wrap) wrap.innerHTML = '<p class="lbl-fetch-msg" style="color:var(--text-3)">Searching Bandcamp for releases from ' + nextMonths + ' months back\u2026</p>';
+      if (wrap) wrap.innerHTML = '<p class="lbl-fetch-msg" style="color:var(--text-3)">Searching for releases from ' + nextMonths + ' months back\u2026</p>';
       window.API.syncLabel(label.id, nextMonths).then(function(res) {
         var added = res.added || 0;
         var msg = added > 0
