@@ -17,7 +17,6 @@ const registerSchema = z.object({
   username: z.string().min(3).max(32).regex(/^[a-zA-Z0-9_-]+$/),
   password: z.string().min(8),
   displayName: z.string().min(1).max(64).optional(),
-  inviteCode: z.string().optional(),
 });
 
 const loginSchema = z.object({
@@ -48,17 +47,6 @@ auth.post("/register", zValidator("json", registerSchema), async (c) => {
   const username = data.username.toLowerCase().trim();
   const password = data.password;
   const displayName = data.displayName || username;
-  const inviteCode = data.inviteCode;
-
-  // Invite code check
-  const rawCodes = process.env.INVITE_CODES || process.env.INVITE_CODE || "";
-  if (rawCodes.trim()) {
-    const validCodes = new Set(rawCodes.split(",").map((c: string) => c.trim()).filter(Boolean));
-    if (!validCodes.has(inviteCode || "")) {
-      return c.json({ error: "invalid_invite_code" }, 403);
-    }
-  }
-
   // Check duplicates
   const [existing] = await db.select({ id: users.id, email: users.email }).from(users)
     .where(or(eq(users.email, email), eq(users.username, username))).limit(1);
