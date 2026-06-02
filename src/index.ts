@@ -1,6 +1,8 @@
 import "dotenv/config";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { z } from "zod";
+import { zValidator } from "@hono/zod-validator";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { serve } from "@hono/node-server";
 import { resolve, dirname } from "node:path";
@@ -14,10 +16,12 @@ import { sessionMiddleware } from "./middleware/session.js";
 import { checkRate } from "./utils/rateLimit.js";
 import { sendPasswordReset, sendWeeklyDigest } from "./utils/email.js";
 import { stripe, PRICE_ID, WEBHOOK_SECRET, getOrCreateCustomer } from "./utils/stripe.js";
+import { sql } from "drizzle-orm";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const app = new Hono<{ Variables: HonoVariables }>();
+const ADMIN_EMAIL = "brookewhatnall@icloud.com";
 
 // ── CORS ─────────────────────────────────────────────────────
 // Reflect request origin so credentialed requests work.
@@ -185,7 +189,207 @@ app.get("/auth/apple/callback", async (c) => {
 // Protected routes
 app.use("/me/*", sessionMiddleware);
 app.use("/library/*", sessionMiddleware);
+app.use("/admin/*", sessionMiddleware);
 app.route("/", libraryRoutes);
+
+function requireAdmin(c: any): boolean {
+  const user = c.var.user as any;
+  return String(user?.email || "").toLowerCase() === ADMIN_EMAIL;
+}
+
+function csvCell(v: unknown): string {
+  const s = String(v ?? "");
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/* ── Admin — owner-only overview ───────────────────────────── */
+app.get("/admin/overview", async (c) => {
+  if (!requireAdmin(c)) return c.json({ error: "Forbidden" }, 403);
+  const { db } = await import("./db/index.js");
+
+  const totalsRes = await db.execute(sql`
+    SELECT
+      (SELECT COUNT(*)::int FROM users) AS users,
+      (SELECT COUNT(*)::int FROM sessions WHERE expires_at > NOW()) AS active_sessions,
+      (SELECT COUNT(*)::int FROM releases) AS releases,
+      (SELECT COUNT(*)::int FROM watchlist_artists) AS artists,
+      (SELECT COUNT(*)::int FROM library_labels) AS labels,
+      (SELECT COUNT(*)::int FROM users WHERE apple_user_token IS NOT NULL AND COALESCE(apple_disconnected, false) = false) AS apple_connected
+  `);
+  const plansRes = await db.execute(sql`
+    SELECT subscription_status AS status, COUNT(*)::int AS count
+    FROM users
+    GROUP BY subscription_status
+    ORDER BY subscription_status
+  `);
+  const signupsRes = await db.execute(sql`
+    SELECT created_at::date::text AS day, COUNT(*)::int AS count
+    FROM users
+    WHERE created_at > NOW() - INTERVAL '30 days'
+    GROUP BY created_at::date
+    ORDER BY created_at::date DESC
+  `);
+  const recentRes = await db.execute(sql`
+    SELECT
+      u.id, u.email, u.username, u.display_name, u.subscription_status,
+      u.is_admin, u.apple_user_token IS NOT NULL AND COALESCE(u.apple_disconnected, false) = false AS apple_connected,
+      u.created_at,
+      COUNT(DISTINCT s.id)::int AS sessions,
+      COUNT(DISTINCT a.id)::int AS artists,
+      COUNT(DISTINCT l.id)::int AS labels,
+      COUNT(DISTINCT r.id)::int AS releases
+    FROM users u
+    LEFT JOIN sessions s ON s.user_id = u.id AND s.expires_at > NOW()
+    LEFT JOIN watchlist_artists a ON a.user_id = u.id
+    LEFT JOIN library_labels l ON l.user_id = u.id
+    LEFT JOIN releases r ON r.user_id = u.id AND COALESCE(r.dismissed, false) = false
+    GROUP BY u.id
+    ORDER BY u.created_at DESC
+    LIMIT 8
+  `);
+
+  return c.json({
+    totals: (totalsRes as any).rows?.[0] || {},
+    plans: (plansRes as any).rows || [],
+    signups: (signupsRes as any).rows || [],
+    recentUsers: (recentRes as any).rows || [],
+  });
+});
+
+/* ── Admin — user directory / CSV export ───────────────────── */
+app.get("/admin/users", async (c) => {
+  if (!requireAdmin(c)) return c.json({ error: "Forbidden" }, 403);
+  const q = String(c.req.query("q") || "").toLowerCase().trim();
+  const rawLimit = parseInt(c.req.query("limit") || "100", 10);
+  const limit = Math.max(1, Math.min(500, Number.isFinite(rawLimit) ? rawLimit : 100));
+  const format = c.req.query("format");
+  const { db } = await import("./db/index.js");
+
+  const res = await db.execute(sql`
+    SELECT
+      u.id, u.email, u.username, u.display_name, u.subscription_status,
+      u.applied_discount_code, u.is_admin, u.two_factor_enabled,
+      u.apple_user_token IS NOT NULL AND COALESCE(u.apple_disconnected, false) = false AS apple_connected,
+      u.created_at,
+      COUNT(DISTINCT s.id)::int AS active_sessions,
+      COUNT(DISTINCT a.id)::int AS artists,
+      COUNT(DISTINCT l.id)::int AS labels,
+      COUNT(DISTINCT r.id)::int AS releases
+    FROM users u
+    LEFT JOIN sessions s ON s.user_id = u.id AND s.expires_at > NOW()
+    LEFT JOIN watchlist_artists a ON a.user_id = u.id
+    LEFT JOIN library_labels l ON l.user_id = u.id
+    LEFT JOIN releases r ON r.user_id = u.id AND COALESCE(r.dismissed, false) = false
+    WHERE ${q ? sql`LOWER(u.email || ' ' || u.username || ' ' || u.display_name) LIKE ${"%" + q + "%"}` : sql`TRUE`}
+    GROUP BY u.id
+    ORDER BY u.created_at DESC
+    LIMIT ${limit}
+  `);
+  const rows = ((res as any).rows || []) as any[];
+
+  if (format === "csv") {
+    const cols = ["id", "email", "username", "display_name", "subscription_status", "applied_discount_code", "is_admin", "two_factor_enabled", "apple_connected", "active_sessions", "artists", "labels", "releases", "created_at"];
+    const csv = [cols.join(","), ...rows.map(r => cols.map(k => csvCell(r[k])).join(","))].join("\n");
+    c.header("Content-Type", "text/csv; charset=utf-8");
+    c.header("Content-Disposition", `attachment; filename="bandraven-users.csv"`);
+    return c.body(csv);
+  }
+
+  return c.json({ users: rows });
+});
+
+app.get("/admin/users/:id", async (c) => {
+  if (!requireAdmin(c)) return c.json({ error: "Forbidden" }, 403);
+  const userId = c.req.param("id");
+  const { db } = await import("./db/index.js");
+
+  const detailRes = await db.execute(sql`
+    SELECT
+      u.id, u.email, u.username, u.display_name, u.subscription_status,
+      u.applied_discount_code, u.is_admin, u.two_factor_enabled,
+      u.apple_user_token IS NOT NULL AND COALESCE(u.apple_disconnected, false) = false AS apple_connected,
+      u.apple_user_token_expires, u.stripe_customer_id, u.stripe_subscription_id,
+      u.created_at,
+      COUNT(DISTINCT a.id)::int AS artists,
+      COUNT(DISTINCT l.id)::int AS labels,
+      COUNT(DISTINCT r.id)::int AS releases
+    FROM users u
+    LEFT JOIN watchlist_artists a ON a.user_id = u.id
+    LEFT JOIN library_labels l ON l.user_id = u.id
+    LEFT JOIN releases r ON r.user_id = u.id AND COALESCE(r.dismissed, false) = false
+    WHERE u.id = ${userId}
+    GROUP BY u.id
+    LIMIT 1
+  `);
+  const user = (detailRes as any).rows?.[0];
+  if (!user) return c.json({ error: "Not found" }, 404);
+
+  const sessionsRes = await db.execute(sql`
+    SELECT id, ip, user_agent, created_at, expires_at
+    FROM sessions
+    WHERE user_id = ${userId}
+    ORDER BY created_at DESC
+    LIMIT 20
+  `);
+  const recentReleasesRes = await db.execute(sql`
+    SELECT id, artist_name, title, label, source, release_date, created_at
+    FROM releases
+    WHERE user_id = ${userId}
+    ORDER BY created_at DESC
+    LIMIT 12
+  `);
+
+  return c.json({
+    user,
+    sessions: (sessionsRes as any).rows || [],
+    recentReleases: (recentReleasesRes as any).rows || [],
+  });
+});
+
+const adminUserPatchSchema = z.object({
+  subscriptionStatus: z.enum(["free", "beta", "pro"]).optional(),
+  isAdmin: z.boolean().optional(),
+});
+
+app.patch("/admin/users/:id", zValidator("json", adminUserPatchSchema), async (c) => {
+  if (!requireAdmin(c)) return c.json({ error: "Forbidden" }, 403);
+  const userId = c.req.param("id");
+  const body = c.req.valid("json");
+  const update: Record<string, any> = {};
+  if (body.subscriptionStatus) update.subscriptionStatus = body.subscriptionStatus;
+  if (typeof body.isAdmin === "boolean") update.isAdmin = body.isAdmin;
+  if (!Object.keys(update).length) return c.json({ error: "No fields to update" }, 400);
+
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  await db.update(users).set(update).where(eq(users.id, userId));
+  return c.json({ ok: true });
+});
+
+app.post("/admin/users/:id/revoke-sessions", async (c) => {
+  if (!requireAdmin(c)) return c.json({ error: "Forbidden" }, 403);
+  const userId = c.req.param("id");
+  const currentSessionId = c.var.sessionId;
+  const { db } = await import("./db/index.js");
+  const { sessions } = await import("./db/schema.js");
+  const { and, eq, ne } = await import("drizzle-orm");
+  await db.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, currentSessionId)));
+  return c.json({ ok: true });
+});
+
+app.post("/admin/users/:id/wipe-library", async (c) => {
+  if (!requireAdmin(c)) return c.json({ error: "Forbidden" }, 403);
+  const userId = c.req.param("id");
+  if (String((c.var.user as any).id) === userId) return c.json({ error: "Refusing to wipe your own library from admin" }, 400);
+  const { db } = await import("./db/index.js");
+  const { releases, watchlistArtists, libraryLabels } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  await db.delete(releases).where(eq(releases.userId, userId));
+  await db.delete(watchlistArtists).where(eq(watchlistArtists.userId, userId));
+  await db.delete(libraryLabels).where(eq(libraryLabels.userId, userId));
+  return c.json({ ok: true });
+});
 
 // Service status
 app.get("/status", sessionMiddleware, async (c) => {

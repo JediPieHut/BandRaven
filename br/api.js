@@ -290,4 +290,35 @@ window.API = {
     return fetch("/me", { method: "DELETE", credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
+  /* ── admin ─────────────────────────────────── */
+  adminOverview: function() {
+    return fetch("/admin/overview", { credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
+  },
+  adminUsers: function(q, limit) {
+    var params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (limit) params.set("limit", limit);
+    return fetch("/admin/users?" + params.toString(), { credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
+  },
+  adminUserDetail: function(id) {
+    return fetch("/admin/users/" + encodeURIComponent(id), { credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
+  },
+  adminUpdateUser: function(id, patch) {
+    return fetch("/admin/users/" + encodeURIComponent(id), {
+      method: "PATCH", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch)
+    }).then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
+  },
+  adminRevokeSessions: function(id) {
+    return fetch("/admin/users/" + encodeURIComponent(id) + "/revoke-sessions", { method: "POST", credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
+  },
+  adminWipeLibrary: function(id) {
+    return fetch("/admin/users/" + encodeURIComponent(id) + "/wipe-library", { method: "POST", credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
+  },
 };

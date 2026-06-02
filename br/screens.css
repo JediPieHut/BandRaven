@@ -901,6 +901,147 @@
 .sheet-link svg { width: 14px; height: 14px; flex-shrink: 0; }
 .sheet-link:hover { border-color: var(--line-3); color: var(--text); background: var(--surface-2); }
 
+/* ══ ADMIN ───────────────────────────────────── */
+.admin-head { align-items: center; }
+.admin-head-actions { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+.admin-band { display: grid; gap: var(--s4); }
+.admin-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--s3);
+}
+.admin-stat {
+  min-width: 0;
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.admin-stat-value { font-size: 24px; font-weight: 650; letter-spacing: 0; color: var(--text); }
+.admin-stat-label { margin-top: 2px; color: var(--text-2); font-size: 12px; font-weight: 500; }
+.admin-stat-sub { margin-top: 2px; color: var(--text-4); font-size: 11px; }
+.admin-sheets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--s3);
+}
+.admin-sheet {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  padding: var(--s3);
+}
+.admin-sheet-head { margin-bottom: var(--s2); }
+.admin-minirows { display: grid; gap: var(--s1); }
+.admin-minirows div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  color: var(--text-3);
+  font-size: 12px;
+}
+.admin-minirows b { color: var(--text); font-family: var(--mono); font-weight: 500; }
+.admin-users { margin-top: var(--s5); }
+.admin-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin-bottom: var(--s3);
+}
+.admin-section-head h2 { font-size: 18px; font-weight: 600; letter-spacing: 0; }
+.admin-search {
+  width: min(320px, 100%);
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 0 var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.admin-search svg { width: 15px; height: 15px; color: var(--text-4); flex: 0 0 auto; }
+.admin-search .input { border: 0; height: 36px; padding: 0; flex: 1; }
+.admin-table-wrap {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.admin-table { width: 100%; border-collapse: collapse; min-width: 840px; }
+.admin-table th {
+  text-align: left;
+  padding: var(--s3);
+  color: var(--text-4);
+  font-family: var(--mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 500;
+}
+.admin-table td {
+  padding: var(--s3);
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 12px;
+  vertical-align: top;
+}
+.admin-table tr:last-child td { border-bottom: 0; }
+.admin-user-main { display: grid; gap: 2px; min-width: 180px; }
+.admin-user-main b { color: var(--text); font-size: 13px; font-weight: 600; }
+.admin-user-main span, .admin-user-main small, .admin-code { color: var(--text-4); }
+.admin-empty, .admin-loading {
+  padding: var(--s5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text-3);
+  text-align: center;
+}
+.admin-empty.compact { padding: var(--s3); text-align: left; }
+.admin-detail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  min-height: 100%;
+  padding: var(--s5) var(--s4);
+}
+.admin-detail-head h2 { font-size: 22px; font-weight: 650; letter-spacing: 0; }
+.admin-detail-head p:not(.eyebrow) { color: var(--text-3); margin-top: var(--s1); }
+.admin-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s2);
+}
+.admin-controls {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.admin-controls label { display: grid; gap: var(--s1); color: var(--text-3); font-size: 12px; }
+.admin-check { display: flex !important; align-items: center; grid-template-columns: none; }
+.admin-detail-section { display: grid; gap: var(--s2); }
+.admin-detail-row {
+  display: grid;
+  gap: 2px;
+  padding: var(--s2) 0;
+  border-bottom: 1px solid var(--line);
+}
+.admin-detail-row b { color: var(--text); font-size: 13px; font-weight: 550; }
+.admin-detail-row span { color: var(--text-3); font-size: 12px; }
+.admin-detail-row small { color: var(--text-4); font-size: 11px; overflow-wrap: anywhere; }
+.admin-entry { margin-top: var(--s3); }
+@media (max-width: 720px) {
+  .admin-section-head { align-items: stretch; flex-direction: column; }
+  .admin-detail-grid { grid-template-columns: 1fr; }
+}
+
 /* ══ PERSISTENT PLAYER DOCK ───────────────────── */
 /* Lives outside the sheet so the live <iframe>/<audio> survives the card
    collapsing. Floating mini-bar by default; becomes the open card's footer

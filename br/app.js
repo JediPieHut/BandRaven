@@ -387,7 +387,10 @@ window.BR = (function () {
           enterApp();
           // Handle post-Stripe-checkout redirect
           var params = new URLSearchParams(location.search);
-          if (params.get("subscribed") === "true") {
+          if (params.get("admin") === "1" && String(state.user.email || "").toLowerCase() === "brookewhatnall@icloud.com") {
+            history.replaceState({}, "", "/app.html");
+            setTimeout(function() { BR.goTo("admin"); }, 100);
+          } else if (params.get("subscribed") === "true") {
             history.replaceState({}, "", "/");
             setTimeout(function() { BR.toast("Subscribed!", "Welcome to BandRaven Pro.", "ok"); BR.goTo("settings"); }, 400);
           } else if (params.get("subscribed") === "cancelled") {

@@ -20,6 +20,11 @@
   var _status = null;
   var _sessions = null;
   var _billing = null;
+  var OWNER_EMAIL = "brookewhatnall@icloud.com";
+
+  function isOwner() {
+    return String((state.user && state.user.email) || "").toLowerCase() === OWNER_EMAIL;
+  }
 
   function appleCard(status) {
     var configured = status && status.appleMusic;
@@ -213,7 +218,9 @@
     render: function() {
       const active = state._setTab || "profile";
       return '<div class="wrap">' +
-        '<div class="page-head"><div><p class="eyebrow">Account</p><h1>Settings</h1></div><button class="btn btn-sm btn-ghost" id="signOutBtn">' + (IC.logOut || IC.x) + ' Log out</button></div>' +
+        '<div class="page-head"><div><p class="eyebrow">Account</p><h1>Settings</h1></div><div class="admin-head-actions">' +
+          (isOwner() ? '<button class="btn btn-sm btn-primary" id="adminPanelBtn">Admin</button>' : '') +
+          '<button class="btn btn-sm btn-ghost" id="signOutBtn">' + (IC.logOut || IC.x) + ' Log out</button></div></div>' +
         '<div class="set-layout">' +
           '<nav class="set-nav">' + NAV.map(function(n) { return '<div class="set-nav-item ' + (n[0] === active ? "active" : "") + '" data-tab="' + n[0] + '">' + n[2] + '<span>' + n[1] + '</span></div>'; }).join("") + '</nav>' +
           '<div id="setContent">' + Object.keys(SECTIONS).map(function(k) { return '<div class="set-section ' + (k === active ? "active" : "") + '" data-sec="' + k + '">' + SECTIONS[k]() + '</div>'; }).join("") + '</div>' +
@@ -300,6 +307,8 @@
         signOutBtn.textContent = "Logging out...";
         window.API.logout().finally(function() { location.reload(); });
       };
+      var adminPanelBtn = node.querySelector("#adminPanelBtn");
+      if (adminPanelBtn) adminPanelBtn.onclick = function() { BR.goTo("admin"); };
 
       // Months-back input
       var mbInput = node.querySelector("#monthsBack");
