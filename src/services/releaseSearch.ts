@@ -544,49 +544,103 @@ export async function searchBandcampReleases(artistName: string, monthsBack = DE
 // ── Bandcamp embed resolution (lazy, when we have URL but no ID) ──
 
 export async function resolveBandcampEmbed(bandcampUrl: string): Promise<{ albumId: string | null; coverArt: string | null; artistName: string | null }> {
+  // Strategy 1: HTML scraping (kept in case Bandcamp serves cached/static pages)
   try {
     const res = await fetch(bandcampUrl, {
       headers: { "User-Agent": UA },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(6000),
     });
-    if (!res.ok) return { albumId: null, coverArt: null, artistName: null };
-    const html = await res.text();
+    if (res.ok) {
+      const html = await res.text();
+      let albumId: string | null = null;
+      let artistName: string | null = null;
 
-    let albumId: string | null = null;
-    let artistName: string | null = null;
+      const playerRe = /<meta[^>]+property=["']twitter:player["'][^>]+content=["']([^"']+)["']/i;
+      const playerRevRe = /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']twitter:player["']/i;
+      const playerMatch = html.match(playerRe) ?? html.match(playerRevRe);
+      if (playerMatch) {
+        const am = playerMatch[1].match(/album=(\d+)/i);
+        if (am) albumId = am[1];
+      }
 
-    // twitter:player URL contains album=ID
-    const playerRe = /<meta[^>]+property=["']twitter:player["'][^>]+content=["']([^"']+)["']/i;
-    const playerRevRe = /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']twitter:player["']/i;
-    const playerMatch = html.match(playerRe) ?? html.match(playerRevRe);
-    if (playerMatch) {
-      const am = playerMatch[1].match(/album=(\d+)/i);
-      if (am) albumId = am[1];
+      if (!albumId) {
+        const dm = html.match(/data-tralbum=["'](\d+)["']/i);
+        if (dm) albumId = dm[1];
+      }
+
+      // TralbumData JS object (older Bandcamp pages)
+      if (!albumId) {
+        const td = html.match(/TralbumData\s*=\s*\{[^}]*?"id"\s*:\s*(\d+)/i);
+        if (td) albumId = td[1];
+      }
+
+      const ogTitle = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)
+        ?? html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i);
+      if (ogTitle) {
+        const idx = ogTitle[1].lastIndexOf(", by ");
+        if (idx > 0) artistName = ogTitle[1].slice(idx + 5).trim();
+      }
+
+      const ogImg = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+        ?? html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+      const coverArt = ogImg ? ogImg[1] : null;
+
+      if (albumId) return { albumId, coverArt, artistName };
+    }
+  } catch { /* fall through to search */ }
+
+  // Strategy 2: Search API fallback (Bandcamp pages are now JS-rendered)
+  // Parse the URL to derive a search query from subdomain + album slug.
+  try {
+    const urlObj = new URL(bandcampUrl);
+    const subdomain = urlObj.hostname.split(".")[0];
+    const slugParts = urlObj.pathname.split("/");
+    const albumSlug = slugParts[2] || "";
+    const titleHint = albumSlug.replace(/-/g, " ").trim();
+    if (!titleHint) return { albumId: null, coverArt: null, artistName: null };
+
+    const searchText = subdomain && subdomain !== "bandcamp" ? `${subdomain} ${titleHint}` : titleHint;
+    const searchRes = await fetch(
+      "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "User-Agent": UA },
+        body: JSON.stringify({ search_text: searchText, search_filter: "a", full_page: false, fan_id: null }),
+        signal: AbortSignal.timeout(6000),
+      }
+    );
+    if (!searchRes.ok) return { albumId: null, coverArt: null, artistName: null };
+    const data = await searchRes.json() as { auto?: { results?: any[] } };
+    const candidates = (data.auto?.results ?? []).filter((r: any) =>
+      r.type === "a" && r.id && r.item_url_root && r.item_url_path
+    );
+
+    // Prefer URL match, then slug match in path, then subdomain match
+    const normTarget = bandcampUrl.toLowerCase().replace(/\/$/, "");
+    let match = candidates.find((r: any) => {
+      const cUrl = `${r.item_url_root}${r.item_url_path}`.toLowerCase().replace(/\/$/, "");
+      return cUrl === normTarget;
+    });
+    if (!match && albumSlug) {
+      match = candidates.find((r: any) =>
+        (r.item_url_path || "").toLowerCase().includes(albumSlug.toLowerCase())
+      );
+    }
+    if (!match && subdomain) {
+      match = candidates.find((r: any) =>
+        (r.item_url_root || "").toLowerCase().includes(subdomain.toLowerCase())
+      );
     }
 
-    // Fallback: data-tralbum attribute
-    if (!albumId) {
-      const dm = html.match(/data-tralbum=["'](\d+)["']/i);
-      if (dm) albumId = dm[1];
+    if (match) {
+      const albumId = String(match.id);
+      const artistName: string | null = match.band_name || null;
+      const coverArt = match.art_id ? `https://f4.bcbits.com/img/a${match.art_id}_10.jpg` : null;
+      return { albumId, coverArt, artistName };
     }
+  } catch { /* non-fatal */ }
 
-    // og:title always has format "Title, by Artist Name" on album pages
-    const ogTitle = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)
-      ?? html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i);
-    if (ogTitle) {
-      const idx = ogTitle[1].lastIndexOf(", by ");
-      if (idx > 0) artistName = ogTitle[1].slice(idx + 5).trim();
-    }
-
-    // og:image for cover art
-    const ogImg = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
-      ?? html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
-    const coverArt = ogImg ? ogImg[1] : null;
-
-    return { albumId, coverArt, artistName };
-  } catch {
-    return { albumId: null, coverArt: null, artistName: null };
-  }
+  return { albumId: null, coverArt: null, artistName: null };
 }
 
 // ── iTunes tracklist (lazy) ──────────────────────────────────
