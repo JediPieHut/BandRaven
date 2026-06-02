@@ -80,7 +80,7 @@
               </aside>
 
               <figure class="landing-hero-art" aria-label="BandRaven release tracking concept">
-                <img src="/br/assets/landing-hero.png" alt="" />
+                <img src="/br/assets/landing-hero-raven-dj-v3.png" alt="" />
               </figure>
             </section>
 
@@ -137,7 +137,7 @@
 
             <section class="landing-section landing-how" aria-labelledby="howTitle">
               <div class="signal-card">
-                <img src="/br/assets/landing-signal-map.png" loading="lazy" alt="" />
+                <img src="/br/assets/landing-signal-map-raven-v2.png" loading="lazy" alt="" />
               </div>
               <div>
                 <div class="eyebrow">How it works</div>
