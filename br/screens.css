@@ -132,11 +132,34 @@
 .seed-chip.sel { background: var(--accent); border-color: transparent; color: #fff; }
 
 /* ══ RELEASES (hero) ══════════════════════════ */
+/* ── sticky header bar ───────────────────── */
+.rel-header {
+  position: sticky; top: 0; z-index: 12;
+  display: flex; align-items: center; gap: var(--s4);
+  padding: var(--s3) var(--s2); margin-bottom: var(--s5);
+  background: var(--bg-elev); backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--line);
+}
+.rel-header-left { display: flex; align-items: center; gap: var(--s4); flex: 1; min-width: 0; }
+.rel-header-title { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+.rel-header-title i { font-family: var(--serif); font-style: italic; font-weight: 400; color: var(--accent); }
+.rel-header-count { font-family: var(--mono); font-size: 14px; font-weight: 500; color: var(--accent); margin-left: 6px; }
+.rel-header-pills { display: inline-flex; gap: 1px; padding: 2px; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-sm); }
+.rel-header-pills .pill { font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; padding: 3px 10px; border-radius: var(--r-xs); color: var(--text-3); cursor: pointer; transition: all 140ms var(--ease); white-space: nowrap; }
+.rel-header-pills .pill:hover { color: var(--text); }
+.rel-header-pills .pill.active { color: var(--text); background: var(--surface-3); }
+.rel-header-sep { width: 1px; height: 20px; background: var(--line-2); flex-shrink: 0; }
+.rel-header-search { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2); min-width: 0; }
+.rel-header-search svg { width: 16px; height: 16px; color: var(--text-3); flex-shrink: 0; }
+.rel-header-search input { background: transparent; border: none; outline: none; font-family: var(--mono); font-size: 12px; color: var(--text); width: 180px; }
+.rel-header-search input::placeholder { color: var(--text-4); }
+.rel-header-right { display: flex; align-items: center; gap: var(--s2); flex-shrink: 0; }
+@media (max-width: 660px) { .rel-header { flex-wrap: wrap; } .rel-header-left { flex-wrap: wrap; } }
+
+/* ── toolbar ────────────────────────────── */
 .rel-toolbar {
   display: flex; align-items: center; gap: var(--s4); flex-wrap: wrap;
-  margin-bottom: var(--s5); position: sticky; top: 0; z-index: 8;
-  padding: var(--s2) var(--s3); margin-top: -8px;
-  background: var(--surface-4); border: 1px solid var(--line-2); border-radius: var(--r-md);
+  margin-bottom: var(--s5); padding: var(--s2) 0;
 }
 .rel-toolbar .search { width: 240px; }
 #relSyncBtn { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; border-radius: var(--r-xl); }

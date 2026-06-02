@@ -261,26 +261,27 @@
       var newCt = liveReleases.filter(function(r) { return r.isNew && !state.dismissed.has(r.id); }).length;
       var tab = state.relTab || "artists";
       return '<div class="wrap">' +
-        '<div class="page-head"><div>' +
-          '<p class="eyebrow">Radar</p><h1>New <i>releases</i></h1>' +
-          '<p><span class="count" id="relCount">0</span> tracked' + (newCt ? ' · <span style="color:var(--accent)">' + newCt + ' new</span>' : '') + '</p>' +
-        '</div></div>' +
-        '<div class="pills" style="margin-bottom:var(--s5)">' +
-          '<span class="pill' + (tab === "artists" ? ' active' : '') + '" data-rel-tab="artists">Artists</span>' +
-          '<span class="pill' + (tab === "labels" ? ' active' : '') + '" data-rel-tab="labels">Labels</span>' +
-        '</div>' +
-        '<div id="relArtistsView"' + (tab === "labels" ? ' style="display:none"' : '') + '>' +
-          '<div class="rel-toolbar">' +
-            '<div class="search"><span>' + IC.search + '</span><input class="input" id="relSearch" placeholder="Search releases" /><kbd>/</kbd></div>' +
-            '<div style="display:flex;align-items:center;gap:6px">' +
-              '<input class="input" id="relAddArtistInput" placeholder="Add artist\u2026" style="width:140px;height:32px;font-size:12px;padding:0 8px" />' +
-              '<button class="btn btn-sm" id="relAddArtistBtn">' + IC.plus + ' Add</button>' +
+        '<header class="rel-header">' +
+          '<div class="rel-header-left">' +
+            '<h1 class="rel-header-title">New <i>releases</i> <span class="rel-header-count" id="relCount">0</span></h1>' +
+            '<div class="rel-header-pills">' +
+              '<span class="pill' + (tab === "artists" ? ' active' : '') + '" data-rel-tab="artists">Artists</span>' +
+              '<span class="pill' + (tab === "labels" ? ' active' : '') + '" data-rel-tab="labels">Labels</span>' +
             '</div>' +
-            '<button class="btn btn-primary" id="relSyncBtn">' +
+            '<div class="rel-header-sep"></div>' +
+            '<div class="rel-header-search">' +
+              '<span>' + IC.search + '</span>' +
+              '<input class="input" id="relSearch" placeholder="Search catalog..." />' +
+            '</div>' +
+          '</div>' +
+          '<div class="rel-header-right">' +
+            '<button class="btn btn-primary btn-sm" id="relSyncBtn">' +
               '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
               '<span class="sync-label">Check for new music</span>' +
             '</button>' +
           '</div>' +
+        '</header>' +
+        '<div id="relArtistsView"' + (tab === "labels" ? ' style="display:none"' : '') + '>' +
           '<div id="syncPanel" style="display:none"></div>' +
           '<div id="relGrid">' + (state.relView === "loading" ? skeletonHTML() : gridHTML()) + '</div>' +
         '</div>' +
@@ -290,7 +291,7 @@
               '<input class="input" id="relAddLabelInput" placeholder="Add label\u2026" style="width:160px;height:32px;font-size:12px;padding:0 8px" />' +
               '<button class="btn btn-sm" id="relAddLabelBtn">' + IC.plus + ' Add</button>' +
             '</div>' +
-            '<button class="btn btn-primary" id="lblFetchAllBtn">' +
+            '<button class="btn btn-primary btn-sm" id="lblFetchAllBtn">' +
               '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
               '<span class="sync-label"> Fetch releases</span>' +
             '</button>' +
@@ -343,27 +344,6 @@
         }
         next();
       };
-
-      // Add artist from toolbar
-      var addArtistInput = node.querySelector("#relAddArtistInput");
-      var addArtistBtn = node.querySelector("#relAddArtistBtn");
-      if (addArtistInput && addArtistBtn) {
-        addArtistBtn.onclick = function() {
-          var name = addArtistInput.value.trim();
-          if (!name) return;
-          addArtistBtn.disabled = true;
-          window.API.ingestArtists([name]).then(function(res) {
-            BR.toast("Added", name + " added to library", res.added > 0 ? "ok" : "");
-            addArtistInput.value = "";
-            addArtistBtn.disabled = false;
-            BR.renderRail();
-          }).catch(function() {
-            BR.toast("Error", "Could not add artist", "err");
-            addArtistBtn.disabled = false;
-          });
-        };
-        addArtistInput.onkeydown = function(e) { if (e.key === "Enter") addArtistBtn.click(); };
-      }
 
       // Add label from toolbar
       var addLabelInput = node.querySelector("#relAddLabelInput");
