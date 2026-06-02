@@ -369,18 +369,32 @@
   };
 
   function renderGrid(node) {
-    // Scope to node when available, fall back to document for stale-closure safety
     var scope = (node && node.isConnected) ? node : document;
     var g = scope.querySelector("#relGrid"); if (!g) return;
-    g.innerHTML = gridHTML();
-    // Animate cards using a scope that will actually find them
-    var animScope = (node && node.isConnected) ? node : document;
-    animateCards(animScope); bindGrid(animScope);
+    // Use incremental insertion when cards already exist
+    var existingCards = g.querySelectorAll(".rel-card[data-id]");
+    if (!existingCards.length) {
+      g.innerHTML = gridHTML();
+      animateCards(scope); bindGrid(scope);
+    } else {
+      // Track existing IDs
+      var existingIds = new Set();
+      existingCards.forEach(function(c) { existingIds.add(c.dataset.id); });
+      var newReleases = liveReleases.filter(function(r) { return !existingIds.has(r.id); });
+      if (newReleases.length > 0) {
+        // Insert new cards at the start of the grid
+        var frag = document.createElement("div");
+        newReleases.forEach(function(r, idx) {
+          frag.innerHTML = cardHTML(r, existingCards.length + idx);
+          g.insertBefore(frag.firstElementChild, g.firstElementChild);
+        });
+        animateCards(scope); bindGrid(scope);
+      }
+    }
     var cnt = scope.querySelector("#relCount");
     if (cnt) cnt.textContent = liveReleases.length;
-    // Re-bind the empty-state button every time the grid is replaced
     var es = scope.querySelector("#emptySync");
-    if (es) es.onclick = function() { doSync(animScope); };
+    if (es) es.onclick = function() { doSync(scope); };
   }
 
   function animateCards(scope) {
@@ -625,6 +639,9 @@
     if (!rel) return;
 
     BR.player.openSheetId = id;
+    // Hide mini player while expanded card is open
+    var pd = document.getElementById("playerDock");
+    if (pd) pd.style.display = "none";
 
     // Show sheet immediately with loading state
     BR.openSheet(sheetLoadingHTML(rel));

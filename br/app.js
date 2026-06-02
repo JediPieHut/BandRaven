@@ -143,6 +143,9 @@ window.BR = (function () {
     $("#sheet").classList.remove("show"); $("#sheet").setAttribute("aria-hidden", "true");
     $("#scrim").classList.remove("show");
     player.openSheetId = null;
+    // Re-show mini player dock that was hidden when sheet opened
+    var pd = document.getElementById("playerDock");
+    if (pd) pd.style.display = "";
     player.onSheetClose();
   }
 

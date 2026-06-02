@@ -64,6 +64,7 @@
             '<button class="btn btn-sm btn-primary" id="libSyncIdentities">' + IC.sync + ' Match identities</button>' +
             '<label class="btn btn-sm" style="cursor:pointer" title="Accepts .txt, .m3u8 and .xml playlists">' + IC.plus + ' Upload playlist<input type="file" id="libUpload" accept=".txt,.m3u,.m3u8,.xml" style="display:none" /></label>' +
           '</div>' +
+          '<label class="btn btn-sm" style="cursor:pointer;margin-left:4px" title="Import from Shazam history">' + IC.play + ' Import from Shazam history<input type="file" id="libShazamUpload" accept=".csv,.txt" style="display:none" /></label>' +
           '<span style="font-size:10.5px;font-family:var(--mono);letter-spacing:0.04em;color:var(--text-4);white-space:nowrap">.txt &middot; .m3u8 &middot; .xml</span>' +
           '<div id="libMatchProgress" style="display:none;flex:1;max-width:400px;min-width:200px">' +
             '<div style="display:flex;align-items:center;gap:10px">' +
@@ -148,13 +149,85 @@
       if (u) u.onchange = function() {
         var f = u.files && u.files[0]; if (!f) return;
         var r = new FileReader();
-        r.onload = function() { var artists = parseFile(f.name, r.result); ingest(artists, node); u.value = ""; };
+        r.onload = function() {
+          var parsed = parseFileWithCounts(f.name, r.result);
+          if (!parsed || !parsed.artists.length) { BR.toast("No artists found", "Could not parse any artists from this file", "err"); u.value = ""; return; }
+          showImportModal(parsed, node, f.name);
+          u.value = "";
+        };
         r.readAsText(f);
       };
 
       if (!state._libLoaded) loadFromAPI(node);
+
+      // Shazam import handler
+      var su = $("#libShazamUpload", node);
+      if (su) su.onchange = function() {
+        var f = su.files && su.files[0]; if (!f) return;
+        var r = new FileReader();
+        r.onload = function() {
+          var parsed = parseShazamCSV(f.name, r.result);
+          if (!parsed || !parsed.artists.length) { BR.toast("No artists found", "Could not parse Shazam export. Expected CSV with artist column.", "err"); su.value = ""; return; }
+          showImportModal(parsed, node, f.name);
+          su.value = "";
+        };
+        r.readAsText(f);
+      };
+
     }
   };
+
+
+  function parseCSVLine(line) {
+    var cols = [], current = "", inQuote = false;
+    for (var i = 0; i < line.length; i++) {
+      var c = line[i];
+      if (inQuote) {
+        if (c === '"') { if (line[i+1] === '"') { current += '"'; i++; } else inQuote = false; }
+        else current += c;
+      } else {
+        if (c === '"') inQuote = true;
+        else if (c === ',') { cols.push(current); current = ""; }
+        else current += c;
+      }
+    }
+    cols.push(current);
+    return cols;
+  }
+
+  function parseShazamCSV(name, content) {
+    var lines = content.split(/\r?\n/);
+    if (!lines.length) return null;
+    var headers = parseCSVLine(lines[0]);
+    var artistIdx = -1, titleIdx = -1;
+    for (var i = 0; i < headers.length; i++) {
+      var h = headers[i].toLowerCase().replace(/[^a-z]/g, "");
+      if (h === "artist" || h === "artistname") artistIdx = i;
+      if (h === "title" || h === "track" || h === "trackname" || h === "name" || h === "song" || h === "songtitle") titleIdx = i;
+    }
+    if (artistIdx < 0) {
+      var counts = {};
+      for (var i = 0; i < lines.length; i++) {
+        var a = lines[i].trim();
+        if (!a) continue;
+        var lc = a.toLowerCase();
+        if (!counts[lc]) counts[lc] = { name: a, count: 0 };
+        counts[lc].count++;
+      }
+      return { artists: Object.values(counts).sort(function(a, b) { return b.count - a.count; }), totalTracks: lines.length };
+    }
+    var counts = {};
+    for (var i = 1; i < lines.length; i++) {
+      var cols = parseCSVLine(lines[i]);
+      if (!cols.length) continue;
+      var a = (artistIdx < cols.length) ? cols[artistIdx].trim() : "";
+      if (!a) continue;
+      var lc = a.toLowerCase();
+      if (!counts[lc]) counts[lc] = { name: a, count: 0 };
+      counts[lc].count++;
+    }
+    return { artists: Object.values(counts).sort(function(a, b) { return b.count - a.count; }), totalTracks: lines.length - 1 };
+  }
 
   function parseFile(name, content) {
     var ext = name.split(".").pop().toLowerCase(), artists = [];
@@ -166,12 +239,45 @@
     return uniq;
   }
 
+
+  function parseFileWithCounts(name, content) {
+    var ext = name.split(".").pop().toLowerCase(), tracks = [];
+    if (ext === "xml") { var m; var re = /<TRACK[^>]*>([\s\S]*?)<\/TRACK>/gi; while ((m = re.exec(content)) !== null) { var am = /Artist=["']([^"']*)["']/i.exec(m[1]); var tn = /Name=["']([^"']*)["']/i.exec(m[1]); if (am) tracks.push({ artist: am[1].trim(), title: (tn ? tn[1].trim() : "") }); } }
+    else if (ext === "m3u" || ext === "m3u8") { var lines = content.split(/\r?\n/); for (var i = 0; i < lines.length; i++) { var line = lines[i].trim(); if (line.startsWith("#EXTINF:")) { var c = line.indexOf(","); if (c >= 0) { var info = line.slice(c+1).trim(); var d = info.indexOf(" - "); if (d >= 0) tracks.push({ artist: info.slice(0, d).trim(), title: info.slice(d+3).trim() }); else tracks.push({ artist: info, title: "" }); } } } }
+    else { var lines = content.split(/\r?\n/); for (var i = 0; i < lines.length; i++) { var line = lines[i].trim(); if (!line || line.startsWith("#")) continue; var d = line.indexOf(" - "); if (d >= 0) tracks.push({ artist: line.slice(0, d).trim(), title: line.slice(d+3).trim() }); else tracks.push({ artist: line, title: "" }); } }
+    var counts = {};
+    for (var i = 0; i < tracks.length; i++) {
+      var a = tracks[i].artist; if (!a) continue;
+      var lc = a.toLowerCase();
+      if (!counts[lc]) counts[lc] = { name: a, count: 0 };
+      counts[lc].count++;
+    }
+    var artists = Object.values(counts).sort(function(a, b) { return b.count - a.count; });
+    return { artists: artists, totalTracks: tracks.length };
+  }
+
+
+  function ingestWithUpdate(names, node, onDone) {
+    if (!names.length) { if (onDone) onDone(); return; }
+    var newItems = names.map(function(n) { return { name: n, status: "unmatched", matchedLinks: {}, id: "tmp_" + Math.random().toString(36) }; });
+    state.libArtists = newItems.concat(state.libArtists);
+    reRender(node);
+    window.API.ingestArtists(names).then(function() {
+      loadFromAPI(node); BR.persist();
+      BR.toast("Imported", names.length + " artists", "ok");
+      if (onDone) onDone();
+    }).catch(function() {
+      loadFromAPI(node); BR.persist();
+      BR.toast("Imported", names.length + " artists saved", "ok");
+      if (onDone) onDone();
+    });
+  }
+
   function ingest(artists, node) {
     if (!artists.length) return BR.toast("No artists found", "", "err");
-    window.API.ingestArtists(artists).then(function() {
-      loadFromAPI(node); BR.toast("Imported", artists.length + " artists", "ok"); BR.persist();
-    }).catch(function() { BR.toast("Offline", "Artists saved locally", ""); });
+    ingestWithUpdate(artists, node);
   }
+
 
   function loadFromAPI(node) {
     window.API.getArtists().then(function(res) {
@@ -243,7 +349,68 @@
       };
       lb.onclick = addL; li.onkeydown = function(e) { if (e.key === "Enter") addL(); };
     }
-  } function bindRows(node) {
+  } 
+  function esc(str) { if (!str) return ""; return str.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+  function showImportModal(parsed, node, fileName) {
+    var threshold = 1;
+    function renderModal() {
+      var filtered = parsed.artists.filter(function(a) { return a.count >= threshold; });
+      var html = '<div class="import-modal">' +
+        '<div class="import-modal-head"><p class="eyebrow">Import Preview</p><h2>' + esc(fileName || "File") + '</h2>' +
+        '<button class="sheet-close" id="importClose" style="position:static;float:right">' + IC.x + '</button></div>' +
+        '<div class="import-summary">' +
+          '<div class="import-stat"><span class="count">' + parsed.totalTracks + '</span> tracks</div>' +
+          '<div class="import-stat"><span class="count">' + parsed.artists.length + '</span> unique artists</div>' +
+          '<div class="import-stat"><span class="count" id="importSelCount">' + filtered.length + '</span> will be imported</div>' +
+        '</div>' +
+        '<div class="import-threshold">' +
+          '<p style="font-size:12px;color:var(--text-2);margin-bottom:8px">Min tracks per artist:</p>' +
+          '<div class="pills">' +
+            [1,2,3,5].map(function(t) {
+              return '<span class="pill' + (threshold === t ? ' active' : '') + '" data-t="' + t + '">' + t + '+</span>';
+            }).join("") +
+          '</div>' +
+        '</div>' +
+        '<div class="import-artist-list" style="max-height:300px;overflow-y:auto;margin:16px 0;font-size:12px;font-family:var(--mono);color:var(--text-2)">' +
+          filtered.map(function(a) { return '<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line)"><span>' + esc(a.name) + '</span><span style="color:var(--text-4)">' + a.count + ' tracks</span></div>'; }).join("") +
+        '</div>' +
+        '<div class="import-actions" style="display:flex;gap:8px">' +
+          '<button class="btn btn-primary" id="importConfirm" style="flex:1">Import ' + filtered.length + ' artists</button>' +
+          '<button class="btn btn-ghost" id="importCancel">Cancel</button>' +
+        '</div>' +
+      '</div>';
+      return html;
+    }
+    BR.openSheet(renderModal());
+    document.getElementById("scrim").onclick = BR.closeSheet;
+    document.getElementById("importClose").onclick = BR.closeSheet;
+    document.getElementById("importCancel").onclick = BR.closeSheet;
+    var pills = document.querySelectorAll("#sheet .pill[data-t]");
+    pills.forEach(function(p) {
+      p.onclick = function() {
+        threshold = parseInt(p.dataset.t);
+        pills.forEach(function(x) { x.classList.toggle("active", parseInt(x.dataset.t) === threshold); });
+        var filtered = parsed.artists.filter(function(a) { return a.count >= threshold; });
+        var cnt = document.getElementById("importSelCount");
+        if (cnt) cnt.textContent = filtered.length;
+        var btn = document.getElementById("importConfirm");
+        if (btn) btn.textContent = "Import " + filtered.length + " artists";
+        var list = document.querySelector(".import-artist-list");
+        if (list) {
+          list.innerHTML = filtered.map(function(a) { return '<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line)"><span>' + esc(a.name) + '</span><span style="color:var(--text-4)">' + a.count + ' tracks</span></div>'; }).join("");
+        }
+      };
+    });
+    document.getElementById("importConfirm").onclick = function() {
+      var btn = document.getElementById("importConfirm");
+      btn.disabled = true; btn.textContent = "Importing\u2026";
+      var filtered = parsed.artists.filter(function(a) { return a.count >= threshold; });
+      var names = filtered.map(function(a) { return a.name; });
+      ingestWithUpdate(names, node, function() { BR.closeSheet(); });
+    };
+  }
+
+function bindRows(node) {
     $$(".lib-row", node).forEach(function(row) {
       row.onclick = function(e) {
         if (e.target.closest("input") || e.target.closest("button") || e.target.closest("a")) return;
