@@ -32,7 +32,7 @@
               <a href="#faq">FAQ</a>
             </nav>
             <div class="landing-nav-actions">
-              <button class="btn btn-ghost" data-m="login">Sign in</button>
+              <button class="btn btn-ghost" data-m="login" data-auth-jump>Sign in</button>
               <button class="btn btn-primary shimmer" data-m="register" data-auth-jump>Start free</button>
             </div>
           </header>
