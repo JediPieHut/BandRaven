@@ -487,7 +487,7 @@ export async function searchBandcampReleases(artistName: string, monthsBack = DE
         const slug = slugifyTitle(item.title as string);
         const albumUrl = disc.bandRootUrl ? `${disc.bandRootUrl}/album/${slug}` : "";
         return {
-          artistName,
+          artistName: item.artist_name || artistName,
           title: item.title as string,
           releaseDate,
           releaseType: (item.item_type === "track" ? "Single" : "Album") as string,
@@ -737,8 +737,33 @@ export async function searchAllReleases(
     }
   }
 
+  // Secondary dedup by title only — catches cross-source duplicates where
+  // Bandcamp's `item.artist_name` differs from the watchlist name (e.g. a
+  // release by Pablo Wesler on Truncate's artist/label page).  Within a single
+  // artist context, matching titles are safely treated as the same release.
+  const byTitle = new Map<string, ReleaseResult>();
+  for (const r of seen.values()) {
+    const tKey = norm(r.title);
+    const existing = byTitle.get(tKey);
+    if (existing) {
+      const srcRank = (s: string) => s === "discogs" ? 2 : s === "apple_music" ? 1 : 0;
+      if (srcRank(r.source) > srcRank(existing.source)) {
+        existing.artistName = r.artistName;
+        existing.source = r.source;
+      }
+      existing.deepLinks = { ...existing.deepLinks, ...r.deepLinks };
+      if (!existing.coverUrl && r.coverUrl) existing.coverUrl = r.coverUrl;
+      if (!existing.amEmbedUrl && r.amEmbedUrl) existing.amEmbedUrl = r.amEmbedUrl;
+      if (!existing.releaseDate && r.releaseDate) existing.releaseDate = r.releaseDate;
+      if (!existing.genre && r.genre) existing.genre = r.genre;
+      if (!existing.label && r.label) existing.label = r.label;
+    } else {
+      byTitle.set(tKey, { ...r });
+    }
+  }
+
   // Final guard: only surface releases with a real date inside the window.
   // Drops undated Bandcamp hits (which would otherwise group under "Releases")
   // and anything older than the user's sync window.
-  return Array.from(seen.values()).filter(r => withinWindow(r, cutoffStr));
+  return Array.from(byTitle.values()).filter(r => withinWindow(r, cutoffStr));
 }

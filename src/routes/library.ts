@@ -378,7 +378,7 @@ library.post("/library/artists/:id/sync", async (c) => {
     }
     await db.insert(releases).values({
       id: crypto.randomUUID(), userId, artistId: artist.id,
-      artistName: artist.name, title: r.title,
+      artistName: r.artistName, title: r.title,
       releaseDate: r.releaseDate || null, releaseType: r.releaseType,
       source: r.source, coverUrl, label: r.label, genre: r.genre,
       deepLinks: links, tracks: r.tracks, amEmbedUrl: r.amEmbedUrl,
