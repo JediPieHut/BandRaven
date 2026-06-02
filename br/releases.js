@@ -600,14 +600,9 @@
     document.getElementById("sheetClose").onclick = BR.closeSheet;
     document.getElementById("scrim").onclick = BR.closeSheet;
 
-    // If this release is already loaded in the player dock, re-expand it at once
-    // (keeps the live iframe playing — no reload).
-    if (BR.player.cur && BR.player.cur.id === id) BR.player.setExpanded(true);
-
     // Fetch enriched detail (lazy-resolves tracklist + Bandcamp embed)
     window.API.getRelease(id).then(function(res) {
       var enriched = res.release || rel;
-      // Keep cover from local cache if server didn't return one
       if (!enriched.coverUrl && rel.coverUrl) enriched.coverUrl = rel.coverUrl;
       renderDetailSheet(enriched);
     }).catch(function() {
@@ -617,21 +612,21 @@
 
   function sheetLoadingHTML(rel) {
     return '<div class="sheet-hero">' + artHTML(rel, "") +
-      '<div class="fade"></div><button class="sheet-close" id="sheetClose">' + IC.x + '</button></div>' +
-      '<div class="sheet-body">' +
+      '<button class="sheet-close" id="sheetClose">' + IC.x + '</button></div>' +
+      '<div class="sheet-footer">' +
         '<div class="sheet-titleblock">' +
           '<p class="eyebrow">' +
             esc(rel.artistName || rel.artist_name || "") +
-            ' · ' + esc(rel.title) +
-            (rel.label ? ' · ' + esc(rel.label) : '') +
+            ' \u00b7 ' + esc(rel.title) +
+            (rel.label ? ' \u00b7 ' + esc(rel.label) : '') +
           '</p>' +
         '</div>' +
         '<div class="sheet-meta">' +
           (rel.releaseDate || rel.release_date ? '<span class="chip mono">' + esc(rel.releaseDate || rel.release_date) + '</span>' : '') +
         '</div>' +
-        '<div style="display:flex;align-items:center;gap:8px;color:var(--text-4);font-size:13px;padding:var(--s3) var(--s4)">' +
+        '<div style="display:flex;align-items:center;gap:8px;color:var(--text-4);font-size:13px;padding:var(--s3) 0">' +
           '<span class="spin" style="width:14px;height:14px;border:2px solid var(--line-3);border-top-color:var(--accent);border-radius:50%;display:inline-block;animation:spin 700ms linear infinite"></span>' +
-          'Loading…' +
+          'Loading\u2026' +
         '</div>' +
       '</div>';
   }
@@ -708,35 +703,33 @@
 
     var html =
       '<div class="sheet-hero">' + artHTML(rel, "") +
-        '<div class="fade"></div>' +
         '<button class="sheet-close" id="sheetClose">' + IC.x + '</button>' +
       '</div>' +
-      '<div class="sheet-body">' +
+      '<div class="sheet-player-wrap" id="sheetPlayerWrap">' +
+        (playerHTML ? playerHTML : '') +
+      '</div>' +
+      '<div class="sheet-footer">' +
         '<div class="sheet-titleblock">' +
           '<p class="eyebrow">' +
             '<a id="eyebrowArtist">' + artistName + '</a>' +
-            ' · ' + releaseTitle +
-            (rel.label ? ' · <a id="eyebrowLabel">' + labelName + '</a>' : '') +
+            ' \u00b7 ' + releaseTitle +
+            (rel.label ? ' \u00b7 <a id="eyebrowLabel">' + labelName + '</a>' : '') +
           '</p>' +
         '</div>' +
         '<div class="sheet-follow">' +
-          '<button class="btn btn-sm btn-ghost" id="sheetFollowArtist">' + (IC.plus || "+") + ' Follow artist</button>' +
-          (rel.label ? '<button class="btn btn-sm btn-ghost" id="sheetFollowLabel">' + (IC.plus || "+") + ' Follow label</button>' : '') +
+          '<button class="btn btn-sm" id="sheetFollowArtist">' + (IC.plus || "+") + ' Follow artist</button>' +
+          (rel.label ? '<button class="btn btn-sm" id="sheetFollowLabel">' + (IC.plus || "+") + ' Follow label</button>' : '') +
         '</div>' +
         actionHTML +
-        '<div id="sheetListen" style="display:none;margin-bottom:var(--s4);padding:var(--s3) var(--s4);background:var(--surface-2);border-radius:var(--r-md);border:1px solid var(--accent-line)">' +
-          '<span style="font-size:12px;color:var(--text-2);font-family:var(--mono)">Another release is playing \u2014 </span>' +
-          '<button class="btn btn-sm btn-primary" style="margin-left:8px">' + IC.play + ' Listen instead</button>' +
+        '<div id="sheetListen" style="display:none;margin-bottom:var(--s2);padding:var(--s2) var(--s2);background:var(--surface-2);border-radius:var(--r-sm);border:1px solid var(--accent-line)">' +
+          '<span style="font-size:11px;color:var(--text-2);font-family:var(--mono)">Another release is playing \u2014 </span>' +
+          '<button class="btn btn-sm btn-primary" style="margin-left:6px">' + IC.play + ' Listen instead</button>' +
         '</div>' +
         '<div class="sheet-links">' +
           (appleUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(appleUrl) + '" target="_blank">' + (IC.apple || "") + ' Apple Music</a>' : "") +
           (bandcampUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(bandcampUrl) + '" target="_blank">' + (IC.bandcamp || "") + ' Bandcamp</a>' : "") +
           (discogsUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(discogsUrl) + '" target="_blank">' + (IC.discogs || "") + ' Discogs</a>' : "") +
           (beatportUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(beatportUrl) + '" target="_blank"><span style="font-size:11px">BP</span> Beatport</a>' : "") +
-        '</div>' +
-        '<div class="sheet-foot">' +
-          '<button class="btn btn-sm btn-ghost" id="sheetDismiss">' + (IC.x || "×") + ' Dismiss</button>' +
-          (rel.artistId ? '<button class="btn btn-sm btn-ghost" id="sheetUnfollow" style="color:var(--err)">' + (IC.x || "×") + ' Unfollow</button>' : "") +
         '</div>' +
         tracksHTML +
       '</div>';
@@ -745,7 +738,47 @@
     document.getElementById("sheetClose").onclick = BR.closeSheet;
     document.getElementById("scrim").onclick = BR.closeSheet;
 
-    // Eyebrow artist → discography page
+    // Set player dock metadata (mini-bar) without replacing the in-sheet player
+    if (playerHTML && rel.id) {
+      BR.player.cur = {
+        id: rel.id, kind: "embed",
+        artist: rel.artistName || rel.artist_name || "",
+        title: rel.title || "",
+        cover: rel.coverUrl || rel.cover_url || null,
+        track: "",
+      };
+      BR.player.engaged = false; BR.player.playing = false;
+      BR.player.renderMeta();
+      BR.player.show();
+    } else if (!playerHTML) {
+      BR.player.syncOpen(rel.id);
+    }
+
+    // "Listen instead" button — swap the sheet player iframe and update dock
+    var listenBtn = document.getElementById("sheetListen");
+    if (listenBtn) {
+      var activePlayback = BR.player.cur && (BR.player.engaged || BR.player.playing);
+      var isCurrent = BR.player.cur && BR.player.cur.id === rel.id;
+      if (activePlayback && !isCurrent && playerHTML) {
+        listenBtn.style.display = "";
+        listenBtn.querySelector("button").onclick = function() {
+          var wrap = document.getElementById("sheetPlayerWrap");
+          if (wrap) wrap.innerHTML = playerHTML;
+          // Update dock metadata
+          BR.player.cur = {
+            id: rel.id, kind: "embed",
+            artist: rel.artistName || rel.artist_name || "",
+            title: rel.title || "",
+            cover: rel.coverUrl || rel.cover_url || null,
+            track: "",
+          };
+          BR.player.engaged = false; BR.player.playing = false;
+          BR.player.renderMeta();
+          BR.player.show();
+          listenBtn.style.display = "none";
+        };
+      }
+    }
     var ea = document.getElementById("eyebrowArtist");
     if (ea) ea.onclick = function(e) {
       e.preventDefault();
@@ -787,83 +820,6 @@
       state.libLabels.unshift(lblEntry);
       BR.persist(); BR.renderRail();
       BR.toast("Following", lbl + " added to your library", "ok");
-    };
-
-    // Route the embedded player into the persistent dock so it survives the card
-    // being collapsed (the sheet's innerHTML is wiped on every open). If there's no
-    // embed, just re-expand the dock when it's already showing this release.
-    // Audio is only interrupted when you click play on a new release or pause the
-    // current one — browsing cards never cuts off playback.
-    var activePlayback = BR.player.cur && (BR.player.engaged || BR.player.playing);
-    var isCurrent = BR.player.cur && BR.player.cur.id === rel.id;
-    if (playerHTML) {
-      if (!activePlayback || isCurrent) {
-        BR.player.showEmbed(rel, playerHTML);
-      }
-      // If another release is already playing, show a "Listen instead" affordance
-      var listenBtn = document.getElementById("sheetListen");
-      if (listenBtn && activePlayback && !isCurrent) {
-        listenBtn.style.display = "";
-        listenBtn.onclick = function() {
-          BR.player.showEmbed(rel, playerHTML);
-          listenBtn.style.display = "none";
-        };
-      }
-    } else {
-      BR.player.syncOpen(rel.id);
-    }
-
-    // Dismiss handler
-    var dismissBtn = document.getElementById("sheetDismiss");
-    if (dismissBtn) dismissBtn.onclick = function() {
-      state.dismissed.add(rel.id);
-      BR.persist();
-      window.API.dismissRelease(rel.id).catch(function() {});
-      BR.closeSheet();
-      // Remove card from grid
-      var card = document.querySelector('.rel-card[data-id="' + rel.id + '"]');
-      if (card) {
-        var wrap = card.closest(".rel-group");
-        card.style.opacity = "0"; card.style.transform = "scale(0.95)"; card.style.transition = "all 0.2s";
-        setTimeout(function() {
-          card.remove();
-          // Hide group if empty
-          if (wrap && !wrap.querySelector(".rel-card")) wrap.remove();
-        }, 200);
-      }
-    };
-
-    // Unfollow artist
-    var unfollowBtn = document.getElementById("sheetUnfollow");
-    if (unfollowBtn) unfollowBtn.onclick = function() {
-      var artistId = rel.artistId;
-      var artistName = rel.artistName || rel.artist_name || "";
-      if (!artistId) return;
-      if (!confirm("Unfollow " + artistName + "? No more releases from this artist will be tracked.")) return;
-      window.API.deleteArtists([artistId]).then(function() {
-        // Also dismiss all releases from this artist
-        liveReleases = liveReleases.filter(function(r) { return r.artistId !== artistId; });
-        state.liveReleaseCount = liveReleases.length;
-        // Remove cards from grid
-        $$('.rel-card[data-id]').forEach(function(c) {
-          var release = liveReleases.find(function(r) { return r.id === c.dataset.id; });
-          if (!release) {
-            var wrap = c.closest(".rel-group");
-            c.style.opacity = "0"; c.style.transform = "scale(0.95)"; c.style.transition = "all 0.2s";
-            setTimeout(function() {
-              c.remove();
-              if (wrap && !wrap.querySelector(".rel-card")) wrap.remove();
-            }, 200);
-          }
-        });
-        BR.closeSheet();
-        BR.toast("Unfollowed", artistName + " removed from library", "ok");
-        // Update count
-        var cnt = document.querySelector("#relCount");
-        if (cnt) cnt.textContent = liveReleases.length;
-      }).catch(function() {
-        BR.toast("Error", "Could not unfollow " + artistName, "err");
-      });
     };
 
     // Add to purchase list

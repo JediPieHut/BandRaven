@@ -226,8 +226,11 @@ window.BR = (function () {
     reopen: function () { if (this.cur && BR.openReleaseDetail) BR.openReleaseDetail(this.cur.id); },
 
     onSheetClose: function () {
+      // Keep mini-bar visible when engaged, but don't try to expand (player is inline in sheet)
       if (this.cur && this.engaged) this.setExpanded(false);
       else this.hide();
+      // Always hide dock expanded state since player is inline in sheet
+      this.setExpanded(false);
     },
 
     setExpanded: function (on) {
