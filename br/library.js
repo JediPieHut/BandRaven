@@ -262,7 +262,14 @@
     var newItems = names.map(function(n) { return { name: n, status: "unmatched", matchedLinks: {}, id: "tmp_" + Math.random().toString(36) }; });
     state.libArtists = newItems.concat(state.libArtists);
     reRender(node);
-    window.API.ingestArtists(names).then(function() {
+    window.API.ingestArtists(names).then(function(res) {
+      if (res.error === "free_limit_reached") {
+        BR.toast("Upgrade to Pro", "Free accounts limited to 10 artists + labels. Upgrade for unlimited tracking.", "warn");
+        window.API.startCheckout().then(function(r) { if (r.url) window.location.href = r.url; });
+        loadFromAPI(node);
+        if (onDone) onDone();
+        return;
+      }
       loadFromAPI(node); BR.persist();
       BR.toast("Imported", names.length + " artists", "ok");
       if (onDone) onDone();
@@ -289,8 +296,11 @@
   }
 
   function reRender(node) {
-    var al = node.querySelector('.lib-list[data-kind="artist"]'); if (al) al.outerHTML = colHTML(state.libArtists, "artist");
-    var ll = node.querySelector('.lib-list[data-kind="label"]'); if (ll) ll.outerHTML = colHTML(state.libLabels, "label");
+    var scope = (node && node.isConnected) ? node : document;
+    var al = scope.querySelector('.lib-list[data-kind="artist"]') || document.querySelector('.lib-list[data-kind="artist"]');
+    if (al) al.outerHTML = colHTML(state.libArtists, "artist");
+    var ll = scope.querySelector('.lib-list[data-kind="label"]') || document.querySelector('.lib-list[data-kind="label"]');
+    if (ll) ll.outerHTML = colHTML(state.libLabels, "label");
     bindRows(node); filterLists(node);
     var artCt = document.querySelector("#libArtCt"); if (artCt) artCt.textContent = state.libArtists.length;
     var tot = document.querySelector("#libCount"); if (tot) tot.textContent = state.libArtists.length + state.libLabels.length;
