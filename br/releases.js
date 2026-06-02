@@ -70,14 +70,20 @@
     var date = rel.releaseDate || rel.release_date || "";
     var type = rel.releaseType || rel.release_type || "Album";
     var artist = rel.artistName || rel.artist_name || "";
+    var label = rel.label || "";
     var isNew = rel.isNew && !state.dismissed.has(rel.id);
+    var showLabel = label && label.toLowerCase() !== artist.toLowerCase();
     return '<div class="rel-card' + (isNew ? " rel-card-new" : "") + '" data-id="' + rel.id + '" style="animation-delay:' + ((idx % 5) * 40) + 'ms">' +
       artHTML(rel) +
       (isNew ? '<span class="rel-new"></span>' : '') +
       '<div class="rel-acts"><button class="rel-act rel-del" title="Dismiss release">' + (IC.x || "×") + '</button></div>' +
       '<div class="rel-srcs">' + sourceBadge(rel) + '</div>' +
-      '<div class="rel-strip"><div class="a">' + esc(artist) + '</div><div class="t">' + esc(rel.title) + '</div><div class="d">' + date + (type ? ' · ' + type : '') + '</div></div>' +
-      '<div class="rel-cap"><div class="a">' + esc(artist) + '</div><div class="t">' + esc(rel.title) + '</div></div>' +
+      '<div class="rel-strip"><div class="a">' + esc(artist) + '</div><div class="t">' + esc(rel.title) + '</div>' +
+        (showLabel ? '<div class="l mono">' + esc(label) + '</div>' : '') +
+        '<div class="d">' + date + (type ? ' · ' + type : '') + '</div></div>' +
+      '<div class="rel-cap"><div class="a">' + esc(artist) + '</div><div class="t">' + esc(rel.title) + '</div>' +
+        (showLabel ? '<div class="l mono">' + esc(label) + '</div>' : '') +
+      '</div>' +
     '</div>';
   }
 

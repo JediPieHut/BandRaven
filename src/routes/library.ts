@@ -366,8 +366,16 @@ library.post("/library/artists/:id/sync", async (c) => {
     if (existingKeys.has(key)) continue;
     const links = r.deepLinks as Record<string, string>;
     let coverUrl = r.coverUrl;
-    if (!coverUrl && links.bandcamp) {
-      try { const art = await resolveBandcampEmbed(links.bandcamp); if (art.coverArt) coverUrl = art.coverArt; } catch {}
+    // Resolve Bandcamp album page for cover art, album ID, and credited artist
+    if (links.bandcamp) {
+      try {
+        const embed = await resolveBandcampEmbed(links.bandcamp);
+        if (!coverUrl && embed.coverArt) coverUrl = embed.coverArt;
+        if (embed.albumId && !links.bc_album_id) links.bc_album_id = embed.albumId;
+        if (embed.artistName && r.artistName === artist.name) {
+          r.artistName = embed.artistName;
+        }
+      } catch {}
     }
     // Backfill Bandcamp embed link if not already present
     if (!links.bandcamp) {
@@ -731,19 +739,21 @@ async function processReleases(userId: string, artists: any[], monthsBack: numbe
           } catch { /* non-fatal */ }
         }
 
-        if (!coverUrl) {
-          if (links.bandcamp) {
-            try {
-              const { coverArt, albumId } = await resolveBandcampEmbed(links.bandcamp);
-              if (coverArt) coverUrl = coverArt;
-              if (albumId && !links.bc_album_id) links.bc_album_id = albumId;
-            } catch { /* non-fatal */ }
-          } else if (links.discogs) {
-            try {
-              const art = await fetchDiscogsReleaseArtwork(links.discogs);
-              if (art) coverUrl = art;
-            } catch { /* non-fatal */ }
-          }
+        // Resolve Bandcamp album page for cover art, album ID, and credited artist
+        if (links.bandcamp) {
+          try {
+            const embed = await resolveBandcampEmbed(links.bandcamp);
+            if (!coverUrl && embed.coverArt) coverUrl = embed.coverArt;
+            if (embed.albumId && !links.bc_album_id) links.bc_album_id = embed.albumId;
+            if (embed.artistName && r.artistName === artist.name) {
+              r.artistName = embed.artistName;
+            }
+          } catch { /* non-fatal */ }
+        } else if (!coverUrl && links.discogs) {
+          try {
+            const art = await fetchDiscogsReleaseArtwork(links.discogs);
+            if (art) coverUrl = art;
+          } catch { /* non-fatal */ }
         }
 
         await db.insert(releases).values({
@@ -862,6 +872,16 @@ library.post("/library/labels/:id/sync", async (c) => {
     const key = r.title.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g,"");
     if (existingKeys.has(key)) continue;
     const links = r.deepLinks as Record<string, string>;
+    // Resolve credited artist name from Bandcamp album page
+    if (links.bandcamp && r.artistName === label.name) {
+      try {
+        const embed = await resolveBandcampEmbed(links.bandcamp);
+        if (embed.artistName && embed.artistName !== label.name) {
+          r.artistName = embed.artistName;
+        }
+        if (embed.albumId && !links.bc_album_id) links.bc_album_id = embed.albumId;
+      } catch {}
+    }
     await db.insert(releases).values({
       id: crypto.randomUUID(), userId,
       artistName: r.artistName, title: r.title,

@@ -343,7 +343,7 @@ export async function searchBandcampBands(
  */
 async function fetchBandcampBandDiscography(
   artistName: string
-): Promise<{ bandRootUrl: string; items: any[] } | null> {
+): Promise<{ bandRootUrl: string; bandName: string; items: any[] } | null> {
   const artistNorm = norm(artistName);
   try {
     const searchRes = await fetch(
@@ -373,7 +373,7 @@ async function fetchBandcampBandDiscography(
     );
     if (!detailRes.ok) return null;
     const detail = await detailRes.json() as { discography?: any[] };
-    return { bandRootUrl, items: detail.discography ?? [] };
+    return { bandRootUrl, bandName: band.name as string, items: detail.discography ?? [] };
   } catch {
     return null;
   }
@@ -493,7 +493,7 @@ export async function searchBandcampReleases(artistName: string, monthsBack = DE
           releaseType: (item.item_type === "track" ? "Single" : "Album") as string,
           source: "bandcamp",
           coverUrl,
-          label: null,
+          label: (disc.bandName && norm(disc.bandName) !== norm(artistName)) ? disc.bandName : null,
           genre: null,
           deepLinks: {
             ...(albumUrl ? { bandcamp: albumUrl } : {}),
@@ -511,16 +511,17 @@ export async function searchBandcampReleases(artistName: string, monthsBack = DE
 
 // ── Bandcamp embed resolution (lazy, when we have URL but no ID) ──
 
-export async function resolveBandcampEmbed(bandcampUrl: string): Promise<{ albumId: string | null; coverArt: string | null }> {
+export async function resolveBandcampEmbed(bandcampUrl: string): Promise<{ albumId: string | null; coverArt: string | null; artistName: string | null }> {
   try {
     const res = await fetch(bandcampUrl, {
       headers: { "User-Agent": UA },
       signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) return { albumId: null, coverArt: null };
+    if (!res.ok) return { albumId: null, coverArt: null, artistName: null };
     const html = await res.text();
 
     let albumId: string | null = null;
+    let artistName: string | null = null;
 
     // twitter:player URL contains album=ID
     const playerRe = /<meta[^>]+property=["']twitter:player["'][^>]+content=["']([^"']+)["']/i;
@@ -537,14 +538,22 @@ export async function resolveBandcampEmbed(bandcampUrl: string): Promise<{ album
       if (dm) albumId = dm[1];
     }
 
+    // og:title always has format "Title, by Artist Name" on album pages
+    const ogTitle = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)
+      ?? html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i);
+    if (ogTitle) {
+      const idx = ogTitle[1].lastIndexOf(", by ");
+      if (idx > 0) artistName = ogTitle[1].slice(idx + 5).trim();
+    }
+
     // og:image for cover art
     const ogImg = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
       ?? html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
     const coverArt = ogImg ? ogImg[1] : null;
 
-    return { albumId, coverArt };
+    return { albumId, coverArt, artistName };
   } catch {
-    return { albumId: null, coverArt: null };
+    return { albumId: null, coverArt: null, artistName: null };
   }
 }
 
