@@ -76,11 +76,16 @@
         '</div>' +
         '<div class="lib-split">' +
           '<div><div class="lib-col-head"><div><h2>Artists<span class="ct" id="libArtCt">' + state.libArtists.length + '</span></h2></div>' +
-            '<button class="btn btn-sm btn-ghost" id="libSortArt" style="font-family:var(--mono);font-size:11px">' + (state._libSort === "za" ? "Z\u2192A" : "A\u2192Z") + '</button></div>' +
-            '<div class="lib-add" data-kind="artist"><button class="lib-add-btn">' + IC.plus + '</button><div class="lib-add-input"><input class="input" placeholder="Add an artist — press Enter" /></div></div>' +
+            '<div style="display:flex;align-items:center;gap:6px">' +
+            '<input class="input" id="libAddArtistInput" placeholder="Add artist" style="width:120px;height:28px;font-size:11px;padding:0 6px" />' +
+            '<button class="btn btn-sm" id="libAddArtistBtn" style="font-size:14px;line-height:1;padding:0 6px">' + IC.plus + '</button>' +
+            '<button class="btn btn-sm btn-ghost" id="libSortArt" style="font-family:var(--mono);font-size:11px">' + (state._libSort === "za" ? "Z\u2192A" : "A\u2192Z") + '</button></div>'
             colHTML(state.libArtists, "artist") + '</div>' +
           '<div><div class="lib-col-head"><div><h2>Labels<span class="ct" id="libLblCt">' + state.libLabels.length + '</span></h2></div></div>' +
-            '<div class="lib-add" data-kind="label"><button class="lib-add-btn">' + IC.plus + '</button><div class="lib-add-input"><input class="input" placeholder="Add a label" /></div></div>' +
+            '<div style="display:flex;align-items:center;gap:6px">' +
+            '<input class="input" id="libAddLabelInput" placeholder="Add label" style="width:120px;height:28px;font-size:11px;padding:0 6px" />' +
+            '<button class="btn btn-sm" id="libAddLabelBtn" style="font-size:14px;line-height:1;padding:0 6px">' + IC.plus + '</button></div>' +
+            '' + +
             colHTML(state.libLabels, "label") + '</div>' +
         '</div></div>' +
       '<div class="bulkbar" id="bulkbar"><span class="ct"><span id="bulkCt">0</span> selected</span><span class="sep"></span>' +
@@ -197,22 +202,48 @@
   function listFor(k) { return k === "artist" ? state.libArtists : state.libLabels; }
 
   function bindAdd(node) {
-    $$(".lib-add", node).forEach(function(add) {
-      var btn = add.querySelector(".lib-add-btn"), input = add.querySelector("input");
-      btn.onclick = function() { add.classList.toggle("open"); if (add.classList.contains("open")) setTimeout(function() { input.focus(); }, 60); };
-      input.onkeydown = function(e) {
-        if (e.key === "Enter" && input.value.trim()) {
-          var kind = add.dataset.kind;
-          if (kind === "artist") { ingest([input.value.trim()], node); }
-          else { listFor(kind).unshift({ name: input.value.trim(), status: "unmatched", matchedLinks: {} }); reRender(node); BR.persist(); }
-          input.value = ""; add.classList.remove("open");
+    var ai = node.querySelector("#libAddArtistInput");
+    var ab = node.querySelector("#libAddArtistBtn");
+    if (ai && ab) {
+      var addA = function() {
+        var n = ai.value.trim();
+        if (!n || state.libArtists.some(function(i) { return i.name.toLowerCase() === n.toLowerCase(); })) {
+          if (n) BR.toast("Duplicate", n + " already in your library", "warn"); return;
         }
+        ai.value = "";
+        window.API.ingestArtists([n]).then(function(res) {
+          if (res.error === "free_limit_reached") {
+            BR.toast("Upgrade to Pro", "Free limited to 10.", "warn");
+            window.API.startCheckout().then(function(r) { if (r.url) window.location.href = r.url; });
+            return;
+          }
+          if (res.added) window.API.syncArtists().catch(function() {});
+          BR.toast("Artist added", n, "ok"); reRender(node); BR.renderRail();
+        }).catch(function() { BR.toast("Error", "Could not add " + n, "err"); });
       };
-    });
-  }
-
-  var lastIdx = null;
-  function bindRows(node) {
+      ab.onclick = addA; ai.onkeydown = function(e) { if (e.key === "Enter") addA(); };
+    }
+    var li = node.querySelector("#libAddLabelInput");
+    var lb = node.querySelector("#libAddLabelBtn");
+    if (li && lb) {
+      var addL = function() {
+        var n = li.value.trim();
+        if (!n || state.libLabels.some(function(i) { return i.name.toLowerCase() === n.toLowerCase(); })) {
+          if (n) BR.toast("Duplicate", n + " already", "warn"); return;
+        }
+        li.value = "";
+        window.API.ingestLabels([n]).then(function(res) {
+          if (res.error === "free_limit_reached") {
+            BR.toast("Upgrade to Pro", "Free limited to 10.", "warn");
+            window.API.startCheckout().then(function(r) { if (r.url) window.location.href = r.url; });
+            return;
+          }
+          BR.toast("Label added", n, "ok"); reRender(node); BR.renderRail();
+        }).catch(function() { BR.toast("Error", "Could not add " + n, "err"); });
+      };
+      lb.onclick = addL; li.onkeydown = function(e) { if (e.key === "Enter") addL(); };
+    }
+  } function bindRows(node) {
     $$(".lib-row", node).forEach(function(row) {
       row.onclick = function(e) {
         if (e.target.closest("input") || e.target.closest("button") || e.target.closest("a")) return;
