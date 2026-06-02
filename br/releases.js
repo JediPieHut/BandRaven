@@ -453,11 +453,16 @@
       '<div class="fade"></div><button class="sheet-close" id="sheetClose">' + IC.x + '</button></div>' +
       '<div class="sheet-body">' +
         '<div class="sheet-titleblock">' +
-          '<p class="eyebrow">' + esc(rel.label || "") + (rel.releaseType ? ' · ' + rel.releaseType : '') + '</p>' +
-          '<h2>' + esc(rel.title) + '</h2>' +
-          '<div class="by">' + esc(rel.artistName || rel.artist_name || "") + '</div>' +
+          '<p class="eyebrow">' +
+            esc(rel.artistName || rel.artist_name || "") +
+            ' · ' + esc(rel.title) +
+            (rel.label ? ' · ' + esc(rel.label) : '') +
+          '</p>' +
         '</div>' +
-        '<div class="sheet-loading" style="display:flex;align-items:center;gap:8px;color:var(--text-4);font-size:13px;padding:8px 0">' +
+        '<div class="sheet-meta">' +
+          (rel.releaseDate || rel.release_date ? '<span class="chip mono">' + esc(rel.releaseDate || rel.release_date) + '</span>' : '') +
+        '</div>' +
+        '<div style="display:flex;align-items:center;gap:8px;color:var(--text-4);font-size:13px;padding:var(--s3) var(--s4)">' +
           '<span class="spin" style="width:14px;height:14px;border:2px solid var(--line-3);border-top-color:var(--accent);border-radius:50%;display:inline-block;animation:spin 700ms linear infinite"></span>' +
           'Loading…' +
         '</div>' +
@@ -530,6 +535,10 @@
     if (bandcampUrl) sourceChips.push('<span class="chip mono">Bandcamp</span>');
     if (!sourceChips.length) sourceChips.push('<span class="chip mono">' + esc(rel.source || "?") + '</span>');
 
+    var artistName = esc(rel.artistName || rel.artist_name || "");
+    var labelName = esc(rel.label || "");
+    var releaseTitle = esc(rel.title);
+
     var html =
       '<div class="sheet-hero">' + artHTML(rel, "") +
         '<div class="fade"></div>' +
@@ -538,45 +547,75 @@
       '<div class="sheet-body">' +
         '<div class="sheet-titleblock">' +
           '<p class="eyebrow">' +
-            esc(rel.label || "") +
-            (rel.releaseType ? (rel.label ? ' · ' : '') + esc(rel.releaseType) : '') +
-            (rel.genre ? ' · ' + esc(rel.genre) : '') +
+            '<a id="eyebrowArtist">' + artistName + '</a>' +
+            ' · ' + releaseTitle +
+            (rel.label ? ' · <a id="eyebrowLabel">' + labelName + '</a>' : '') +
           '</p>' +
-          '<h2>' + esc(rel.title) + '</h2>' +
-          '<div class="by is-link" id="sheetArtistLink">' + esc(rel.artistName || rel.artist_name || "") + '<span class="by-chev">' + (IC.chevR || "") + '</span></div>' +
         '</div>' +
-        '<div class="sheet-meta">' +
-          (date ? '<span class="chip mono">' + esc(date) + '</span>' : '') +
-          sourceChips.join("") +
+        '<div class="sheet-follow">' +
+          '<button class="btn btn-sm btn-ghost" id="sheetFollowArtist">' + (IC.plus || "+") + ' Follow artist</button>' +
+          (rel.label ? '<button class="btn btn-sm btn-ghost" id="sheetFollowLabel">' + (IC.plus || "+") + ' Follow label</button>' : '') +
         '</div>' +
         actionHTML +
-        // Deep links row
         '<div class="sheet-links">' +
           (appleUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(appleUrl) + '" target="_blank">' + (IC.apple || "") + ' Apple Music</a>' : "") +
           (bandcampUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(bandcampUrl) + '" target="_blank">' + (IC.bandcamp || "") + ' Bandcamp</a>' : "") +
           (discogsUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(discogsUrl) + '" target="_blank">' + (IC.discogs || "") + ' Discogs</a>' : "") +
           (beatportUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(beatportUrl) + '" target="_blank"><span style="font-size:11px">BP</span> Beatport</a>' : "") +
         '</div>' +
-        tracksHTML +
-        // Dismiss button
-        '<div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--line)">' +
-          '<button class="btn btn-sm btn-ghost" id="sheetDismiss">' + (IC.x || "×") + ' Dismiss release</button>' +
-          (rel.artistId ? '<button class="btn btn-sm btn-ghost" id="sheetUnfollow" style="color:var(--err);margin-left:auto">' + (IC.x || "×") + ' Unfollow artist</button>' : "") +
+        '<div class="sheet-foot">' +
+          '<button class="btn btn-sm btn-ghost" id="sheetDismiss">' + (IC.x || "×") + ' Dismiss</button>' +
+          (rel.artistId ? '<button class="btn btn-sm btn-ghost" id="sheetUnfollow" style="color:var(--err)">' + (IC.x || "×") + ' Unfollow</button>' : "") +
         '</div>' +
+        tracksHTML +
       '</div>';
 
     sheet.innerHTML = html;
     document.getElementById("sheetClose").onclick = BR.closeSheet;
     document.getElementById("scrim").onclick = BR.closeSheet;
 
-    // Artist name → discography page
-    var artistLink = document.getElementById("sheetArtistLink");
-    if (artistLink) artistLink.onclick = function() {
+    // Eyebrow artist → discography page
+    var ea = document.getElementById("eyebrowArtist");
+    if (ea) ea.onclick = function(e) {
+      e.preventDefault();
       var nm = rel.artistName || rel.artist_name || "";
       state._artist = { id: rel.artistId || "", name: nm, matchedName: nm, genre: rel.genre || "", artwork: rel.coverUrl || rel.cover_url || "" };
       state._artistId = rel.artistId || "";
       BR.closeSheet();
       BR.goTo("artist");
+    };
+
+    // Eyebrow label → for now shows a toast; future: label page
+    var el = document.getElementById("eyebrowLabel");
+    if (el) el.onclick = function(e) {
+      e.preventDefault();
+      var lbl = rel.label || "";
+      BR.toast("Label", lbl, "");
+    };
+
+    // Follow artist button
+    var fa = document.getElementById("sheetFollowArtist");
+    if (fa) fa.onclick = function() {
+      var nm = rel.artistName || rel.artist_name || "";
+      var already = state.libArtists.some(function(a) { return a.name.toLowerCase() === nm.toLowerCase(); });
+      if (already) { BR.toast("Already following", nm + " is in your library", ""); return; }
+      window.API.ingestArtists([nm]).then(function() {
+        state.libArtists.unshift({ name: nm, status: "unmatched", matchedLinks: {} });
+        BR.persist(); BR.renderRail();
+        BR.toast("Following", nm + " added to your library", "ok");
+      }).catch(function() { BR.toast("Error", "Could not follow artist", "err"); });
+    };
+
+    // Follow label button
+    var fl = document.getElementById("sheetFollowLabel");
+    if (fl) fl.onclick = function() {
+      var lbl = rel.label || "";
+      var already = state.libLabels.some(function(l) { return l.name.toLowerCase() === lbl.toLowerCase(); });
+      if (already) { BR.toast("Already following", lbl + " is in your library", ""); return; }
+      var lblEntry = { id: "lbl_" + Date.now().toString(36), name: lbl, status: "unmatched", matchedLinks: {} };
+      state.libLabels.unshift(lblEntry);
+      BR.persist(); BR.renderRail();
+      BR.toast("Following", lbl + " added to your library", "ok");
     };
 
     // Route the embedded player into the persistent dock so it survives the card
