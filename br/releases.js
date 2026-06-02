@@ -279,7 +279,7 @@
                 '<input class="input" id="relSearch" placeholder="Search catalog..." />' +
               '</div>' +
             '</div>' +
-            '<div class="rel-header-right">' +
+            '<div class="rel-header-right"><button class="btn btn-sm btn-ghost" id="relAddFromSearch" style="display:none;white-space:nowrap;font-size:11px"> + Add</button>' +
               '<button class="btn btn-primary btn-sm" id="relSyncBtn">' +
                 '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
                 '<span class="sync-label">Check for new music</span>' +
@@ -322,14 +322,40 @@
       var search = $("#relSearch", node);
       if (search) search.oninput = function() {
         var q = search.value.toLowerCase();
-        $$(".rel-card", node).forEach(function(c) {
+        var addBtn = node.querySelector("#relAddFromSearch");
+        if (addBtn) addBtn.style.display = q ? "" : "none";
+        $(".rel-card", node).forEach(function(c) {
           var a = (c.querySelector(".a") || {}).textContent || "";
           c.style.display = (!q || a.toLowerCase().indexOf(q) >= 0) ? "" : "none";
         });
         // hide empty groups
-        $$(".rel-group", node).forEach(function(g) {
-          var visible = $$(".rel-card", g).some(function(c) { return c.style.display !== "none"; });
+        $(".rel-group", node).forEach(function(g) {
+          var visible = $(".rel-card", g).some(function(c) { return c.style.display !== "none"; });
           g.style.display = visible ? "" : "none";
+        });
+      };
+
+      var addBtn = node.querySelector("#relAddFromSearch");
+      if (addBtn) addBtn.onclick = function() {
+        var inp = node.querySelector("#relSearch");
+        if (!inp) return;
+        var q = inp.value.trim();
+        if (!q) return;
+        addBtn.disabled = true;
+        addBtn.innerHTML = "\u2026";
+        window.API.ingestArtists([q]).then(function(res) {
+          if (res.error === "free_limit_reached") { handleLimitReached(); return; }
+          BR.toast("Added", q + " added" + (res.added > 0 ? "" : " (exists)"), res.added > 0 ? "ok" : "");
+          inp.value = "";
+          addBtn.style.display = "none";
+          addBtn.disabled = false;
+          addBtn.innerHTML = " + Add";
+          if (res.added > 0) window.API.syncArtists().catch(function() {});
+          BR.renderRail();
+        }).catch(function() {
+          BR.toast("Error", "Could not add " + q, "err");
+          addBtn.disabled = false;
+          addBtn.innerHTML = " + Add";
         });
       };
 
@@ -726,10 +752,7 @@
           (rel.label ? '<button class="btn btn-sm" id="sheetFollowLabel">' + (IC.plus || "+") + ' Follow label</button>' : '') +
         '</div>' +
         actionHTML +
-        '<div id="sheetListen" style="display:none;margin-bottom:var(--s2);padding:var(--s2) var(--s2);background:var(--surface-2);border-radius:var(--r-sm);border:1px solid var(--accent-line)">' +
-          '<span style="font-size:11px;color:var(--text-2);font-family:var(--mono)">Another release is playing \u2014 </span>' +
-          '<button class="btn btn-sm btn-primary" style="margin-left:6px">' + IC.play + ' Listen instead</button>' +
-        '</div>' +
+        
         '<div class="sheet-links">' +
           (appleUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(appleUrl) + '" target="_blank">' + (IC.apple || "") + ' Apple Music</a>' : "") +
           (bandcampUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(bandcampUrl) + '" target="_blank">' + (IC.bandcamp || "") + ' Bandcamp</a>' : "") +
@@ -759,41 +782,7 @@
       BR.player.syncOpen(rel.id);
     }
 
-    // "Listen instead" button — swap the sheet player iframe and update dock
-    var listenBtn = document.getElementById("sheetListen");
-    if (listenBtn) {
-      var activePlayback = BR.player.cur && (BR.player.engaged || BR.player.playing);
-      var isCurrent = BR.player.cur && BR.player.cur.id === rel.id;
-      if (activePlayback && !isCurrent && playerHTML) {
-        listenBtn.style.display = "";
-        listenBtn.querySelector("button").onclick = function() {
-          var wrap = document.getElementById("sheetPlayerWrap");
-          if (wrap) wrap.innerHTML = playerHTML;
-          // Update dock metadata
-          BR.player.cur = {
-            id: rel.id, kind: "embed",
-            artist: rel.artistName || rel.artist_name || "",
-            title: rel.title || "",
-            cover: rel.coverUrl || rel.cover_url || null,
-            track: "",
-          };
-          BR.player.engaged = false; BR.player.playing = false;
-          BR.player.renderMeta();
-          BR.player.show();
-          listenBtn.style.display = "none";
-        };
-      }
-    }
-    var ea = document.getElementById("eyebrowArtist");
-    if (ea) ea.onclick = function(e) {
-      e.preventDefault();
-      var nm = rel.artistName || rel.artist_name || "";
-      state._artist = { id: rel.artistId || "", name: nm, matchedName: nm, genre: rel.genre || "", artwork: rel.coverUrl || rel.cover_url || "" };
-      state._artistId = rel.artistId || "";
-      BR.closeSheet();
-      BR.goTo("artist");
-    };
-
+    
     // Eyebrow label → for now shows a toast; future: label page
     var el = document.getElementById("eyebrowLabel");
     if (el) el.onclick = function(e) {

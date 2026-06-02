@@ -323,12 +323,14 @@
         e.stopPropagation();
         var id = delBtn.dataset.id;
         if (!id) return;
-        var artist = state.libArtists.find(function(a) { return a.id === id; });
-        var name = artist ? artist.name : "this artist";
-        if (!confirm("Delete " + name + "? All releases for this artist will be removed.")) return;
-        window.API.deleteArtists([id]).then(function() {
-          state.libArtists = state.libArtists.filter(function(a) { return a.id !== id; });
-          state.libLabels = state.libLabels.filter(function(l) { return l.id !== id; });
+        var key = row.dataset.key || "";
+        var isLabel = key.indexOf("label:") === 0;
+        var item = isLabel ? state.libLabels.find(function(l) { return l.id === id; }) : state.libArtists.find(function(a) { return a.id === id; });
+        var name = item ? item.name : "this item";
+        if (!confirm("Delete " + name + "? ")) return;
+        (isLabel ? window.API.deleteLabels([id]) : window.API.deleteArtists([id])).then(function() {
+          if (isLabel) state.libLabels = state.libLabels.filter(function(l) { return l.id !== id; });
+          else state.libArtists = state.libArtists.filter(function(a) { return a.id !== id; });
           reRender(node); BR.persist();
           BR.toast("Deleted", name, "ok");
         }).catch(function() { BR.toast("Error", "Could not delete", "err"); });
