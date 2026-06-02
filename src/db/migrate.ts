@@ -11,6 +11,21 @@ export async function migrate() {
         display_name VARCHAR(128) NOT NULL,
         password_hash TEXT NOT NULL,
         is_admin BOOLEAN NOT NULL DEFAULT false,
+        avatar_url TEXT,
+        two_factor_secret TEXT,
+        two_factor_enabled BOOLEAN NOT NULL DEFAULT false,
+        two_factor_verified_at TIMESTAMPTZ,
+        webauthn_challenge TEXT,
+        apple_disconnected BOOLEAN NOT NULL DEFAULT false,
+        apple_user_token TEXT,
+        apple_user_token_expires TIMESTAMPTZ,
+        subscription_status TEXT NOT NULL DEFAULT 'free',
+        applied_discount_code TEXT,
+        preferences JSONB,
+        password_reset_token TEXT,
+        password_reset_expires TIMESTAMPTZ,
+        stripe_customer_id TEXT,
+        stripe_subscription_id TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
       CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users (LOWER(email));
@@ -114,12 +129,28 @@ export async function migrate() {
       CREATE INDEX IF NOT EXISTS idx_catalog_title_norm ON release_catalog(title_normalized);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_catalog_artist_title ON release_catalog(artist_normalized, title_normalized);
 
+      CREATE TABLE IF NOT EXISTS passkeys (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        credential_id TEXT NOT NULL,
+        public_key TEXT NOT NULL,
+        counter INTEGER NOT NULL DEFAULT 0,
+        device_name TEXT,
+        aaguid TEXT,
+        transports TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_used_at TIMESTAMPTZ
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_passkeys_cred_id ON passkeys(credential_id);
+      CREATE INDEX IF NOT EXISTS idx_passkeys_user ON passkeys(user_id);
+
       -- Add columns that may be missing on older deployments (CREATE TABLE IF NOT EXISTS won't add them)
       ALTER TABLE releases ADD COLUMN IF NOT EXISTS am_embed_url TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_secret TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT false;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_verified_at TIMESTAMPTZ;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS webauthn_challenge TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS apple_disconnected BOOLEAN NOT NULL DEFAULT false;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_status TEXT NOT NULL DEFAULT 'free';
       ALTER TABLE users ADD COLUMN IF NOT EXISTS applied_discount_code TEXT;

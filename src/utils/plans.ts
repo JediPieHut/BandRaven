@@ -1,0 +1,64 @@
+export const PLANS = {
+  free: {
+    maxArtists: 10,
+    maxLabels: 2,
+    maxPurchaseItems: 10,
+    releaseLookbackDays: 30,
+    maxReleasesShown: 25,
+    autoSync: false,
+    appleMusicWrite: false,
+    bulkExport: false,
+  },
+  beta: {
+    maxArtists: Infinity,
+    maxLabels: Infinity,
+    maxPurchaseItems: Infinity,
+    releaseLookbackDays: 365,
+    maxReleasesShown: Infinity,
+    autoSync: true,
+    appleMusicWrite: true,
+    bulkExport: true,
+  },
+  pro: {
+    maxArtists: Infinity,
+    maxLabels: Infinity,
+    maxPurchaseItems: Infinity,
+    releaseLookbackDays: 365,
+    maxReleasesShown: Infinity,
+    autoSync: true,
+    appleMusicWrite: true,
+    bulkExport: true,
+  },
+} as const;
+
+export type PlanKey = keyof typeof PLANS;
+
+export function getPlan(status: string) {
+  return PLANS[(status as PlanKey)] ?? PLANS.free;
+}
+
+export interface PlanLimits {
+  maxArtists: number | null;
+  maxLabels: number | null;
+  maxPurchaseItems: number | null;
+  releaseLookbackDays: number;
+  maxReleasesShown: number | null;
+  autoSync: boolean;
+  appleMusicWrite: boolean;
+  bulkExport: boolean;
+}
+
+export function getPlanLimits(status: string): PlanLimits {
+  const p = getPlan(status);
+  const toNull = (v: number) => (v === Infinity ? null : v);
+  return {
+    maxArtists: toNull(p.maxArtists),
+    maxLabels: toNull(p.maxLabels),
+    maxPurchaseItems: toNull(p.maxPurchaseItems),
+    releaseLookbackDays: p.releaseLookbackDays,
+    maxReleasesShown: toNull(p.maxReleasesShown),
+    autoSync: p.autoSync,
+    appleMusicWrite: p.appleMusicWrite,
+    bulkExport: p.bulkExport,
+  };
+}

@@ -5,7 +5,8 @@ import crypto from "node:crypto";
 import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases, releaseCatalog, libraryLabels } from "../db/schema.js";
-import { eq, and, desc, inArray, gte, isNotNull } from "drizzle-orm";
+import { eq, and, desc, inArray, gte, isNotNull, sql } from "drizzle-orm";
+import { getPlan } from "../utils/plans.js";
 import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, searchDiscogsLabels, fetchBandcampBandDiscography, UA, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 
@@ -77,10 +78,18 @@ const ingestSchema = z.object({ names: z.string().min(1).max(50000) });
 
 library.post("/library/artists/ingest", zValidator("json", ingestSchema), async (c) => {
   const userId = c.var.userId;
+  const user = c.var.user as any;
+  const plan = getPlan(user.subscriptionStatus || "free");
   const { names } = c.req.valid("json");
   const rawNames = names.split(/[\n,]+/).map((s: string) => s.trim()).filter(Boolean);
 
+  const currentRes = await db.select({ count: sql<number>`count(*)`.as("count") })
+    .from(watchlistArtists)
+    .where(eq(watchlistArtists.userId, userId));
+  const current = Number((currentRes[0] as any)?.count || 0);
+
   let added = 0;
+  let limitHit = false;
   for (const name of rawNames) {
     const normalized = normalizedName(name);
     if (!normalized) continue;
@@ -92,6 +101,11 @@ library.post("/library/artists/ingest", zValidator("json", ingestSchema), async 
 
     if (existing) continue;
 
+    if (plan.maxArtists !== Infinity && (current + added) >= plan.maxArtists) {
+      limitHit = true;
+      break;
+    }
+
     await db.insert(watchlistArtists).values({
       id: crypto.randomUUID(),
       userId,
@@ -101,6 +115,9 @@ library.post("/library/artists/ingest", zValidator("json", ingestSchema), async 
     added++;
   }
 
+  if (limitHit) {
+    return c.json({ ok: true, added, error: "artist_limit_reached", max: plan.maxArtists === Infinity ? null : plan.maxArtists }, 403);
+  }
   return c.json({ ok: true, added });
 });
 
@@ -440,6 +457,9 @@ library.post("/library/artists/:id/sync", async (c) => {
 /* ── GET /library/releases ──────────────────── */
 library.get("/library/releases", async (c) => {
   const userId = c.var.userId;
+  const user = c.var.user as any;
+  const plan = getPlan(user.subscriptionStatus || "free");
+  const max = plan.maxReleasesShown || 200;
   // Honor the user's sync window (Settings › Library › Sync Window).
   const cutoffStr = cutoffString(clampMonths(c.req.query("months")));
   const result = await db.select().from(releases)
@@ -450,7 +470,7 @@ library.get("/library/releases", async (c) => {
       gte(releases.releaseDate, cutoffStr)
     ))
     .orderBy(desc(releases.releaseDate))
-    .limit(200);
+    .limit(max);
   return c.json({ releases: result });
 });
 
@@ -953,9 +973,18 @@ const ingestLabelSchema = z.object({ names: z.string().min(1).max(50000) });
 
 library.post("/library/labels/ingest", zValidator("json", ingestLabelSchema), async (c) => {
   const userId = c.var.userId;
+  const user = c.var.user as any;
+  const plan = getPlan(user.subscriptionStatus || "free");
   const { names } = c.req.valid("json");
   const rawNames = names.split(/[\n,]+/).map((s: string) => s.trim()).filter(Boolean);
+
+  const currentRes = await db.select({ count: sql<number>`count(*)`.as("count") })
+    .from(libraryLabels)
+    .where(eq(libraryLabels.userId, userId));
+  const current = Number((currentRes[0] as any)?.count || 0);
+
   let added = 0;
+  let limitHit = false;
   for (const name of rawNames) {
     const normalized = normalizedName(name);
     if (!normalized) continue;
@@ -964,6 +993,12 @@ library.post("/library/labels/ingest", zValidator("json", ingestLabelSchema), as
       .where(and(eq(libraryLabels.userId, userId), eq(libraryLabels.normalizedName, normalized)))
       .limit(1);
     if (existing) continue;
+
+    if (plan.maxLabels !== Infinity && (current + added) >= plan.maxLabels) {
+      limitHit = true;
+      break;
+    }
+
     const match = await matchLabelIdentity(name);
     await db.insert(libraryLabels).values({
       id: crypto.randomUUID(), userId, name, normalizedName: normalized,
@@ -975,6 +1010,10 @@ library.post("/library/labels/ingest", zValidator("json", ingestLabelSchema), as
       matchedLinks: match.matchedLinks,
     });
     added++;
+  }
+
+  if (limitHit) {
+    return c.json({ ok: true, added, error: "label_limit_reached", max: plan.maxLabels === Infinity ? null : plan.maxLabels }, 403);
   }
   return c.json({ ok: true, added });
 });

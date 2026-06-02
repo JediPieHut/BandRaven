@@ -37,6 +37,33 @@ window.BR = (function () {
 
   const pages = {}; // filled by page modules
 
+  // Upgrade page (Go Pro) — dedicated route, shown in rail only for free users
+  pages.upgrade = {
+    render: function() {
+      return '<div class="wrap">' +
+        '<div class="page-head"><div><p class="eyebrow">Support the radar</p><h1>Go <i>Pro</i></h1></div></div>' +
+        '<div class="card" style="padding:20px;max-width:720px">' +
+          '<p style="margin:0 0 12px">Free keeps the essentials for focused tracking. Pro removes every limit so you can follow the music that matters without compromise.</p>' +
+          '<table style="width:100%;margin:12px 0 16px;font-size:13px;border-collapse:collapse">' +
+            '<tr style="border-bottom:1px solid var(--line)"><th style="text-align:left;padding:4px 6px"></th><th style="padding:4px 6px;text-align:center">Free</th><th style="padding:4px 6px;text-align:center;color:var(--accent)">Pro — $6/mo</th></tr>' +
+            '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Artists tracked</td><td style="padding:4px 6px;text-align:center">10</td><td style="padding:4px 6px;text-align:center">Unlimited</td></tr>' +
+            '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Labels tracked</td><td style="padding:4px 6px;text-align:center">2</td><td style="padding:4px 6px;text-align:center">Unlimited</td></tr>' +
+            '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Purchase list items</td><td style="padding:4px 6px;text-align:center">10</td><td style="padding:4px 6px;text-align:center">Unlimited</td></tr>' +
+            '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Releases shown</td><td style="padding:4px 6px;text-align:center">25 latest</td><td style="padding:4px 6px;text-align:center">Everything</td></tr>' +
+            '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Auto-sync</td><td style="padding:4px 6px;text-align:center">—</td><td style="padding:4px 6px;text-align:center">✓</td></tr>' +
+            '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Apple Music playlist writes</td><td style="padding:4px 6px;text-align:center">—</td><td style="padding:4px 6px;text-align:center">✓</td></tr>' +
+          '</table>' +
+          '<button class="btn btn-primary btn-lg" id="upgradeCta" style="width:100%;max-width:320px">Subscribe — $6 / month</button>' +
+          '<p style="margin-top:16px;font-size:12px;color:var(--text-3)">BandRaven is built by one indie developer for the underground music scene. No VCs, no ads — just tools that respect crate diggers and DJs. Your support keeps the radar honest and running.</p>' +
+        '</div>' +
+      '</div>';
+    },
+    init: function(node) {
+      var cta = node.querySelector("#upgradeCta");
+      if (cta) cta.onclick = function() { BR.startCheckout && BR.startCheckout(); };
+    }
+  };
+
   /* ── marks ─────────────────────────────────── */
   const vinylSVG = `
     <svg class="vinyl" viewBox="0 0 64 64" fill="none" aria-hidden="true">
@@ -54,21 +81,32 @@ window.BR = (function () {
   const ravenMark = `<span style="display:grid;place-items:center;width:100%;height:100%;color:var(--accent)">${IC.raven}</span>`;
 
   /* ── rail ──────────────────────────────────── */
-  const NAV = [
+  const BASE_NAV = [
     { id: "releases", label: "Releases", icon: IC.releases, count: () => state.liveReleaseCount || 0 },
     { id: "library", label: "Library", icon: IC.library, count: () => state.libArtists.length + state.libLabels.length },
     { id: "purchase", label: "Purchase", icon: IC.purchase, count: () => state.purchase.filter(p => p.lane === "buy").length },
     { id: "apple-sync", label: "Playlists", icon: IC.apple, count: () => null },
     { id: "settings", label: "Settings", icon: IC.settings, count: () => null },
   ];
+  function getNavItems() {
+    const items = [...BASE_NAV];
+    const sub = (state.user && state.user.subscriptionStatus) || "free";
+    if (sub === "free") {
+      // insert before settings
+      items.splice(4, 0, { id: "upgrade", label: "Go Pro", icon: IC.card, count: () => null, upgrade: true });
+    }
+    return items;
+  }
   function renderRail() {
     var mk = $("#railMark");
     if (mk) mk.innerHTML = vinylSVG;
 
-    $("#railNav").innerHTML = NAV.map(n => {
-      const c = n.count();
-      return `<div class="rail-item ${state.route === n.id ? "active" : ""}" data-route="${n.id}">
-        ${n.icon}<span class="rail-label">${n.label}</span>${c ? `<span class="rail-count">${c}</span>` : ""}</div>`;
+    $("#railNav").innerHTML = getNavItems().map(n => {
+      const c = n.count ? n.count() : null;
+      const cls = `rail-item ${state.route === n.id ? "active" : ""}${n.upgrade ? " upgrade" : ""}`;
+      const labelHtml = n.upgrade ? `<span class="rail-label" style="color:var(--accent);font-weight:500">${n.label}</span>` : `<span class="rail-label">${n.label}</span>`;
+      return `<div class="${cls}" data-route="${n.id}">
+        ${n.icon}${labelHtml}${c ? `<span class="rail-count">${c}</span>` : ""}</div>`;
     }).join("");
     $$("#railNav .rail-item").forEach(it => it.onclick = () => goTo(it.dataset.route));
 
@@ -100,8 +138,8 @@ window.BR = (function () {
     }
 
     // mobile tabbar
-    $("#tabbar").innerHTML = NAV.map(n =>
-      `<a data-route="${n.id}" class="${state.route === n.id ? "active" : ""}">${n.icon}<span>${n.label}</span></a>`).join("");
+    $("#tabbar").innerHTML = getNavItems().map(n =>
+      `<a data-route="${n.id}" class="${state.route === n.id ? "active" : ""}${n.upgrade ? " upgrade" : ""}">${n.icon}<span ${n.upgrade ? 'style="color:var(--accent)"' : ""}>${n.label}</span></a>`).join("");
     $$("#tabbar a").forEach(a => a.onclick = e => { e.preventDefault(); goTo(a.dataset.route); });
   }
 
@@ -393,7 +431,21 @@ window.BR = (function () {
             setTimeout(function() { BR.goTo("admin"); }, 100);
           } else if (params.get("subscribed") === "true") {
             history.replaceState({}, "", "/");
-            setTimeout(function() { BR.toast("Subscribed!", "Welcome to BandRaven Pro.", "ok"); BR.goTo("settings"); }, 400);
+            // Refresh full account state so rail hides Go Pro, billing updates, etc.
+            var refresh = (window.API.getProfile ? window.API.getProfile() : Promise.resolve(null));
+            refresh.then(function(prof) {
+              if (prof) {
+                state._profile = prof;
+                if (state.user) state.user.subscriptionStatus = prof.subscriptionStatus || "pro";
+              }
+              BR.renderRail && BR.renderRail();
+              BR.toast("Subscribed!", "Welcome to BandRaven Pro. Thank you for supporting the underground radar.", "ok");
+              BR.goTo("releases");
+            }).catch(function() {
+              BR.renderRail && BR.renderRail();
+              BR.toast("Subscribed!", "Welcome to BandRaven Pro.", "ok");
+              BR.goTo("releases");
+            });
           } else if (params.get("subscribed") === "cancelled") {
             history.replaceState({}, "", "/");
           }
@@ -458,8 +510,46 @@ window.BR = (function () {
     function unmark(b) { b.style.background = "var(--surface)"; b.style.color = "var(--text-2)"; b.style.borderColor = "var(--line-2)"; }
   }
 
+  /* ── shared checkout + upgrade modal (contextual for limits) ───────────── */
+  function startCheckout() {
+    if (!window.API || !window.API.startCheckout) return Promise.reject(new Error("checkout unavailable"));
+    return window.API.startCheckout().then(function(res) {
+      if (res && res.url) {
+        window.location.href = res.url;
+      }
+      return res;
+    });
+  }
+
+  function showUpgradeModal(context) {
+    context = context || "default";
+    var messages = {
+      artist: { t: "Artist limit reached", m: "Free accounts can track up to 10 artists. Go Pro for unlimited watchlists." },
+      label: { t: "Label limit reached", m: "Free accounts can track up to 2 labels. Go Pro for unlimited." },
+      purchase: { t: "Purchase list full", m: "Free plan allows up to 10 items in your purchase list." },
+      releases: { t: "Feed truncated", m: "Free tier shows the 25 most recent releases. Upgrade for the complete feed." },
+      apple: { t: "Pro feature", m: "Writing to Apple Music playlists requires BandRaven Pro ($6/mo)." },
+      default: { t: "Go Pro", m: "Unlock unlimited tracking, auto-sync, and Apple writes." }
+    };
+    var msg = messages[context] || messages.default;
+    var html = '<div class="sheet-head"><h2>' + esc(msg.t) + '</h2><button class="sheet-close" onclick="BR.closeSheet()">×</button></div>' +
+      '<div class="sheet-body">' +
+        '<p style="margin:0 0 12px">' + esc(msg.m) + '</p>' +
+        '<div style="margin:12px 0"><button class="btn btn-primary" id="upCta" style="width:100%">Go Pro — $6 / month</button></div>' +
+        '<p style="font-size:12px;color:var(--text-3)">Or <a href="#" id="upToPage">view full comparison</a>. BandRaven is built by one indie developer for the underground music scene.</p>' +
+      '</div>';
+    BR.openSheet(html);
+    setTimeout(function() {
+      var c = document.getElementById("upCta");
+      if (c) c.onclick = function() { BR.closeSheet(); BR.startCheckout && BR.startCheckout(); };
+      var l = document.getElementById("upToPage");
+      if (l) l.onclick = function(e) { e.preventDefault(); BR.closeSheet(); BR.goTo("upgrade"); };
+    }, 10);
+  }
+
   return {
-    state, pages, NAV, boot, goTo, toast, openSheet, closeSheet, countUp, enterApp,
+    state, pages, NAV: BASE_NAV, getNavItems: getNavItems, boot, goTo, toast, openSheet, closeSheet, countUp, enterApp,
     persist, persistSettings, setAccent, prefersReduced, esc, $, $$, IC, DATA, vinylSVG, ravenMark, renderRail, player,
+    startCheckout: startCheckout, showUpgradeModal: showUpgradeModal,
   };
 })();

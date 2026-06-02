@@ -336,9 +336,8 @@
     state.libArtists = newItems.concat(state.libArtists);
     reRender(node);
     window.API.ingestArtists(names).then(function(res) {
-      if (res.error === "free_limit_reached") {
-        BR.toast("Upgrade to Pro", "Free accounts limited to 10 artists + labels. Upgrade for unlimited tracking.", "warn");
-        window.API.startCheckout().then(function(r) { if (r.url) window.location.href = r.url; });
+      if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) {
+        BR.showUpgradeModal && BR.showUpgradeModal("artist");
         loadFromAPI(node);
         if (onDone) onDone();
         return;
@@ -409,9 +408,8 @@
         state.libArtists.unshift({ name: n, status: "unmatched", matchedLinks: {}, id: "tmp_" + Math.random().toString(36).slice(2) });
         reRender(node); BR.renderRail();
         window.API.ingestArtists([n]).then(function(res) {
-          if (res.error === "free_limit_reached") {
-            BR.toast("Upgrade to Pro", "Free limited to 10.", "warn");
-            window.API.startCheckout().then(function(r) { if (r.url) window.location.href = r.url; });
+          if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) {
+            BR.showUpgradeModal && BR.showUpgradeModal("artist");
             loadFromAPI(node);
             return;
           }
@@ -433,9 +431,8 @@
         state.libLabels.unshift({ name: n, status: "unmatched", matchedLinks: {}, id: "tmp_" + Math.random().toString(36).slice(2) });
         reRender(node); BR.renderRail();
         window.API.ingestLabels([n]).then(function(res) {
-          if (res.error === "free_limit_reached") {
-            BR.toast("Upgrade to Pro", "Free limited to 10.", "warn");
-            window.API.startCheckout().then(function(r) { if (r.url) window.location.href = r.url; });
+          if (res && (res.error === "free_limit_reached" || res.error === "label_limit_reached")) {
+            BR.showUpgradeModal && BR.showUpgradeModal("label");
             loadFromAPI(node);
             return;
           }

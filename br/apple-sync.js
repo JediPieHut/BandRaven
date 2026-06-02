@@ -216,6 +216,8 @@
     var weeklyBtn = node.querySelector("#weeklySync");
     var weeklyResult = node.querySelector("#weeklyResult");
     if (weeklyBtn) weeklyBtn.onclick = function() {
+      var sub = (state.user && state.user.subscriptionStatus) || (state._profile && state._profile.subscriptionStatus) || "free";
+      if (sub === "free") { BR.showUpgradeModal && BR.showUpgradeModal("apple"); return; }
       weeklyBtn.disabled = true;
       weeklyBtn.textContent = "Syncing…";
       weeklyResult.style.display = "none";
@@ -248,6 +250,8 @@
     if (customBtn) customBtn.onclick = function() {
       var ids = queuedReleaseIds();
       if (!ids.length) { BR.toast("No queued releases", "Add releases to your queue from the detail sheet first", ""); return; }
+      var sub = (state.user && state.user.subscriptionStatus) || (state._profile && state._profile.subscriptionStatus) || "free";
+      if (sub === "free") { BR.showUpgradeModal && BR.showUpgradeModal("apple"); return; }
       customBtn.disabled = true;
       customBtn.textContent = "Pushing…";
       customResult.style.display = "none";
@@ -306,9 +310,15 @@
         importBtn.textContent = "Import to purchase list";
         if (res.matches && res.matches.length > 0) {
           var newItems = 0;
+          var sub = (state.user && state.user.subscriptionStatus) || (state._profile && state._profile.subscriptionStatus) || "free";
           res.matches.forEach(function(rel) {
             var already = state.purchase.some(function(p) { return p.artist === rel.artistName && p.title === rel.title; });
             if (already) return;
+            if (sub === "free" && state.purchase.length >= 10) {
+              // stop further adds on free limit; show once
+              if (newItems === 0) { BR.showUpgradeModal && BR.showUpgradeModal("purchase"); }
+              return;
+            }
             state.purchase.push({
               id: "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
               artist: rel.artistName || "",

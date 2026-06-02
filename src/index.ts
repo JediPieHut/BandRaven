@@ -17,6 +17,7 @@ import { checkRate } from "./utils/rateLimit.js";
 import { sendPasswordReset, sendWeeklyDigest } from "./utils/email.js";
 import { generateSecret, verifyTotp } from "./utils/twoFactor.js";
 import { getPasskeyRP } from "./utils/webauthn.js";
+import { getPlan, getPlanLimits } from "./utils/plans.js";
 import { stripe, PRICE_ID, WEBHOOK_SECRET, getOrCreateCustomer } from "./utils/stripe.js";
 import { sql } from "drizzle-orm";
 
@@ -448,6 +449,7 @@ app.get("/me", async (c) => {
       username: user.username,
       isAdmin: user.isAdmin,
       avatarUrl: user.avatarUrl || null,
+      subscriptionStatus: user.subscriptionStatus || "free",
     },
   });
 });
@@ -869,6 +871,10 @@ app.get("/me/apple/playlists", sessionMiddleware, async (c) => {
 // POST /me/apple/playlists/weekly-sync
 app.post("/me/apple/playlists/weekly-sync", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
+  const user = c.var.user as any;
+  if (!getPlan(user.subscriptionStatus || "free").appleMusicWrite) {
+    return c.json({ error: "pro_required" }, 403);
+  }
   const tokens = await getAppleTokensForUser(userId);
   if (!tokens) return c.json({ error: "Apple Music not connected" }, 403);
 
@@ -914,6 +920,10 @@ app.post("/me/apple/playlists/weekly-sync", sessionMiddleware, async (c) => {
 // POST /me/apple/playlists/custom-sync
 app.post("/me/apple/playlists/custom-sync", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
+  const user = c.var.user as any;
+  if (!getPlan(user.subscriptionStatus || "free").appleMusicWrite) {
+    return c.json({ error: "pro_required" }, 403);
+  }
   const tokens = await getAppleTokensForUser(userId);
   if (!tokens) return c.json({ error: "Apple Music not connected" }, 403);
 
@@ -1003,9 +1013,11 @@ app.post("/me/apple/playlists/purchase-import", sessionMiddleware, async (c) => 
 // Billing — get status
 app.get("/me/billing", sessionMiddleware, (c) => {
   const user = c.var.user as any;
+  const status = user.subscriptionStatus || "free";
   return c.json({
-    status: user.subscriptionStatus || "free",
+    status,
     appliedCode: user.appliedDiscountCode || null,
+    plan: getPlanLimits(status),
   });
 });
 

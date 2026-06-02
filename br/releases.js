@@ -427,16 +427,11 @@
   };
 
   function handleLimitReached(btn) {
-    BR.toast("Upgrade to Pro", "Free accounts are limited to 10 artists + labels.", "warn");
     if (btn) {
       btn.disabled = false;
       btn.innerHTML = " + Add";
     }
-    if (window.API.startCheckout) {
-      window.API.startCheckout().then(function(res) {
-        if (res && res.url) window.location.href = res.url;
-      }).catch(function() {});
-    }
+    BR.showUpgradeModal && BR.showUpgradeModal("artist");
   }
 
   function captureEngagedSheetPlayer() {
@@ -507,7 +502,7 @@
 
     if (addingLabel) {
       window.API.ingestLabels([q]).then(function(res) {
-        if (res.error === "free_limit_reached") { handleLimitReached(btn); return; }
+        if (res && (res.error === "free_limit_reached" || res.error === "label_limit_reached")) { handleLimitReached(btn); return; }
         return window.API.getLabels().then(function(lr) {
           if (lr.labels) {
             state.libLabels = lr.labels.map(function(l) { return { id: l.id, name: l.name, status: l.matchStatus || "unmatched", matchedProvider: l.matchedProvider, matchedName: l.matchedName, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork }; });
@@ -530,8 +525,8 @@
       return;
     }
 
-    window.API.ingestArtists([q]).then(function(res) {
-      if (res.error === "free_limit_reached") { handleLimitReached(btn); return; }
+      window.API.ingestArtists([q]).then(function(res) {
+        if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) { handleLimitReached(btn); return; }
       return window.API.getArtists().then(function(ar) {
         if (ar.artists) {
           state.libArtists = ar.artists.map(function(a) { return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates }; });
@@ -559,6 +554,23 @@
     if (cnt) cnt.textContent = liveReleases.length;
     var es = scope.querySelector("#emptySync");
     if (es) es.onclick = function() { doSync(scope); };
+    maybeShowUpgradePrompt(scope);
+  }
+
+  function maybeShowUpgradePrompt(scope) {
+    // soft inline prompt on releases when free feed is at the cap
+    var sub = (state.user && state.user.subscriptionStatus) || (state._profile && state._profile.subscriptionStatus) || "free";
+    if (sub !== "free") return;
+    if (!liveReleases.length || liveReleases.length < 25) return;
+    var grid = scope.querySelector("#relGrid");
+    if (!grid || grid.parentNode.querySelector(".rel-upgrade-prompt")) return;
+    var p = document.createElement("div");
+    p.className = "rel-upgrade-prompt";
+    p.style.cssText = "margin:8px 0 4px;padding:8px 10px;border:1px solid var(--line);background:var(--surface-2);border-radius:var(--r-sm);font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:8px";
+    p.innerHTML = 'Free tier shows the 25 latest releases. <button class="btn btn-sm" style="margin-left:auto">Go Pro</button>';
+    grid.parentNode.insertBefore(p, grid);
+    var btn = p.querySelector("button");
+    if (btn) btn.onclick = function() { BR.showUpgradeModal && BR.showUpgradeModal("releases"); };
   }
 
   function animateCards(scope) {
@@ -1006,7 +1018,7 @@
       if (already) { BR.toast("Already following", nm + " is in your library", ""); return; }
       fa.disabled = true;
       window.API.ingestArtists([nm]).then(function(res) {
-        if (res.error === "free_limit_reached") { fa.disabled = false; handleLimitReached(); return; }
+        if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) { fa.disabled = false; handleLimitReached(); return; }
         if (res.added > 0) window.API.syncArtists().catch(function() {});
         return window.API.getArtists().then(function(ar) {
           if (ar.artists) state.libArtists = ar.artists.map(function(a) { return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates }; });
@@ -1028,7 +1040,7 @@
       if (already) { BR.toast("Already following", lbl + " is in your library", ""); return; }
       fl.disabled = true;
       window.API.ingestLabels([lbl]).then(function(res) {
-        if (res.error === "free_limit_reached") { fl.disabled = false; handleLimitReached(); return; }
+        if (res && (res.error === "free_limit_reached" || res.error === "label_limit_reached")) { fl.disabled = false; handleLimitReached(); return; }
         return window.API.getLabels().then(function(lr) {
           if (lr.labels) state.libLabels = lr.labels.map(function(l) { return { id: l.id, name: l.name, status: l.matchStatus || "unmatched", matchedProvider: l.matchedProvider, matchedName: l.matchedName, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork }; });
           var label = state.libLabels.find(function(l) { return normName(l.name) === normName(lbl); });
@@ -1049,6 +1061,11 @@
       var already = BR.state.purchase.some(function(p) { return p.artist === (rel.artistName || rel.artist_name) && p.title === rel.title; });
       if (already) {
         BR.toast("Already added", esc(rel.title) + " is in your purchase list", "");
+        return;
+      }
+      var sub = (BR.state.user && BR.state.user.subscriptionStatus) || (BR.state._profile && BR.state._profile.subscriptionStatus) || "free";
+      if (sub === "free" && BR.state.purchase.length >= 10) {
+        BR.showUpgradeModal && BR.showUpgradeModal("purchase");
         return;
       }
       var cv = DATA.cover ? DATA.cover((rel.artistName || rel.artist_name) + rel.title + (rel.id || "")) : { bg: "var(--surface-2)", motif: "" };

@@ -77,7 +77,7 @@ auth.post("/register", zValidator("json", registerSchema), async (c) => {
   const { sessionId, expiresAt } = await createSession(id, c.req.header("User-Agent") || null, null);
   setSessionCookie(c, sessionId, expiresAt);
 
-  return c.json({ user: { id, email, displayName } }, 201);
+  return c.json({ user: { id, email, displayName, subscriptionStatus: "free" } }, 201);
 });
 
 /* ── POST /auth/login ───────────────────────── */
@@ -111,7 +111,7 @@ auth.post("/login", zValidator("json", loginSchema), async (c) => {
   const { sessionId, expiresAt } = await createSession(user.id, c.req.header("User-Agent") || null, null);
   setSessionCookie(c, sessionId, expiresAt);
 
-  return c.json({ user: { id: user.id, email: user.email, displayName: user.displayName, username: user.username, avatarUrl: user.avatarUrl || null } });
+  return c.json({ user: { id: user.id, email: user.email, displayName: user.displayName, username: user.username, avatarUrl: user.avatarUrl || null, subscriptionStatus: user.subscriptionStatus || "free" } });
 });
 
 /* ── Passkey (WebAuthn) login ───────────────── */
@@ -200,7 +200,7 @@ auth.post("/passkey/verify", async (c) => {
   const { sessionId, expiresAt } = await createSession(userRow.id, c.req.header("User-Agent") || null, null);
   setSessionCookie(c, sessionId, expiresAt);
 
-  return c.json({ ok: true, user: { id: userRow.id, email: userRow.email, displayName: userRow.displayName, username: userRow.username, avatarUrl: userRow.avatarUrl || null } });
+  return c.json({ ok: true, user: { id: userRow.id, email: userRow.email, displayName: userRow.displayName, username: userRow.username, avatarUrl: userRow.avatarUrl || null, subscriptionStatus: userRow.subscriptionStatus || "free" } });
 });
 
 /* ── POST /auth/logout ──────────────────────── */

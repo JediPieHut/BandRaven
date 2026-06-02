@@ -692,9 +692,8 @@
     var subBtn = node.querySelector("#subscribeBtn");
     if (subBtn) subBtn.onclick = function() {
       subBtn.disabled = true; subBtn.textContent = "Loading…";
-      window.API.startCheckout().then(function(res) {
-        if (res.url) { window.location.href = res.url; }
-        else { BR.toast("Error", res.error || "Could not start checkout", "err"); subBtn.disabled = false; subBtn.textContent = "Subscribe — $6 / month"; }
+      (BR.startCheckout ? BR.startCheckout() : Promise.reject()).then(function(res) {
+        if (!res || !res.url) { BR.toast("Error", (res && res.error) || "Could not start checkout", "err"); subBtn.disabled = false; subBtn.textContent = "Subscribe — $6 / month"; }
       }).catch(function() { BR.toast("Error", "Could not start checkout", "err"); subBtn.disabled = false; subBtn.textContent = "Subscribe — $6 / month"; });
     };
 
