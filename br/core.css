@@ -5,56 +5,56 @@
 
 :root {
   /* ── Surfaces ─────────────────────────────── */
-  --bg:          #080808;
-  --bg-elev:     #0c0c0d;
-  --surface:     #101012;
-  --surface-2:   #151517;
-  --surface-3:   #1b1b1e;
-  --surface-4:   #232327;
-  --scrim:       rgba(4, 4, 6, 0.72);
+  --bg:          #050505;
+  --bg-elev:     #0e0e10;
+  --surface:     #131315;
+  --surface-2:   #1b1b1d;
+  --surface-3:   #1f1f21;
+  --surface-4:   #2a2a2c;
+  --scrim:       rgba(0, 0, 0, 0.72);
 
   /* ── Hairline borders ─────────────────────── */
-  --line:        rgba(255, 255, 255, 0.06);
-  --line-2:      rgba(255, 255, 255, 0.10);
-  --line-3:      rgba(255, 255, 255, 0.16);
+  --line:        rgba(69, 70, 84, 0.30);
+  --line-2:      rgba(69, 70, 84, 0.55);
+  --line-3:      rgba(143, 143, 160, 0.35);
 
   /* ── Text ─────────────────────────────────── */
-  --text:        #f4f4f5;
-  --text-2:      #b4b4bb;
-  --text-3:      #76767e;
-  --text-4:      #4a4a52;
+  --text:        #e4e2e4;
+  --text-2:      #c5c5d7;
+  --text-3:      #8f8fa0;
+  --text-4:      #454654;
 
-  /* ── Accent — electric indigo ─────────────── */
-  --accent:      #6366f1;
-  --accent-h:    #7c7ef6;
-  --accent-d:    #4f51d6;
+  /* ── Accent — hardware indigo ─────────────── */
+  --accent:      #5b6df5;
+  --accent-h:    #7686ff;
+  --accent-d:    #3c4ed6;
   --accent-ink:  #fff;
-  --accent-r:    99;
-  --accent-g:    102;
-  --accent-b:    241;
-  --accent-rgb:  99, 102, 241;
-  --accent-soft: rgba(99, 102, 241, 0.12);
-  --accent-ghost:rgba(99, 102, 241, 0.06);
-  --accent-glow: rgba(99, 102, 241, 0.08);
-  --accent-ring: rgba(99, 102, 241, 0.25);
-  --accent-line: rgba(99, 102, 241, 0.40);
+  --accent-r:    91;
+  --accent-g:    109;
+  --accent-b:    245;
+  --accent-rgb:  91, 109, 245;
+  --accent-soft: rgba(91, 109, 245, 0.10);
+  --accent-ghost:rgba(91, 109, 245, 0.06);
+  --accent-glow: rgba(91, 109, 245, 0.15);
+  --accent-ring: rgba(91, 109, 245, 0.25);
+  --accent-line: rgba(91, 109, 245, 0.50);
 
   /* ── Status ───────────────────────────────── */
   --ok:    #4ec07e;
   --ok-bg: rgba(78, 192, 126, 0.12);
   --warn:  #d6a25c;
   --warn-bg: rgba(214, 162, 92, 0.12);
-  --err:   #f0626e;
-  --err-bg: rgba(240, 98, 110, 0.12);
+  --err:   #ffb4ab;
+  --err-bg: rgba(255, 180, 171, 0.12);
 
   /* ── Radius ───────────────────────────────── */
-  --r-xs: 4px;
-  --r-sm: 6px;
-  --r-md: 10px;
-  --r-lg: 12px;
-  --r-xl: 16px;
+  --r-xs: 2px;
+  --r-sm: 3px;
+  --r-md: 4px;
+  --r-lg: 6px;
+  --r-xl: 8px;
 
-  /* ── Spacing (8pt) ────────────────────────── */
+  /* ── Spacing (4pt) ────────────────────────── */
   --s1: 4px;  --s2: 8px;  --s3: 12px; --s4: 16px;
   --s5: 24px; --s6: 32px; --s7: 48px; --s8: 64px;
 
@@ -72,17 +72,17 @@
   --rail-c: 56px;
 }
 
-/* rose alternate (Tweak toggle) — sampled from mascot vinyl label */
+/* rose alternate (Tweak toggle) */
 [data-accent="rose"] {
   --accent:      #d75a73;
   --accent-h:    #e7758d;
   --accent-d:    #a8425a;
   --accent-rgb:  215, 90, 115;
-  --accent-soft: rgba(215, 90, 115, 0.12);
+  --accent-soft: rgba(215, 90, 115, 0.10);
   --accent-ghost:rgba(215, 90, 115, 0.06);
-  --accent-glow: rgba(215, 90, 115, 0.08);
+  --accent-glow: rgba(215, 90, 115, 0.15);
   --accent-ring: rgba(215, 90, 115, 0.25);
-  --accent-line: rgba(215, 90, 115, 0.40);
+  --accent-line: rgba(215, 90, 115, 0.50);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -194,16 +194,17 @@ body {
 }
 .rail-item svg { flex: 0 0 22px; width: 22px; height: 22px; stroke-width: 1.6; }
 .rail-item .rail-label {
-  font-size: 13.5px; font-weight: 500; opacity: 0; transform: translateX(-6px);
+  font-family: var(--mono); font-size: 12px; font-weight: 500; letter-spacing: 0.02em;
+  opacity: 0; transform: translateX(-6px);
   transition: opacity 180ms var(--ease) 40ms, transform 180ms var(--ease) 40ms;
 }
 .rail:hover .rail-label, .rail.pinned .rail-label { opacity: 1; transform: none; }
 .rail-item:hover { color: var(--text); background: rgba(255,255,255,0.04); }
 .rail-item.active { color: var(--text); background: var(--accent-ghost); }
 .rail-item.active::before {
-  content: ""; position: absolute; left: -8px; top: 9px; bottom: 9px; width: 2.5px;
+  content: ""; position: absolute; left: -8px; top: 9px; bottom: 9px; width: 2px;
   background: var(--accent); border-radius: 0 3px 3px 0;
-  box-shadow: 0 0 10px var(--accent-glow);
+  box-shadow: 0 0 12px var(--accent-glow);
 }
 .rail-item .rail-count {
   margin-left: auto; font-family: var(--mono); font-size: 10.5px;
@@ -262,7 +263,7 @@ body {
 /* Title block (first child) always claims remaining width so the h1 never
    collapses to min-content and wraps under its own subtitle. */
 .page-head > div:first-child { flex: 1 1 auto; min-width: 0; }
-.page-head h1 { font-size: 30px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.05; text-wrap: balance; }
+.page-head h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.15; text-wrap: balance; }
 .page-head h1 i { font-family: var(--serif); font-style: italic; font-weight: 400; color: var(--accent); }
 .page-head p { color: var(--text-3); font-size: 13.5px; margin-top: 6px; }
 .page-head-actions { display: flex; align-items: center; gap: var(--s2); flex-shrink: 0; }

@@ -76,12 +76,12 @@
     return '<div class="rel-card' + (isNew ? " rel-card-new" : "") + '" data-id="' + rel.id + '" style="animation-delay:' + ((idx % 5) * 40) + 'ms">' +
       artHTML(rel) +
       (isNew ? '<span class="rel-new"></span>' : '') +
-      '<div class="rel-acts"><button class="rel-act rel-del" title="Dismiss release">' + (IC.x || "×") + '</button></div>' +
+      '<div class="rel-acts"><button class="rel-act rel-del" title="Dismiss release">' + (IC.x || "\u00d7") + '</button></div>' +
       '<div class="rel-srcs">' + sourceBadge(rel) + '</div>' +
-      '<div class="rel-strip"><div class="a">' + esc(artist) + '</div><div class="t">' + esc(rel.title) + '</div>' +
+      '<div class="rel-strip"><div class="a mono">' + esc(artist) + ' \u00b7 <span>' + esc(rel.title) + '</span></div>' +
         (showLabel ? '<div class="l mono">' + esc(label) + '</div>' : '') +
-        '<div class="d">' + date + (type ? ' · ' + type : '') + '</div></div>' +
-      '<div class="rel-cap"><div class="a">' + esc(artist) + '</div><div class="t">' + esc(rel.title) + '</div>' +
+        '<div class="d">' + date + (type ? ' \u00b7 ' + type : '') + '</div></div>' +
+      '<div class="rel-cap"><div class="a mono">' + esc(artist) + ' \u00b7 <span>' + esc(rel.title) + '</span></div>' +
         (showLabel ? '<div class="l mono">' + esc(label) + '</div>' : '') +
       '</div>' +
     '</div>';
@@ -396,8 +396,7 @@
         var q = search.value.toLowerCase();
         $$(".rel-card", node).forEach(function(c) {
           var a = (c.querySelector(".a") || {}).textContent || "";
-          var t = (c.querySelector(".t") || {}).textContent || "";
-          c.style.display = (!q || a.toLowerCase().indexOf(q) >= 0 || t.toLowerCase().indexOf(q) >= 0) ? "" : "none";
+          c.style.display = (!q || a.toLowerCase().indexOf(q) >= 0) ? "" : "none";
         });
         // hide empty groups
         $$(".rel-group", node).forEach(function(g) {

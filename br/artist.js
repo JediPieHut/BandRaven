@@ -118,8 +118,8 @@
             (art ? '<img class="rel-art-img" src="' + esc(art) + '" alt="" loading="lazy" onload="this.classList.add(\'loaded\')" onerror="this.remove()" />' : '') +
             '<div class="rel-srcs"><span class="rel-src mono">' + esc(r.source || "?") + '</span></div>' +
           '</div>' +
-          '<div class="rel-strip"><div class="a">' + esc(artist) + '</div><div class="t">' + esc(r.title) + '</div><div class="d">' + date + (type ? ' · ' + type : '') + '</div></div>' +
-          '<div class="rel-cap"><div class="a">' + esc(artist) + '</div><div class="t">' + esc(r.title) + '</div></div>' +
+          '<div class="rel-strip"><div class="a mono">' + esc(artist) + ' \u00b7 <span>' + esc(r.title) + '</span></div><div class="d">' + date + (type ? ' \u00b7 ' + type : '') + '</div></div>' +
+          '<div class="rel-cap"><div class="a mono">' + esc(artist) + ' \u00b7 <span>' + esc(r.title) + '</span></div></div>' +
         '</div>';
       });
       html += '</div></div>';
