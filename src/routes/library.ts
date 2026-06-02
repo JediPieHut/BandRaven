@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases, releaseCatalog, libraryLabels } from "../db/schema.js";
-import { eq, and, desc, inArray, gte } from "drizzle-orm";
+import { eq, and, desc, inArray, gte, isNotNull } from "drizzle-orm";
 import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, UA, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 
@@ -407,6 +407,7 @@ library.get("/library/releases", async (c) => {
     .where(and(
       eq(releases.userId, userId),
       eq(releases.dismissed, false),
+      isNotNull(releases.artistId),
       gte(releases.releaseDate, cutoffStr)
     ))
     .orderBy(desc(releases.releaseDate))
