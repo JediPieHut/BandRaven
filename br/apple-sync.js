@@ -117,7 +117,7 @@
               '<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">' +
                 '<select class="input" id="importPlaylistSelect" style="flex:1;min-width:0"><option value="">Select a playlist…</option>' +
                   (_playlists.length
-                    ? _playlists.map(function(p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + ' (' + (p.trackCount || 0) + ' tracks)</option>'; }).join("")
+                    ? _playlists.map(function(p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + (p.trackCount ? ' (' + p.trackCount + ' tracks)' : '') + '</option>'; }).join("")
                     : '') +
                 '</select>' +
                 '<button class="btn btn-sm" id="refreshPlaylists">' + IC.sync + '</button>' +
@@ -143,12 +143,24 @@
     var queuePreview = node.querySelector("#queuePreview");
     if (queuePreview) {
       var ids = queuedReleaseIds();
-      var items = ids.map(function(id) {
-        var rel = (window.BR._liveReleases || []).find(function(r) { return r.id === id; });
-        if (!rel) return '<span class="apple-sync-queue-item mono">' + esc(id) + '</span>';
-        return '<span class="apple-sync-queue-item">' + esc((rel.artistName || rel.artist_name || "") + " – " + rel.title) + '</span>';
-      });
-      queuePreview.innerHTML = items.join("");
+      function buildPreviewHTML(rels) {
+        return ids.map(function(id) {
+          var rel = rels.find(function(r) { return r.id === id; });
+          if (!rel) return '<span class="apple-sync-queue-item mono" style="opacity:0.5">' + esc(id) + '</span>';
+          return '<span class="apple-sync-queue-item">' + esc((rel.artistName || rel.artist_name || "") + " – " + (rel.title || "")) + '</span>';
+        }).join("");
+      }
+      var cached = window.BR._liveReleases || [];
+      if (cached.length) {
+        queuePreview.innerHTML = buildPreviewHTML(cached);
+      } else {
+        queuePreview.innerHTML = '<span style="color:var(--text-3);font-size:12px">Loading…</span>';
+        window.API.getReleases().then(function(res) {
+          var rels = (res && res.releases) || [];
+          window.BR._liveReleases = rels;
+          queuePreview.innerHTML = buildPreviewHTML(rels);
+        }).catch(function() { queuePreview.innerHTML = buildPreviewHTML([]); });
+      }
     }
 
     // Weekly sync
@@ -224,7 +236,7 @@
           if (select) {
             var cur = select.value;
             select.innerHTML = '<option value="">Select a playlist…</option>' +
-              _playlists.map(function(p) { return '<option value="' + esc(p.id) + '"' + (p.id === cur ? " selected" : "") + '>' + esc(p.name) + ' (' + (p.trackCount || 0) + ' tracks)</option>'; }).join("");
+              _playlists.map(function(p) { return '<option value="' + esc(p.id) + '"' + (p.id === cur ? " selected" : "") + '>' + esc(p.name) + (p.trackCount ? ' (' + p.trackCount + ' tracks)' : '') + '</option>'; }).join("");
           }
         }
       }).catch(function() { refreshBtn.disabled = false; });

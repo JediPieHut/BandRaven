@@ -779,6 +779,7 @@
       var res = await window.API.getReleases();
       if (res.releases) liveReleases = res.releases;
       if (res.releases) state.liveReleaseCount = res.releases.length;
+      window.BR._liveReleases = liveReleases;
     } catch (e) { console.error("loadReleases", e); }
   }
 

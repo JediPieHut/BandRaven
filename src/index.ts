@@ -784,7 +784,7 @@ app.get("/me/apple/playlists", sessionMiddleware, async (c) => {
       id: p.id,
       name: p.attributes?.name || "",
       description: p.attributes?.description?.standard || "",
-      trackCount: p.attributes?.trackCount || 0,
+      trackCount: p.attributes?.trackCount ?? null,
     }));
     const prefs = tokens.preferences;
     return c.json({
