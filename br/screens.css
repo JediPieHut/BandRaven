@@ -236,6 +236,12 @@
 
 .rel-card.kbfocus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-ring); }
 
+/* label cards in releases labels tab */
+.lbl-card { cursor: pointer; }
+.lbl-card:hover { border-color: var(--accent-line); }
+.lbl-card .rel-cap { text-align: center; }
+.lbl-card .lbl-sync-btn { font-size: 11px; height: 28px; }
+
 /* month grouping */
 .rel-group { margin-bottom: var(--s6); }
 .rel-group-head { display: flex; align-items: baseline; gap: var(--s3); margin-bottom: var(--s4); }

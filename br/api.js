@@ -105,6 +105,34 @@ window.API = {
     return fetch("/library/artists/" + encodeURIComponent(artistId) + "/releases", { method: "DELETE", credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
+  /* ── labels ──────────────────────────────────── */
+  getLabels: function() {
+    return fetch("/library/labels", { credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
+  ingestLabels: function(names) {
+    return fetch("/library/labels/ingest", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ names: Array.isArray(names) ? names.join("\n") : names })
+    }).then(function(r) { return r.json(); });
+  },
+  syncLabel: function(id, months) {
+    return fetch("/library/labels/" + encodeURIComponent(id) + "/sync?months=" + (months || 12), {
+      method: "POST", credentials: "same-origin"
+    }).then(function(r) { return r.json(); });
+  },
+  getLabelReleases: function(id) {
+    return fetch("/library/labels/" + encodeURIComponent(id) + "/releases", { credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
+  deleteLabels: function(ids) {
+    return fetch("/library/labels", {
+      method: "DELETE", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: ids })
+    }).then(function(r) { return r.json(); });
+  },
   wipeLibrary: function() {
     return fetch("/me/data", { method: "DELETE", credentials: "same-origin" })
       .then(function(r) { return r.json(); });

@@ -135,26 +135,258 @@
     return html;
   }
 
+  /* ── Labels view state ───────────────────────── */
+  var liveLabels = [];
+  var liveLabelReleases = [];
+  var selectedLabelId = null;
+
+  function loadLabels(node) {
+    window.API.getLabels().then(function(res) {
+      if (res.labels) {
+        liveLabels = res.labels.map(function(l) { return { id: l.id, name: l.name, matchStatus: l.matchStatus, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork, matchedName: l.matchedName, matchedProvider: l.matchedProvider }; });
+        renderLabelsView(node);
+      }
+    }).catch(function() {});
+  }
+
+  function renderLabelsView(node) {
+    var labelsGrid = node.querySelector("#labelsGrid");
+    if (!labelsGrid) return;
+    if (!liveLabels.length) {
+      labelsGrid.innerHTML = '<div style="text-align:center;padding:48px;color:var(--text-4)">No labels yet. Add labels from your Library page.</div>';
+      return;
+    }
+    var html = '<div class="rel-grid">';
+    liveLabels.forEach(function(l, i) {
+      html += '<div class="rel-card lbl-card" data-label-id="' + esc(l.id) + '" style="animation-delay:' + (i % 5 * 40) + 'ms">' +
+        '<div class="rel-art" style="display:grid;place-items:center;background:var(--surface-3)">' +
+          (l.matchedArtwork ? '<img src="' + esc(l.matchedArtwork) + '" alt="" style="width:100%;height:100%;object-fit:cover" />' : '<span style="font-size:32px;opacity:0.3">' + IC.library + '</span>') +
+        '</div>' +
+        '<div class="rel-cap" style="padding:12px">' +
+          '<div class="a" style="text-align:center">' + esc(l.matchedName || l.name) + '</div>' +
+          '<div style="display:flex;justify-content:center;gap:6px;margin-top:8px">' +
+            '<button class="btn btn-sm lbl-sync-btn" data-id="' + esc(l.id) + '">' + IC.sync + ' Fetch releases</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    });
+    html += '</div>';
+    labelsGrid.innerHTML = html;
+    animateCards(labelsGrid);
+
+    $$(".lbl-card", labelsGrid).forEach(function(card) {
+      card.onclick = function(e) {
+        if (e.target.closest(".lbl-sync-btn")) return;
+        var lid = card.dataset.labelId;
+        if (!lid) return;
+        openLabelDetail(lid, node);
+      };
+      var syncBtn = card.querySelector(".lbl-sync-btn");
+      if (syncBtn) syncBtn.onclick = function(e) {
+        e.stopPropagation();
+        var lid = syncBtn.dataset.id;
+        syncBtn.disabled = true; syncBtn.textContent = "Fetching\u2026";
+        var months = (state._settings && state._settings.monthsBack) || 12;
+        window.API.syncLabel(lid, months).then(function(res) {
+          BR.toast("Label sync", (res.added || 0) + " releases found", res.added > 0 ? "ok" : "");
+          syncBtn.disabled = false; syncBtn.textContent = IC.sync + " Fetch releases";
+        }).catch(function() {
+          BR.toast("Error", "Label sync failed", "err");
+          syncBtn.disabled = false; syncBtn.textContent = IC.sync + " Fetch releases";
+        });
+      };
+    });
+  }
+
+  function openLabelDetail(labelId, node) {
+    selectedLabelId = labelId;
+    var label = liveLabels.find(function(l) { return l.id === labelId; });
+    if (!label) return;
+    Promise.all([
+      window.API.getLabelReleases(labelId),
+      window.API.getLabels()
+    ]).then(function(res) {
+      var releases = (res[0].releases || []);
+      var labels = (res[1].labels || []);
+      liveLabels = labels.map(function(l) { return { id: l.id, name: l.name, matchStatus: l.matchStatus, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork, matchedName: l.matchedName, matchedProvider: l.matchedProvider }; });
+      renderLabelReleases(label, releases, node);
+    }).catch(function() {
+      BR.toast("Error", "Could not load label releases", "err");
+    });
+  }
+
+  function renderLabelReleases(label, labelReleases, node) {
+    var grid = node.querySelector("#labelsGrid");
+    if (!grid) return;
+    liveLabelReleases = labelReleases;
+    var monthsBack = (state._settings && state._settings.monthsBack) || 3;
+    var cutoff = new Date();
+    cutoff.setMonth(cutoff.getMonth() - monthsBack);
+    cutoff.setHours(0, 0, 0, 0);
+    var cutoffStr = cutoff.toISOString().slice(0, 10);
+    var filtered = labelReleases.filter(function(r) {
+      if (r.dismissed) return false;
+      var d = r.releaseDate || r.release_date;
+      return d && typeof d === "string" && d.match(/^\d{4}-\d{2}-\d{2}$/) && d >= cutoffStr;
+    });
+    if (!filtered.length) {
+      grid.innerHTML = '<div style="text-align:center;padding:40px;color:var(--text-4)">' +
+        '<h2 style="font-size:18px;font-weight:600;color:var(--text)">' + esc(label.matchedName || label.name) + '</h2>' +
+        '<p style="margin-top:8px">No recent releases found for this label.</p>' +
+        '<button class="btn btn-sm btn-primary" id="lblBack" style="margin-top:16px">\u2190 Back to labels</button></div>';
+      var back = grid.querySelector("#lblBack");
+      if (back) back.onclick = function() { renderLabelsView(node); };
+      return;
+    }
+    var groups = {};
+    filtered.forEach(function(r) {
+      var k = monthKey(r.releaseDate || r.release_date);
+      (groups[k] = groups[k] || []).push(r);
+    });
+    var i = 0, html = '<div style="display:flex;align-items:center;gap:12px;margin-bottom:20px">' +
+      '<button class="btn btn-sm btn-ghost" id="lblBack">\u2190 All labels</button>' +
+      '<h2 style="font-size:20px;font-weight:600">' + esc(label.matchedName || label.name) + '</h2>' +
+      '<span class="ct mono" style="color:var(--text-4)">' + filtered.length + ' releases</span></div>' +
+      '<div class="rel-grid">' + filtered.map(function(r) { return cardHTML(r, i++); }).join("") + '</div>';
+    grid.innerHTML = html;
+    animateCards(grid);
+    bindGrid(node);
+    var back = grid.querySelector("#lblBack");
+    if (back) back.onclick = function() { renderLabelsView(node); };
+  }
+
   /* ── page ────────────────────────────────────── */
   BR.pages.releases = {
     render: function() {
       var newCt = liveReleases.filter(function(r) { return r.isNew && !state.dismissed.has(r.id); }).length;
+      var tab = state.relTab || "artists";
       return '<div class="wrap">' +
         '<div class="page-head"><div>' +
           '<p class="eyebrow">Radar</p><h1>New <i>releases</i></h1>' +
           '<p><span class="count" id="relCount">0</span> tracked' + (newCt ? ' · <span style="color:var(--accent)">' + newCt + ' new</span>' : '') + '</p>' +
         '</div></div>' +
-        '<div class="rel-toolbar">' +
-          '<div class="search"><span>' + IC.search + '</span><input class="input" id="relSearch" placeholder="Search releases" /><kbd>/</kbd></div>' +
-          '<button class="btn btn-primary" id="relSyncBtn">' +
-            '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
-            '<span class="sync-label">Check for new music</span>' +
-          '</button>' +
+        '<div class="pills" style="margin-bottom:var(--s5)">' +
+          '<span class="pill' + (tab === "artists" ? ' active' : '') + '" data-rel-tab="artists">Artists</span>' +
+          '<span class="pill' + (tab === "labels" ? ' active' : '') + '" data-rel-tab="labels">Labels</span>' +
         '</div>' +
-        '<div id="syncPanel" style="display:none"></div>' +
-        '<div id="relGrid">' + (state.relView === "loading" ? skeletonHTML() : gridHTML()) + '</div></div>';
+        '<div id="relArtistsView"' + (tab === "labels" ? ' style="display:none"' : '') + '>' +
+          '<div class="rel-toolbar">' +
+            '<div class="search"><span>' + IC.search + '</span><input class="input" id="relSearch" placeholder="Search releases" /><kbd>/</kbd></div>' +
+            '<div style="display:flex;align-items:center;gap:6px">' +
+              '<input class="input" id="relAddArtistInput" placeholder="Add artist\u2026" style="width:140px;height:32px;font-size:12px;padding:0 8px" />' +
+              '<button class="btn btn-sm" id="relAddArtistBtn">' + IC.plus + ' Add</button>' +
+            '</div>' +
+            '<button class="btn btn-primary" id="relSyncBtn">' +
+              '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
+              '<span class="sync-label">Check for new music</span>' +
+            '</button>' +
+          '</div>' +
+          '<div id="syncPanel" style="display:none"></div>' +
+          '<div id="relGrid">' + (state.relView === "loading" ? skeletonHTML() : gridHTML()) + '</div>' +
+        '</div>' +
+        '<div id="relLabelsView"' + (tab === "artists" ? ' style="display:none"' : '') + '>' +
+          '<div class="rel-toolbar" style="margin-bottom:var(--s5)">' +
+            '<div style="display:flex;align-items:center;gap:6px">' +
+              '<input class="input" id="relAddLabelInput" placeholder="Add label\u2026" style="width:160px;height:32px;font-size:12px;padding:0 8px" />' +
+              '<button class="btn btn-sm" id="relAddLabelBtn">' + IC.plus + ' Add</button>' +
+            '</div>' +
+            '<button class="btn btn-primary" id="lblFetchAllBtn">' +
+              '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
+              '<span class="sync-label"> Fetch releases</span>' +
+            '</button>' +
+          '</div>' +
+          '<div id="labelsGrid">' +
+            '<div style="text-align:center;padding:48px;color:var(--text-4)">Loading labels\u2026</div>' +
+          '</div>' +
+        '</div></div>';
     },
     init: function(node) {
+      var tab = state.relTab || "artists";
+      // Tab toggle
+      $$(".pill[data-rel-tab]", node).forEach(function(p) {
+        p.onclick = function() {
+          var t = p.dataset.relTab;
+          state.relTab = t;
+          $$(".pill[data-rel-tab]", node).forEach(function(x) { x.classList.toggle("active", x.dataset.relTab === t); });
+          var av = node.querySelector("#relArtistsView");
+          var lv = node.querySelector("#relLabelsView");
+          if (av) av.style.display = t === "artists" ? "" : "none";
+          if (lv) lv.style.display = t === "labels" ? "" : "none";
+          if (t === "labels") loadLabels(node);
+        };
+      });
+      if (tab === "labels") loadLabels(node);
+
+      // Fetch releases for all followed labels
+      var lblFetchBtn = node.querySelector("#lblFetchAllBtn");
+      if (lblFetchBtn) lblFetchBtn.onclick = function() {
+        if (!liveLabels.length) { BR.toast("No labels", "Add labels in your Library first", ""); return; }
+        lblFetchBtn.disabled = true;
+        var label = lblFetchBtn.querySelector(".sync-label");
+        var total = liveLabels.length, done = 0, added = 0;
+        if (label) label.textContent = " 0 / " + total;
+        var queue = liveLabels.slice();
+        function next() {
+          if (!queue.length) {
+            lblFetchBtn.disabled = false;
+            if (label) label.textContent = " Fetch releases";
+            BR.toast("Labels synced", added + " release" + (added === 1 ? "" : "s") + " added", added > 0 ? "ok" : "");
+            return;
+          }
+          var lbl = queue.shift();
+          window.API.syncLabel(lbl.id, 12).then(function(res) {
+            added += res.added || 0;
+            done++;
+            if (label) label.textContent = " " + done + " / " + total;
+            next();
+          }).catch(function() { done++; if (label) label.textContent = " " + done + " / " + total; next(); });
+        }
+        next();
+      };
+
+      // Add artist from toolbar
+      var addArtistInput = node.querySelector("#relAddArtistInput");
+      var addArtistBtn = node.querySelector("#relAddArtistBtn");
+      if (addArtistInput && addArtistBtn) {
+        addArtistBtn.onclick = function() {
+          var name = addArtistInput.value.trim();
+          if (!name) return;
+          addArtistBtn.disabled = true;
+          window.API.ingestArtists([name]).then(function(res) {
+            BR.toast("Added", name + " added to library", res.added > 0 ? "ok" : "");
+            addArtistInput.value = "";
+            addArtistBtn.disabled = false;
+            BR.renderRail();
+          }).catch(function() {
+            BR.toast("Error", "Could not add artist", "err");
+            addArtistBtn.disabled = false;
+          });
+        };
+        addArtistInput.onkeydown = function(e) { if (e.key === "Enter") addArtistBtn.click(); };
+      }
+
+      // Add label from toolbar
+      var addLabelInput = node.querySelector("#relAddLabelInput");
+      var addLabelBtn = node.querySelector("#relAddLabelBtn");
+      if (addLabelInput && addLabelBtn) {
+        addLabelBtn.onclick = function() {
+          var name = addLabelInput.value.trim();
+          if (!name) return;
+          addLabelBtn.disabled = true;
+          window.API.ingestLabels([name]).then(function(res) {
+            BR.toast("Added", name + " label added", res.added > 0 ? "ok" : "");
+            addLabelInput.value = "";
+            addLabelBtn.disabled = false;
+            loadLabels(node);
+            BR.renderRail();
+          }).catch(function() {
+            BR.toast("Error", "Could not add label", "err");
+            addLabelBtn.disabled = false;
+          });
+        };
+        addLabelInput.onkeydown = function(e) { if (e.key === "Enter") addLabelBtn.click(); };
+      }
+
       var total = liveReleases.length;
       var cnt = document.querySelector("#relCount"); if (cnt && total > 0) BR.countUp(cnt, total, { dur: 900 });
       if (state.relView !== "loading") animateCards(node);
@@ -429,7 +661,8 @@
 
   /* ── detail sheet ────────────────────────────── */
   function openDetail(id) {
-    var rel = liveReleases.find(function(r) { return r.id === id; });
+    var rel = liveReleases.find(function(r) { return r.id === id; })
+           || liveLabelReleases.find(function(r) { return r.id === id; });
     if (!rel) return;
 
     BR.player.openSheetId = id;
