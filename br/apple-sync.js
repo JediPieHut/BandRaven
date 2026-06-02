@@ -1,0 +1,309 @@
+/* BandRaven — Apple Music Playlist Sync page */
+(function () {
+  var BR = window.BR, IC = BR.IC, state = BR.state, $ = BR.$, $$ = BR.$$, esc = BR.esc;
+
+  var _playlists = [];
+  var _status = null;
+  var _weeklyInfo = null;
+  var _customInfo = null;
+
+  function fmtDate(iso) {
+    if (!iso) return "";
+    var d = new Date(iso);
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  }
+
+  function connectedHTML() {
+    return '<span class="chip ok"><span class="dot"></span>Connected</span>';
+  }
+
+  function notConnectedHTML() {
+    return '<span class="chip"><span class="dot" style="background:var(--err)"></span>Not connected</span>';
+  }
+
+  function queuedReleaseIds() {
+    return Array.from(state.queue || []);
+  }
+
+  function renderPage(node) {
+    var isConnected = _status && _status.appleMusicConnected;
+    var weeklyPlaylistId = _weeklyInfo && _weeklyInfo.weeklyPlaylistId;
+    var customPlaylistId = _weeklyInfo && _weeklyInfo.customPlaylistId;
+    var weeklyLastSync = _weeklyInfo && _weeklyInfo.weeklyLastSync;
+    var customLastSync = _weeklyInfo && _weeklyInfo.customLastSync;
+    var queueCount = queuedReleaseIds().length;
+
+    node.innerHTML =
+      '<div class="wrap">' +
+        '<div class="page-head">' +
+          '<div>' +
+            '<p class="eyebrow">Apple Music</p>' +
+            '<h1>Playlist <i>sync</i></h1>' +
+            '<p>Push your BandRaven releases directly into Apple Music playlists.</p>' +
+          '</div>' +
+          '<div class="page-head-actions">' +
+            (isConnected ? connectedHTML() : notConnectedHTML()) +
+          '</div>' +
+        '</div>' +
+
+        (!isConnected ? (
+          '<div class="set-block" style="max-width:520px">' +
+            '<div style="text-align:center;padding:40px 20px">' +
+              '<div style="font-size:40px;margin-bottom:16px;opacity:0.4">' + IC.apple + '</div>' +
+              '<h3 style="margin-bottom:8px">Connect Apple Music first</h3>' +
+              '<p style="color:var(--text-3);margin-bottom:20px">Go to Settings → Connections to connect your Apple Music account, then come back here to set up playlist sync.</p>' +
+              '<button class="btn btn-primary" id="amSyncGoSettings">Go to Settings</button>' +
+            '</div>' +
+          '</div>'
+        ) : (
+          '<div class="apple-sync-grid">' +
+
+            // ── Weekly New Releases ─────────────────────
+            '<div class="set-block apple-sync-card" id="weeklyCard">' +
+              '<div class="set-block-head">' +
+                '<div>' +
+                  '<h3>' + IC.releases + ' Weekly new releases</h3>' +
+                  '<p class="desc">Creates a new Apple Music playlist each week with all releases from artists you follow that dropped this week.</p>' +
+                '</div>' +
+              '</div>' +
+              '<div class="apple-sync-status" id="weeklyStatus">' +
+                (weeklyLastSync
+                  ? '<span class="chip ok"><span class="dot"></span>Last synced ' + fmtDate(weeklyLastSync) + '</span>'
+                  : '<span class="chip" style="color:var(--text-3)">Not yet synced</span>') +
+                (weeklyPlaylistId ? '<span class="chip mono" style="font-size:10px">Playlist exists</span>' : '') +
+              '</div>' +
+              '<div class="apple-sync-info" style="font-size:12px;color:var(--text-3);margin:8px 0 14px">' +
+                'Playlist name: <span class="mono" style="color:var(--text-2)">BandRaven – Week of [date]</span>. A new playlist is created each week.' +
+              '</div>' +
+              '<button class="btn btn-primary btn-sm" id="weeklySync">Sync this week\'s releases</button>' +
+              '<div class="apple-sync-result" id="weeklyResult" style="display:none"></div>' +
+            '</div>' +
+
+            // ── My Queue → Apple Music ──────────────────
+            '<div class="set-block apple-sync-card" id="customCard">' +
+              '<div class="set-block-head">' +
+                '<div>' +
+                  '<h3>' + IC.queue + ' My playlist queue</h3>' +
+                  '<p class="desc">Push the releases you\'ve queued from the release detail sheet to a dedicated Apple Music playlist.</p>' +
+                '</div>' +
+              '</div>' +
+              '<div class="apple-sync-status" id="customStatus">' +
+                (customLastSync
+                  ? '<span class="chip ok"><span class="dot"></span>Last synced ' + fmtDate(customLastSync) + '</span>'
+                  : '<span class="chip" style="color:var(--text-3)">Not yet synced</span>') +
+                (customPlaylistId ? '<span class="chip mono" style="font-size:10px">Playlist exists</span>' : '') +
+              '</div>' +
+              '<div class="apple-sync-info" style="font-size:12px;color:var(--text-3);margin:8px 0 2px">' +
+                'Playlist name: <span class="mono" style="color:var(--text-2)">BandRaven – My Queue</span>. ' +
+                '<span id="queueCountMsg">' + (queueCount > 0 ? queueCount + ' release' + (queueCount === 1 ? '' : 's') + ' queued.' : 'No releases queued yet — add them from the release detail sheet.') + '</span>' +
+              '</div>' +
+              (queueCount > 0
+                ? '<div class="apple-sync-queue-list" id="queuePreview" style="margin:10px 0 14px"></div>'
+                : '<div style="height:14px"></div>'
+              ) +
+              '<button class="btn btn-primary btn-sm" id="customSync"' + (queueCount === 0 ? ' disabled' : '') + '>Push queue to Apple Music</button>' +
+              '<div class="apple-sync-result" id="customResult" style="display:none"></div>' +
+            '</div>' +
+
+            // ── Purchase List Import ────────────────────
+            '<div class="set-block apple-sync-card" id="importCard">' +
+              '<div class="set-block-head">' +
+                '<div>' +
+                  '<h3>' + IC.purchase + ' Purchase list import</h3>' +
+                  '<p class="desc">Pick an Apple Music playlist and BandRaven will import the albums it finds into your purchase list.</p>' +
+                '</div>' +
+              '</div>' +
+              '<p class="desc" style="margin:0 0 12px;font-size:12px;color:var(--text-3)">Use this to sync tracks you\'ve added to a playlist like "Purchase List" back into BandRaven\'s purchase list.</p>' +
+              '<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">' +
+                '<select class="input" id="importPlaylistSelect" style="flex:1;min-width:0"><option value="">Select a playlist…</option>' +
+                  (_playlists.length
+                    ? _playlists.map(function(p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + ' (' + (p.trackCount || 0) + ' tracks)</option>'; }).join("")
+                    : '') +
+                '</select>' +
+                '<button class="btn btn-sm" id="refreshPlaylists">' + IC.sync + '</button>' +
+              '</div>' +
+              '<button class="btn btn-primary btn-sm" id="importSync">Import to purchase list</button>' +
+              '<div class="apple-sync-result" id="importResult" style="display:none"></div>' +
+            '</div>' +
+
+          '</div>'
+        )) +
+      '</div>';
+
+    bindPage(node, isConnected);
+  }
+
+  function bindPage(node, isConnected) {
+    var goSettings = node.querySelector("#amSyncGoSettings");
+    if (goSettings) goSettings.onclick = function() { BR.goTo("settings"); };
+
+    if (!isConnected) return;
+
+    // Populate queue preview
+    var queuePreview = node.querySelector("#queuePreview");
+    if (queuePreview) {
+      var ids = queuedReleaseIds();
+      var items = ids.map(function(id) {
+        var rel = (window.BR._liveReleases || []).find(function(r) { return r.id === id; });
+        if (!rel) return '<span class="apple-sync-queue-item mono">' + esc(id) + '</span>';
+        return '<span class="apple-sync-queue-item">' + esc((rel.artistName || rel.artist_name || "") + " – " + rel.title) + '</span>';
+      });
+      queuePreview.innerHTML = items.join("");
+    }
+
+    // Weekly sync
+    var weeklyBtn = node.querySelector("#weeklySync");
+    var weeklyResult = node.querySelector("#weeklyResult");
+    if (weeklyBtn) weeklyBtn.onclick = function() {
+      weeklyBtn.disabled = true;
+      weeklyBtn.textContent = "Syncing…";
+      weeklyResult.style.display = "none";
+      window.API.syncWeeklyPlaylist().then(function(res) {
+        weeklyBtn.disabled = false;
+        weeklyBtn.textContent = "Sync this week's releases";
+        if (res.ok || res.added >= 0) {
+          var msg = res.releases
+            ? res.releases + " release" + (res.releases === 1 ? "" : "s") + ", " + res.added + " track" + (res.added === 1 ? "" : "s") + " added"
+            : res.message || "Done";
+          weeklyResult.style.display = "";
+          weeklyResult.innerHTML = '<span class="chip ok" style="margin-top:8px"><span class="dot"></span>' + esc(msg) + '</span>';
+          // Refresh to show updated sync date
+          loadAndRender(node);
+        } else {
+          weeklyResult.style.display = "";
+          weeklyResult.innerHTML = '<span class="chip" style="margin-top:8px;color:var(--err)">' + esc(res.error || "Sync failed") + '</span>';
+        }
+      }).catch(function() {
+        weeklyBtn.disabled = false;
+        weeklyBtn.textContent = "Sync this week's releases";
+        weeklyResult.style.display = "";
+        weeklyResult.innerHTML = '<span class="chip" style="margin-top:8px;color:var(--err)">Connection error</span>';
+      });
+    };
+
+    // Custom / queue sync
+    var customBtn = node.querySelector("#customSync");
+    var customResult = node.querySelector("#customResult");
+    if (customBtn) customBtn.onclick = function() {
+      var ids = queuedReleaseIds();
+      if (!ids.length) { BR.toast("No queued releases", "Add releases to your queue from the detail sheet first", ""); return; }
+      customBtn.disabled = true;
+      customBtn.textContent = "Pushing…";
+      customResult.style.display = "none";
+      window.API.syncCustomPlaylist(ids).then(function(res) {
+        customBtn.disabled = false;
+        customBtn.textContent = "Push queue to Apple Music";
+        if (res.ok || res.added >= 0) {
+          var msg = res.releases
+            ? res.releases + " release" + (res.releases === 1 ? "" : "s") + ", " + res.added + " track" + (res.added === 1 ? "" : "s") + " pushed"
+            : res.message || "Done";
+          customResult.style.display = "";
+          customResult.innerHTML = '<span class="chip ok" style="margin-top:8px"><span class="dot"></span>' + esc(msg) + '</span>';
+          loadAndRender(node);
+        } else {
+          customResult.style.display = "";
+          customResult.innerHTML = '<span class="chip" style="margin-top:8px;color:var(--err)">' + esc(res.error || "Sync failed") + '</span>';
+        }
+      }).catch(function() {
+        customBtn.disabled = false;
+        customBtn.textContent = "Push queue to Apple Music";
+        customResult.style.display = "";
+        customResult.innerHTML = '<span class="chip" style="margin-top:8px;color:var(--err)">Connection error</span>';
+      });
+    };
+
+    // Refresh playlists
+    var refreshBtn = node.querySelector("#refreshPlaylists");
+    if (refreshBtn) refreshBtn.onclick = function() {
+      refreshBtn.disabled = true;
+      window.API.getApplePlaylists().then(function(res) {
+        refreshBtn.disabled = false;
+        if (res.playlists) {
+          _playlists = res.playlists;
+          var select = node.querySelector("#importPlaylistSelect");
+          if (select) {
+            var cur = select.value;
+            select.innerHTML = '<option value="">Select a playlist…</option>' +
+              _playlists.map(function(p) { return '<option value="' + esc(p.id) + '"' + (p.id === cur ? " selected" : "") + '>' + esc(p.name) + ' (' + (p.trackCount || 0) + ' tracks)</option>'; }).join("");
+          }
+        }
+      }).catch(function() { refreshBtn.disabled = false; });
+    };
+
+    // Purchase import
+    var importBtn = node.querySelector("#importSync");
+    var importResult = node.querySelector("#importResult");
+    if (importBtn) importBtn.onclick = function() {
+      var select = node.querySelector("#importPlaylistSelect");
+      var pid = select ? select.value : "";
+      if (!pid) { BR.toast("Select a playlist", "Choose an Apple Music playlist to import from", ""); return; }
+      importBtn.disabled = true;
+      importBtn.textContent = "Importing…";
+      importResult.style.display = "none";
+      window.API.importFromApplePlaylist(pid).then(function(res) {
+        importBtn.disabled = false;
+        importBtn.textContent = "Import to purchase list";
+        if (res.matches && res.matches.length > 0) {
+          var newItems = 0;
+          res.matches.forEach(function(rel) {
+            var already = state.purchase.some(function(p) { return p.artist === rel.artistName && p.title === rel.title; });
+            if (already) return;
+            state.purchase.push({
+              id: "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+              artist: rel.artistName || "",
+              title: rel.title || "",
+              cover: { bg: "var(--surface-2)", motif: "" },
+              art: rel.coverUrl || null,
+              lane: "buy",
+              bandcampUrl: (rel.deepLinks && rel.deepLinks.bandcamp) || null,
+              discogsUrl: (rel.deepLinks && rel.deepLinks.discogs) || null,
+            });
+            newItems++;
+          });
+          BR.persist();
+          BR.renderRail();
+          importResult.style.display = "";
+          var msg = newItems + " new release" + (newItems === 1 ? "" : "s") + " added to your purchase list";
+          if (res.matches.length > newItems) msg += " (" + (res.matches.length - newItems) + " already there)";
+          importResult.innerHTML = '<span class="chip ok" style="margin-top:8px"><span class="dot"></span>' + esc(msg) + '</span>';
+          BR.toast("Purchase list", msg, "ok");
+        } else if (res.matches) {
+          importResult.style.display = "";
+          importResult.innerHTML = '<span class="chip" style="margin-top:8px;color:var(--text-3)">No matching releases found in BandRaven for those tracks.</span>';
+        } else {
+          importResult.style.display = "";
+          importResult.innerHTML = '<span class="chip" style="margin-top:8px;color:var(--err)">' + esc(res.error || "Import failed") + '</span>';
+        }
+      }).catch(function() {
+        importBtn.disabled = false;
+        importBtn.textContent = "Import to purchase list";
+        importResult.style.display = "";
+        importResult.innerHTML = '<span class="chip" style="margin-top:8px;color:var(--err)">Connection error</span>';
+      });
+    };
+  }
+
+  function loadAndRender(node) {
+    Promise.all([
+      fetch("/status", { credentials: "same-origin" }).then(function(r) { return r.json(); }),
+      window.API.getApplePlaylists().catch(function() { return {}; }),
+    ]).then(function(results) {
+      _status = results[0];
+      var playlistData = results[1];
+      if (playlistData.playlists) _playlists = playlistData.playlists;
+      _weeklyInfo = playlistData;
+      renderPage(node);
+    }).catch(function() {
+      renderPage(node);
+    });
+  }
+
+  BR.pages["apple-sync"] = {
+    render: function() {
+      return '<div class="wrap"><div style="text-align:center;padding:60px;color:var(--text-4)">Loading…</div></div>';
+    },
+    init: function(node) {
+      loadAndRender(node);
+    },
+  };
+})();

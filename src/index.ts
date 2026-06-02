@@ -676,6 +676,251 @@ app.post("/me/apple/disconnect", sessionMiddleware, async (c) => {
   return c.json({ ok: true });
 });
 
+// ── Apple Music Playlist Sync ────────────────────────────────
+
+async function getAppleTokensForUser(userId: string) {
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  const { decryptToken, getAppleDevToken } = await import("./utils/apple.js");
+  const [user] = await db.select({ appleUserToken: users.appleUserToken, appleDisconnected: users.appleDisconnected, preferences: users.preferences })
+    .from(users).where(eq(users.id, userId)).limit(1);
+  if (!user || user.appleDisconnected || !user.appleUserToken) return null;
+  const musicUserToken = decryptToken(user.appleUserToken);
+  if (!musicUserToken) return null;
+  const devToken = await getAppleDevToken();
+  if (!devToken) return null;
+  return { devToken, musicUserToken, preferences: (user.preferences as Record<string, any>) || {} };
+}
+
+async function amApiRequest(path: string, devToken: string, musicUserToken: string, method = "GET", body?: any) {
+  const res = await fetch(`https://api.music.apple.com${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${devToken}`,
+      "Music-User-Token": musicUserToken,
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return res;
+}
+
+function extractAmAlbumId(url: string): string | null {
+  const match = String(url || "").match(/\/(\d{5,})(?:[?#].*)?$/);
+  return match ? match[1] : null;
+}
+
+async function getAlbumTrackIds(albumId: string, devToken: string, storefront = "us"): Promise<string[]> {
+  try {
+    const res = await fetch(`https://api.music.apple.com/v1/catalog/${storefront}/albums/${albumId}/tracks`, {
+      headers: { Authorization: `Bearer ${devToken}` },
+    });
+    if (!res.ok) return [];
+    const data = await res.json() as any;
+    return ((data.data || []) as any[]).map((t: any) => t.id).filter(Boolean);
+  } catch { return []; }
+}
+
+async function findOrCreatePlaylist(name: string, description: string, devToken: string, musicUserToken: string): Promise<string | null> {
+  try {
+    // List existing playlists and find matching one
+    const listRes = await amApiRequest("/v1/me/library/playlists?limit=100", devToken, musicUserToken);
+    if (listRes.ok) {
+      const listData = await listRes.json() as any;
+      const existing = ((listData.data || []) as any[]).find((p: any) => p.attributes?.name === name);
+      if (existing) return existing.id;
+    }
+    // Create new playlist
+    const createRes = await amApiRequest("/v1/me/library/playlists", devToken, musicUserToken, "POST", {
+      attributes: { name, description },
+    });
+    if (!createRes.ok) return null;
+    const createData = await createRes.json() as any;
+    return (createData.data as any[])?.[0]?.id || null;
+  } catch { return null; }
+}
+
+async function addTracksToPlaylist(playlistId: string, trackIds: string[], devToken: string, musicUserToken: string): Promise<boolean> {
+  if (!trackIds.length) return true;
+  try {
+    const data = trackIds.map((id) => ({ id, type: "songs" }));
+    const res = await amApiRequest(`/v1/me/library/playlists/${playlistId}/tracks`, devToken, musicUserToken, "POST", { data });
+    return res.ok || res.status === 204;
+  } catch { return false; }
+}
+
+async function updateUserPreferences(userId: string, patch: Record<string, any>) {
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq, sql } = await import("drizzle-orm");
+  await db.update(users).set({
+    preferences: sql`COALESCE(preferences, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
+  }).where(eq(users.id, userId));
+}
+
+// GET /me/apple/playlists
+app.get("/me/apple/playlists", sessionMiddleware, async (c) => {
+  const userId = c.var.userId;
+  const tokens = await getAppleTokensForUser(userId);
+  if (!tokens) return c.json({ error: "Apple Music not connected" }, 403);
+  try {
+    const res = await amApiRequest("/v1/me/library/playlists?limit=100", tokens.devToken, tokens.musicUserToken);
+    if (!res.ok) return c.json({ error: "Apple Music API error", status: res.status }, 502);
+    const data = await res.json() as any;
+    const playlists = ((data.data || []) as any[]).map((p: any) => ({
+      id: p.id,
+      name: p.attributes?.name || "",
+      description: p.attributes?.description?.standard || "",
+      trackCount: p.attributes?.trackCount || 0,
+    }));
+    const prefs = tokens.preferences;
+    return c.json({
+      playlists,
+      weeklyPlaylistId: prefs.appleWeeklyPlaylistId || null,
+      customPlaylistId: prefs.appleCustomPlaylistId || null,
+      weeklyLastSync: prefs.appleWeeklyLastSync || null,
+      customLastSync: prefs.appleCustomLastSync || null,
+    });
+  } catch (e: any) {
+    return c.json({ error: "Failed to fetch playlists" }, 500);
+  }
+});
+
+// POST /me/apple/playlists/weekly-sync
+app.post("/me/apple/playlists/weekly-sync", sessionMiddleware, async (c) => {
+  const userId = c.var.userId;
+  const tokens = await getAppleTokensForUser(userId);
+  if (!tokens) return c.json({ error: "Apple Music not connected" }, 403);
+
+  const { db } = await import("./db/index.js");
+  const { releases } = await import("./db/schema.js");
+  const { eq, and, gte, isNotNull } = await import("drizzle-orm");
+
+  // Find releases from the current week (Monday → now)
+  const now = new Date();
+  const monday = new Date(now);
+  monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  monday.setHours(0, 0, 0, 0);
+  const weekStr = monday.toISOString().slice(0, 10);
+
+  const weekReleases = await db.select({ id: releases.id, title: releases.title, artistName: releases.artistName, deepLinks: releases.deepLinks, amEmbedUrl: releases.amEmbedUrl })
+    .from(releases)
+    .where(and(eq(releases.userId, userId), gte(releases.createdAt, monday), isNotNull(releases.amEmbedUrl)));
+
+  if (!weekReleases.length) {
+    return c.json({ ok: true, added: 0, message: "No Apple Music releases found this week" });
+  }
+
+  // Get track IDs for each release
+  const allTrackIds: string[] = [];
+  for (const rel of weekReleases) {
+    const amUrl = (rel.amEmbedUrl || (rel.deepLinks as any)?.apple_music || "");
+    const albumId = extractAmAlbumId(amUrl);
+    if (!albumId) continue;
+    const trackIds = await getAlbumTrackIds(albumId, tokens.devToken);
+    allTrackIds.push(...trackIds);
+  }
+
+  const playlistName = `BandRaven – Week of ${weekStr}`;
+  const playlistId = await findOrCreatePlaylist(playlistName, "Auto-generated weekly new releases from BandRaven", tokens.devToken, tokens.musicUserToken);
+  if (!playlistId) return c.json({ error: "Failed to create playlist" }, 502);
+
+  const ok = await addTracksToPlaylist(playlistId, allTrackIds, tokens.devToken, tokens.musicUserToken);
+  await updateUserPreferences(userId, { appleWeeklyPlaylistId: playlistId, appleWeeklyLastSync: new Date().toISOString() });
+
+  return c.json({ ok, playlistId, playlistName, added: allTrackIds.length, releases: weekReleases.length });
+});
+
+// POST /me/apple/playlists/custom-sync
+app.post("/me/apple/playlists/custom-sync", sessionMiddleware, async (c) => {
+  const userId = c.var.userId;
+  const tokens = await getAppleTokensForUser(userId);
+  if (!tokens) return c.json({ error: "Apple Music not connected" }, 403);
+
+  const body = await c.req.json().catch(() => ({})) as any;
+  const releaseIds: string[] = Array.isArray(body.releaseIds) ? body.releaseIds : [];
+  if (!releaseIds.length) return c.json({ error: "No release IDs provided" }, 400);
+
+  const { db } = await import("./db/index.js");
+  const { releases } = await import("./db/schema.js");
+  const { eq, and, inArray, isNotNull } = await import("drizzle-orm");
+
+  const queuedReleases = await db.select({ id: releases.id, title: releases.title, artistName: releases.artistName, deepLinks: releases.deepLinks, amEmbedUrl: releases.amEmbedUrl })
+    .from(releases)
+    .where(and(eq(releases.userId, userId), inArray(releases.id, releaseIds), isNotNull(releases.amEmbedUrl)));
+
+  const allTrackIds: string[] = [];
+  for (const rel of queuedReleases) {
+    const amUrl = (rel.amEmbedUrl || (rel.deepLinks as any)?.apple_music || "");
+    const albumId = extractAmAlbumId(amUrl);
+    if (!albumId) continue;
+    const trackIds = await getAlbumTrackIds(albumId, tokens.devToken);
+    allTrackIds.push(...trackIds);
+  }
+
+  const playlistId = await findOrCreatePlaylist("BandRaven – My Queue", "Releases queued from BandRaven", tokens.devToken, tokens.musicUserToken);
+  if (!playlistId) return c.json({ error: "Failed to create playlist" }, 502);
+
+  const ok = await addTracksToPlaylist(playlistId, allTrackIds, tokens.devToken, tokens.musicUserToken);
+  await updateUserPreferences(userId, { appleCustomPlaylistId: playlistId, appleCustomLastSync: new Date().toISOString() });
+
+  return c.json({ ok, playlistId, added: allTrackIds.length, releases: queuedReleases.length });
+});
+
+// POST /me/apple/playlists/purchase-import
+app.post("/me/apple/playlists/purchase-import", sessionMiddleware, async (c) => {
+  const userId = c.var.userId;
+  const tokens = await getAppleTokensForUser(userId);
+  if (!tokens) return c.json({ error: "Apple Music not connected" }, 403);
+
+  const body = await c.req.json().catch(() => ({})) as any;
+  const playlistId = String(body.playlistId || "").trim();
+  if (!playlistId) return c.json({ error: "No playlist ID provided" }, 400);
+
+  // Fetch tracks from the Apple Music library playlist
+  const tracksRes = await amApiRequest(`/v1/me/library/playlists/${playlistId}/tracks?limit=100`, tokens.devToken, tokens.musicUserToken);
+  if (!tracksRes.ok) return c.json({ error: "Could not fetch playlist tracks", status: tracksRes.status }, 502);
+  const tracksData = await tracksRes.json() as any;
+  const tracks: Array<{ name: string; artist: string; album: string }> = ((tracksData.data || []) as any[]).map((t: any) => ({
+    name: t.attributes?.name || "",
+    artist: t.attributes?.artistName || "",
+    album: t.attributes?.albumName || "",
+  })).filter((t) => t.name && t.artist);
+
+  if (!tracks.length) return c.json({ matches: [], message: "Playlist is empty" });
+
+  // Match each track against BandRaven releases
+  const { db } = await import("./db/index.js");
+  const { releases } = await import("./db/schema.js");
+  const { eq, ilike, and, or } = await import("drizzle-orm");
+
+  const matches: Array<{ id: string; artistName: string; title: string; coverUrl: string | null; label: string | null; releaseDate: string | null; deepLinks: any }> = [];
+  const seenReleaseIds = new Set<string>();
+
+  for (const track of tracks) {
+    // Search by artist + album title (case-insensitive)
+    const found = await db.select({
+      id: releases.id, artistName: releases.artistName, title: releases.title,
+      coverUrl: releases.coverUrl, label: releases.label, releaseDate: releases.releaseDate, deepLinks: releases.deepLinks,
+    })
+      .from(releases)
+      .where(and(
+        eq(releases.userId, userId),
+        ilike(releases.artistName, `%${track.artist}%`),
+        or(ilike(releases.title, `%${track.album}%`), ilike(releases.title, `%${track.name}%`)),
+      ))
+      .limit(1);
+
+    if (found[0] && !seenReleaseIds.has(found[0].id)) {
+      seenReleaseIds.add(found[0].id);
+      matches.push(found[0]);
+    }
+  }
+
+  return c.json({ matches, total: tracks.length });
+});
+
 // Billing — get status
 app.get("/me/billing", sessionMiddleware, (c) => {
   const user = c.var.user as any;

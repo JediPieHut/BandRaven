@@ -14,12 +14,35 @@ window.API = {
       body: JSON.stringify({ emailOrUsername: emailOrUsername, password: password })
     }).then(function(r) { return r.json().then(function(data) { return { ok: r.ok, status: r.status, data: data }; }); });
   },
-  register: function(email, username, password, displayName, inviteCode) {
+  register: function(email, username, password, displayName) {
     return fetch("/auth/register", {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email, username: username, password: password, displayName: displayName, inviteCode: inviteCode })
+      body: JSON.stringify({ email: email, username: username, password: password, displayName: displayName })
     }).then(function(r) { return r.json().then(function(data) { return { ok: r.ok, status: r.status, data: data }; }); });
+  },
+  /* ── Apple Music playlists ───────────────────── */
+  getApplePlaylists: function() {
+    return fetch("/me/apple/playlists", { credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
+  },
+  syncWeeklyPlaylist: function() {
+    return fetch("/me/apple/playlists/weekly-sync", { method: "POST", credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
+  },
+  syncCustomPlaylist: function(releaseIds) {
+    return fetch("/me/apple/playlists/custom-sync", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ releaseIds: releaseIds })
+    }).then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
+  },
+  importFromApplePlaylist: function(playlistId) {
+    return fetch("/me/apple/playlists/purchase-import", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playlistId: playlistId })
+    }).then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
   },
   forgotPassword: function(email) {
     return fetch("/auth/forgot-password", {

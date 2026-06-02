@@ -40,17 +40,17 @@
           <main id="top">
             <section class="landing-hero" aria-labelledby="landingHeroTitle">
               <div class="landing-hero-copy">
-                <div class="eyebrow">Release radar for DJs and collectors</div>
-                <h1 id="landingHeroTitle">Never miss the records that actually <span class="serif">matter.</span></h1>
-                <p class="landing-lede">BandRaven watches the artists and labels you care about, pulls new and upcoming releases into one clean feed, and keeps the signal louder than the noise.</p>
+                <div class="eyebrow">An unfiltered release radar for music lovers</div>
+                <h1 id="landingHeroTitle">Stop finding out about releases two months after they <span class="serif">dropped.</span></h1>
+                <p class="landing-lede">BandRaven is a personal project I built after missing too many releases from artists I love — because streaming algorithms decided it wasn&rsquo;t worth surfacing to me. It watches every artist and label you follow and shows you everything, unfiltered. No algorithm deciding what&rsquo;s important. No promoted content. Just every new release, in one place.</p>
                 <div class="landing-hero-actions">
-                  <button class="btn btn-primary btn-lg shimmer" data-m="register" data-auth-jump>Start free</button>
-                  <a class="btn btn-lg" href="#preview">See the radar</a>
+                  <button class="btn btn-primary btn-lg shimmer" data-m="register" data-auth-jump>Start following</button>
+                  <a class="btn btn-lg" href="#preview">See how it works</a>
                 </div>
                 <div class="landing-proof">
-                  <span><b>Apple Music</b> release matching</span>
-                  <span><b>Bandcamp</b> source checks</span>
-                  <span><b>Discogs</b> catalog context</span>
+                  <span><b>No</b> algorithmic filtering</span>
+                  <span><b>Every</b> artist you follow</span>
+                  <span><b>Apple Music</b> · Bandcamp · Discogs</span>
                 </div>
               </div>
 
@@ -67,7 +67,7 @@
                   <form id="authForm" novalidate>
                     <div class="field"><input type="email" id="afEmail" placeholder=" " autocomplete="email" /><label for="afEmail">Email</label></div>
                     <div class="field"><input type="password" id="afPass" placeholder=" " autocomplete="${mode === "login" ? "current-password" : "new-password"}" /><label for="afPass">Password</label></div>
-                    ${mode === "register" ? `<div class="field"><input type="password" id="afConfirm" placeholder=" " autocomplete="new-password" /><label for="afConfirm">Confirm password</label></div><div class="field"><input type="text" id="afInvite" placeholder=" " autocomplete="off" /><label for="afInvite">Invite code</label></div>` : ""}
+                    ${mode === "register" ? `<div class="field"><input type="password" id="afConfirm" placeholder=" " autocomplete="new-password" /><label for="afConfirm">Confirm password</label></div><p class="auth-hint">At least 8 characters.</p>` : ""}
                     <div class="auth-err" id="authErr"></div>
                     <button type="submit" class="btn btn-primary btn-lg shimmer auth-submit">${authButtonText()}</button>
                   </form>
@@ -85,19 +85,19 @@
             </section>
 
             <section class="landing-trust" aria-label="Product highlights">
-              <div><strong>196</strong><span>new releases surfaced in a real radar feed</span></div>
-              <div><strong>1,327</strong><span>artists tracked from a collector library</span></div>
-              <div><strong>$6</strong><span>Pro when your watchlist gets serious</span></div>
-              <div><strong>One</strong><span>place to follow drops across services</span></div>
+              <div><strong>196</strong><span>new releases in one real radar feed</span></div>
+              <div><strong>1,327</strong><span>artists tracked by collectors like you</span></div>
+              <div><strong>$6</strong><span>Pro when your library gets serious</span></div>
+              <div><strong>Zero</strong><span>algorithmic gatekeeping, ever</span></div>
             </section>
 
             <section class="landing-section landing-preview" id="preview" aria-labelledby="previewTitle">
               <div class="landing-section-head">
                 <div>
                   <div class="eyebrow">Product preview</div>
-                  <h2 id="previewTitle">A release feed built for people who dig.</h2>
+                  <h2 id="previewTitle">A release feed built for people who actually follow music.</h2>
                 </div>
-                <p>Month groups, source badges, cover art, label context, and upcoming dates stay readable at a glance. Open the app, scan the crate, move on.</p>
+                <p>Month groups, source badges, cover art, label context, and upcoming dates stay readable at a glance. Open the app, see what dropped, decide what to act on.</p>
               </div>
               <div class="preview-shell">
                 <img src="/br/assets/product-preview-releases.png" loading="lazy" alt="BandRaven release radar showing upcoming and recent releases grouped by month" />
@@ -107,30 +107,30 @@
             <section class="landing-section landing-benefits" aria-labelledby="benefitsTitle">
               <div class="landing-section-head">
                 <div>
-                  <div class="eyebrow">Why it converts chaos into signal</div>
-                  <h2 id="benefitsTitle">Follow the music, not the feed.</h2>
+                  <div class="eyebrow">Why it works</div>
+                  <h2 id="benefitsTitle">Your artists. Every release. Nothing hidden.</h2>
                 </div>
               </div>
               <div class="benefit-grid">
                 <article>
                   <span class="benefit-icon">${IC.releases}</span>
-                  <h3>Track drops before they disappear</h3>
-                  <p>Upcoming releases, fresh albums, EPs, and singles land in one radar instead of scattered tabs and half-remembered notes.</p>
+                  <h3>Everything, unfiltered</h3>
+                  <p>Every release from every artist and label you add. No algorithmic sorting, no promoted content, no invisible ranking deciding what you see.</p>
                 </article>
                 <article>
                   <span class="benefit-icon">${IC.library}</span>
-                  <h3>Start from your real library</h3>
-                  <p>Follow artists and labels you already collect, then let BandRaven keep watch as their catalogs move.</p>
+                  <h3>Your library, your choices</h3>
+                  <p>Add the artists and labels you actually care about. BandRaven doesn&rsquo;t suggest who you should follow or weight results by popularity.</p>
                 </article>
                 <article>
                   <span class="benefit-icon">${IC.search}</span>
-                  <h3>Filter for the records worth hearing</h3>
-                  <p>Source badges, label data, release dates, and clean grouping make it easy to skip noise and catch the right drop.</p>
+                  <h3>All your sources in one place</h3>
+                  <p>Apple Music, Bandcamp, and Discogs context collated into one clean feed. Stop checking five different places to know what came out.</p>
                 </article>
                 <article>
                   <span class="benefit-icon">${IC.purchase}</span>
-                  <h3>Turn discovery into action</h3>
-                  <p>Send finds to a purchase list, prep listening queues, and keep your digging workflow moving without rebuilding context.</p>
+                  <h3>From discovery to action</h3>
+                  <p>Flag releases for your purchase list, queue them for listening. Keep the workflow moving without losing your place or rebuilding context.</p>
                 </article>
               </div>
             </section>
@@ -141,11 +141,11 @@
               </div>
               <div>
                 <div class="eyebrow">How it works</div>
-                <h2 id="howTitle">A cleaner loop for obsessive listeners.</h2>
+                <h2 id="howTitle">Simple. You add artists, BandRaven watches them.</h2>
                 <ol class="how-list">
-                  <li><span>01</span><div><h3>Add artists and labels</h3><p>Seed the radar with the names you actually care about, from major artists to deep catalog staples.</p></div></li>
-                  <li><span>02</span><div><h3>BandRaven checks release sources</h3><p>Apple Music, Bandcamp, Discogs, and Spotify context come together in one release-aware view.</p></div></li>
-                  <li><span>03</span><div><h3>Act on the right drops</h3><p>Scan by month, source, label, or urgency, then save what belongs in your next listen or purchase run.</p></div></li>
+                  <li><span>01</span><div><h3>Add the artists and labels you follow</h3><p>Seed the radar with the names you actually care about. No suggestions. No recommendations. Just the artists you chose.</p></div></li>
+                  <li><span>02</span><div><h3>BandRaven checks for new releases</h3><p>Apple Music, Bandcamp, and Discogs are all checked. Every release surfaces, regardless of whether an algorithm thinks you should see it.</p></div></li>
+                  <li><span>03</span><div><h3>See everything, decide what to act on</h3><p>A clean dated feed, grouped by month. Everything is there. Nothing is hidden. You decide what matters.</p></div></li>
                 </ol>
               </div>
             </section>
@@ -154,9 +154,9 @@
               <div class="landing-section-head">
                 <div>
                   <div class="eyebrow">Pricing</div>
-                  <h2 id="pricingTitle">Start narrow. Go Pro when the radar earns it.</h2>
+                  <h2 id="pricingTitle">Start free. Go Pro when the radar proves its worth.</h2>
                 </div>
-                <p>No bloated plan grid. Free for a focused watchlist, $6/month when you want the full collector workflow.</p>
+                <p>Try it with a handful of artists first. Upgrade to Pro when your watchlist outgrows the free tier and you want the full workflow.</p>
               </div>
               <div class="pricing-grid">
                 <article class="price-card">
@@ -193,35 +193,35 @@
               </div>
               <div class="faq-list">
                 <details open>
-                  <summary>Is BandRaven only for DJs?</summary>
-                  <p>No. It is built for anyone who follows artists closely: DJs, collectors, label heads, radio people, writers, and fans who want fewer missed releases.</p>
+                  <summary>Who is BandRaven for?</summary>
+                  <p>Anyone who takes music seriously and wants to stay on top of releases from artists they love. DJs, collectors, label followers, dedicated fans. If you&rsquo;ve ever found out about a release weeks after it dropped and wished you&rsquo;d known sooner, this is for you.</p>
+                </details>
+                <details>
+                  <summary>Why not just use streaming app notifications?</summary>
+                  <p>Streaming apps use algorithms to decide what to surface. Even if you follow an artist, their release might not reach you if it doesn&rsquo;t fit the platform&rsquo;s priorities that week. BandRaven shows you every release from every artist you add — the decision about what matters stays with you.</p>
                 </details>
                 <details>
                   <summary>What does the free tier include?</summary>
-                  <p>A focused watchlist, a basic release feed, and basic notifications so you can prove the radar fits your digging habits.</p>
+                  <p>A focused watchlist, a basic release feed, and basic notifications. Try the radar with a handful of artists and see whether it fits how you follow music before deciding whether to go Pro.</p>
                 </details>
                 <details>
-                  <summary>Why not just use streaming app alerts?</summary>
-                  <p>Streaming alerts are fragmented and algorithmic. BandRaven starts with your chosen artists and labels, then organizes releases by date, source, and context.</p>
-                </details>
-                <details>
-                  <summary>Can I replace the preview with real testimonials later?</summary>
-                  <p>Yes. The stats, quote row, and product preview are intentionally modular so real quotes, screenshots, and launch metrics can drop in cleanly.</p>
+                  <summary>What sources does BandRaven check?</summary>
+                  <p>Apple Music for catalog matching and album embeds, Bandcamp for direct release links, and Discogs for catalog context. Connect Apple Music in Settings to get track previews and playlist sync.</p>
                 </details>
               </div>
             </section>
 
             <section class="landing-final" aria-labelledby="finalTitle">
-              <div class="eyebrow">Signal over noise</div>
-              <h2 id="finalTitle">Build the radar your release calendar is missing.</h2>
-              <p>Start with the artists you care about. Let BandRaven watch the rest.</p>
-              <button class="btn btn-primary btn-lg shimmer" data-m="register" data-auth-jump>Start free</button>
+              <div class="eyebrow">No filters. No algorithm. Just your artists.</div>
+              <h2 id="finalTitle">You chose the artists. You deserve to know when they release music.</h2>
+              <p>Add the artists that matter to you. BandRaven watches them and shows you everything they put out.</p>
+              <button class="btn btn-primary btn-lg shimmer" data-m="register" data-auth-jump>Start following</button>
             </section>
           </main>
 
           <footer class="landing-footer">
             <div class="landing-word"><b>band</b><i>Raven</i></div>
-            <span>Music release tracking for people with a real wantlist.</span>
+            <span>Music release tracking for people who&rsquo;d rather hear about things on their own terms.</span>
           </footer>
         </div>`;
       $$("#authScreen [data-m]").forEach(b => b.onclick = () => {
@@ -289,20 +289,27 @@
       [fEmail, fPass].forEach(f => f.classList.remove("error"));
       const err = $("#authErr");
       const btn = document.querySelector("#authForm button[type=submit]");
-      if (!email.includes("@") || pass.length < 4) {
+      var minLen = mode === "register" ? 8 : 1;
+      if (!email.includes("@") || pass.length < minLen) {
         [fEmail, fPass].forEach(f => { f.classList.add("error", "flash"); setTimeout(() => f.classList.remove("flash"), 240); });
-        err.textContent = "Wrong email or password"; err.classList.add("show");
+        err.textContent = mode === "register" ? "Password must be at least 8 characters" : "Wrong email or password"; err.classList.add("show");
         const card = $("#authCard"); card.classList.add("shake"); setTimeout(() => card.classList.remove("shake"), 440);
         return;
+      }
+      if (mode === "register") {
+        var confirmVal = (document.getElementById("afConfirm") || {}).value || "";
+        if (pass !== confirmVal) {
+          err.textContent = "Passwords don't match"; err.classList.add("show");
+          const card2 = $("#authCard"); card2.classList.add("shake"); setTimeout(() => card2.classList.remove("shake"), 440);
+          return;
+        }
       }
       err.classList.remove("show");
       if (btn) { btn.disabled = true; btn.textContent = "…"; }
 
       if (mode === "register") {
         var username = email.split("@")[0].replace(/[^a-z0-9]/gi, "").slice(0, 20).toLowerCase() || "user";
-        var inviteEl = document.querySelector("#afInvite");
-        var inviteCode = inviteEl ? inviteEl.value.trim() : "";
-        window.API.register(email, username, pass, email.split("@")[0], inviteCode).then(function(res) {
+        window.API.register(email, username, pass, email.split("@")[0]).then(function(res) {
           if (res.ok) { BR.state.user = res.data.user; BR.toast("Welcome to BandRaven", "", "ok"); BR.enterApp(); }
           else { showErr(err, res.data.error); }
           if (btn) { btn.disabled = false; btn.textContent = authButtonText(); }
