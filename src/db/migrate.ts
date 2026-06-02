@@ -146,9 +146,11 @@ export async function migrate() {
 
       CREATE TABLE IF NOT EXISTS oauth_states (
         state TEXT PRIMARY KEY,
+        kind TEXT NOT NULL DEFAULT 'apple_music',
         user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      ALTER TABLE oauth_states ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'apple_music';
       CREATE INDEX IF NOT EXISTS idx_oauth_states_created ON oauth_states(created_at);
     `);
     console.log("[migrate] Schema up-to-date");

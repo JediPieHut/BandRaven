@@ -53,7 +53,7 @@ app.get("/auth/apple/authorize", sessionMiddleware, async (c) => {
   const state = crypto.randomBytes(16).toString("hex");
   const { db } = await import("./db/index.js");
   const { oauthStates } = await import("./db/schema.js");
-  await db.insert(oauthStates).values({ state, userId });
+  await db.insert(oauthStates).values({ state, kind: "apple_music", userId });
   const params = new URLSearchParams({
     response_type: "code",
     client_id: serviceId,
@@ -78,7 +78,7 @@ app.get("/auth/apple/callback", async (c) => {
   const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000);
   const [stored] = await db.select({ userId: oauthStates.userId })
     .from(oauthStates)
-    .where(and(eq(oauthStates.state, state), gt(oauthStates.createdAt, tenMinAgo)))
+    .where(and(eq(oauthStates.state, state), eq(oauthStates.kind, "apple_music"), gt(oauthStates.createdAt, tenMinAgo)))
     .limit(1);
   if (!stored) return c.text("Invalid or expired state", 400);
   await db.delete(oauthStates).where(eq(oauthStates.state, state));

@@ -129,6 +129,7 @@ export const libraryLabels = pgTable("library_labels", {
 /* ══ oauth_states (Apple Music OAuth, survives restarts) ═══ */
 export const oauthStates = pgTable("oauth_states", {
   state: text("state").primaryKey(),
+  kind: text("kind").notNull().default("apple_music"),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [
