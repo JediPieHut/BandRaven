@@ -618,11 +618,20 @@ app.get("/me/passkeys", sessionMiddleware, async (c) => {
   const { db } = await import("./db/index.js");
   const { passkeys } = await import("./db/schema.js");
   const { eq, desc } = await import("drizzle-orm");
-  const rows = await db.select({
-    id: passkeys.id, deviceName: passkeys.deviceName,
-    createdAt: passkeys.createdAt, lastUsedAt: passkeys.lastUsedAt,
-  }).from(passkeys).where(eq(passkeys.userId, userId)).orderBy(desc(passkeys.createdAt));
-  return c.json({ passkeys: rows });
+  try {
+    const rows = await db.select({
+      id: passkeys.id, deviceName: passkeys.deviceName,
+      createdAt: passkeys.createdAt, lastUsedAt: passkeys.lastUsedAt,
+    }).from(passkeys).where(eq(passkeys.userId, userId)).orderBy(desc(passkeys.createdAt));
+    return c.json({ passkeys: rows });
+  } catch (err: any) {
+    if (err?.code !== "42703") throw err;
+    const rows = await db.select({
+      id: passkeys.id, deviceName: passkeys.deviceName,
+      createdAt: passkeys.createdAt,
+    }).from(passkeys).where(eq(passkeys.userId, userId)).orderBy(desc(passkeys.createdAt));
+    return c.json({ passkeys: rows.map((r) => ({ ...r, lastUsedAt: null })) });
+  }
 });
 
 // Passkeys — registration challenge

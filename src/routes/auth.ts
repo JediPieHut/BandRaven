@@ -191,10 +191,15 @@ auth.post("/passkey/verify", async (c) => {
     return c.json({ error: "Verification failed" }, 401);
   }
 
-  // Update counter and last used
-  await db.update(passkeys)
-    .set({ counter: verification.authenticationInfo.newCounter, lastUsedAt: new Date() })
-    .where(eq(passkeys.id, pk.id));
+  const counter = verification.authenticationInfo.newCounter;
+  try {
+    await db.update(passkeys)
+      .set({ counter, lastUsedAt: new Date() })
+      .where(eq(passkeys.id, pk.id));
+  } catch (err: any) {
+    if (err?.code !== "42703") throw err;
+    await db.update(passkeys).set({ counter }).where(eq(passkeys.id, pk.id));
+  }
 
   // Create real session
   const { sessionId, expiresAt } = await createSession(userRow.id, c.req.header("User-Agent") || null, null);

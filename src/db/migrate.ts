@@ -1,4 +1,38 @@
 import { pool } from "./index.js";
+import type pg from "pg";
+
+/** Idempotent passkeys table + columns (CREATE IF NOT EXISTS skips existing tables). */
+async function ensurePasskeysSchema(client: pg.PoolClient) {
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS passkeys (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      credential_id TEXT NOT NULL,
+      public_key TEXT NOT NULL,
+      counter INTEGER NOT NULL DEFAULT 0,
+      device_name TEXT,
+      aaguid TEXT,
+      transports TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      last_used_at TIMESTAMPTZ
+    )
+  `);
+  await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_passkeys_cred_id ON passkeys(credential_id)`);
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_passkeys_user ON passkeys(user_id)`);
+
+  const columns = [
+    "device_name TEXT",
+    "aaguid TEXT",
+    "transports TEXT",
+    "last_used_at TIMESTAMPTZ",
+    "counter INTEGER NOT NULL DEFAULT 0",
+  ] as const;
+  for (const col of columns) {
+    const name = col.split(" ")[0];
+    await client.query(`ALTER TABLE passkeys ADD COLUMN IF NOT EXISTS ${col}`);
+    console.log(`[migrate] passkeys.${name} verified`);
+  }
+}
 
 export async function migrate() {
   const client = await pool.connect();
@@ -129,27 +163,6 @@ export async function migrate() {
       CREATE INDEX IF NOT EXISTS idx_catalog_title_norm ON release_catalog(title_normalized);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_catalog_artist_title ON release_catalog(artist_normalized, title_normalized);
 
-      CREATE TABLE IF NOT EXISTS passkeys (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        credential_id TEXT NOT NULL,
-        public_key TEXT NOT NULL,
-        counter INTEGER NOT NULL DEFAULT 0,
-        device_name TEXT,
-        aaguid TEXT,
-        transports TEXT,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        last_used_at TIMESTAMPTZ
-      );
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_passkeys_cred_id ON passkeys(credential_id);
-      CREATE INDEX IF NOT EXISTS idx_passkeys_user ON passkeys(user_id);
-      -- passkeys may exist from an older partial create; IF NOT EXISTS on the table skips new columns
-      ALTER TABLE passkeys ADD COLUMN IF NOT EXISTS device_name TEXT;
-      ALTER TABLE passkeys ADD COLUMN IF NOT EXISTS aaguid TEXT;
-      ALTER TABLE passkeys ADD COLUMN IF NOT EXISTS transports TEXT;
-      ALTER TABLE passkeys ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ;
-
-      -- Add columns that may be missing on older deployments (CREATE TABLE IF NOT EXISTS won't add them)
       ALTER TABLE releases ADD COLUMN IF NOT EXISTS am_embed_url TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_secret TEXT;
@@ -186,10 +199,29 @@ export async function migrate() {
         user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
-      ALTER TABLE oauth_states ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'apple_music';
       CREATE INDEX IF NOT EXISTS idx_oauth_states_created ON oauth_states(created_at);
     `);
+
+    // Passkeys: separate step so a partial table never blocks column adds
+    await ensurePasskeysSchema(client);
+
+    // oauth_states.kind — only add when missing (NOT NULL + DEFAULT on existing rows is safe)
+    await client.query(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'oauth_states' AND column_name = 'kind'
+        ) THEN
+          ALTER TABLE oauth_states ADD COLUMN kind TEXT NOT NULL DEFAULT 'apple_music';
+        END IF;
+      END $$;
+    `);
+
     console.log("[migrate] Schema up-to-date");
+  } catch (err) {
+    console.error("[migrate] failed:", err);
+    throw err;
   } finally {
     client.release();
   }
