@@ -84,43 +84,10 @@ function appleReleaseType(attrs: any): string {
   return "Album";
 }
 
-// ── Apple Music token ────────────────────────────────────────
+// ── Apple Music token (shared via utils/apple.ts) ────────────
 
-export async function getAppleDevToken(): Promise<string | null> {
-  const teamId = process.env.APPLE_TEAM_ID;
-  const keyId = process.env.APPLE_KEY_ID;
-  const keyPath = process.env.APPLE_PRIVATE_KEY_PATH;
-  const keyInline = process.env.APPLE_PRIVATE_KEY;
-  if (!teamId || !keyId || (!keyPath && !keyInline)) return null;
-
-  try {
-    let keyPem = keyInline || "";
-    if (keyPath) {
-      const fs = await import("node:fs");
-      keyPem = fs.readFileSync(keyPath, "utf-8");
-    }
-    keyPem = keyPem.trim().replace(/^['"]|['"]$/g, "").replace(/\\n/g, "\n").trim();
-    if (!keyPem.includes("BEGIN PRIVATE KEY")) {
-      try {
-        const decoded = Buffer.from(keyPem, "base64").toString("utf-8");
-        if (decoded.includes("BEGIN PRIVATE KEY")) keyPem = decoded;
-      } catch (_) {}
-    }
-    if (!keyPem.includes("BEGIN PRIVATE KEY")) throw new Error("Invalid PEM");
-
-    const { SignJWT } = await import("jose");
-    const privateKey = await import("node:crypto").then(c =>
-      c.createPrivateKey({ key: keyPem, format: "pem", type: "pkcs8" })
-    );
-    return new SignJWT({})
-      .setProtectedHeader({ alg: "ES256", kid: keyId })
-      .setIssuer(teamId).setIssuedAt().setExpirationTime("150d")
-      .sign(privateKey);
-  } catch (e) {
-    console.warn("[apple] dev token error:", e);
-    return null;
-  }
-}
+import { getAppleDevToken } from "../utils/apple.js";
+export { getAppleDevToken };
 
 // ── Apple Music — releases by artist ID ─────────────────────
 

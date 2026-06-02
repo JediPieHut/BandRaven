@@ -13,6 +13,8 @@ export const users = pgTable("users", {
   twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
   twoFactorVerifiedAt: timestamp("two_factor_verified_at"),
   appleDisconnected: boolean("apple_disconnected").notNull().default(false),
+  appleUserToken: text("apple_user_token"),
+  appleUserTokenExpires: timestamp("apple_user_token_expires"),
   subscriptionStatus: text("subscription_status").notNull().default("free"),
   appliedDiscountCode: text("applied_discount_code"),
   preferences: jsonb("preferences").$type<Record<string, any>>(),
@@ -122,6 +124,15 @@ export const libraryLabels = pgTable("library_labels", {
 }, (t) => [
   uniqueIndex("idx_lbl_user_name").on(t.userId, t.normalizedName),
   index("idx_lbl_user").on(t.userId),
+]);
+
+/* ══ oauth_states (Apple Music OAuth, survives restarts) ═══ */
+export const oauthStates = pgTable("oauth_states", {
+  state: text("state").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("idx_oauth_states_created").on(t.createdAt),
 ]);
 
 /* ══ release_catalog (shared global cache) ════ */

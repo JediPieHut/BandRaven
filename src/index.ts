@@ -39,6 +39,112 @@ app.get("/health", (c) => c.json({ ok: true }));
 // Auth routes (no session required — rate limiting applied inside auth.ts)
 app.route("/auth", authRoutes);
 
+// ── Apple Music OAuth ────────────────────────────────────────────────────────
+
+// GET /auth/apple/authorize — redirect user to Apple's OAuth consent page
+app.get("/auth/apple/authorize", sessionMiddleware, async (c) => {
+  const userId = c.var.userId;
+  const serviceId = process.env.APPLE_MUSIC_SERVICE_ID;
+  const redirectUri = process.env.APPLE_MUSIC_REDIRECT_URL;
+  if (!serviceId || !redirectUri) {
+    return c.json({ error: "Apple Music OAuth is not configured" }, 503);
+  }
+  const crypto = await import("node:crypto");
+  const state = crypto.randomBytes(16).toString("hex");
+  const { db } = await import("./db/index.js");
+  const { oauthStates } = await import("./db/schema.js");
+  await db.insert(oauthStates).values({ state, userId });
+  const params = new URLSearchParams({
+    response_type: "code",
+    client_id: serviceId,
+    redirect_uri: redirectUri,
+    scope: "music",
+    response_mode: "query",
+    state,
+  });
+  return c.redirect(`https://appleid.apple.com/auth/authorize?${params.toString()}`);
+});
+
+// GET /auth/apple/callback — Apple redirects here after user authorizes
+app.get("/auth/apple/callback", async (c) => {
+  const code = c.req.query("code");
+  const state = c.req.query("state");
+  if (!code || !state) return c.text("Missing code or state", 400);
+
+  const { db } = await import("./db/index.js");
+  const { oauthStates, users } = await import("./db/schema.js");
+  const { eq, and, gt } = await import("drizzle-orm");
+
+  const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000);
+  const [stored] = await db.select({ userId: oauthStates.userId })
+    .from(oauthStates)
+    .where(and(eq(oauthStates.state, state), gt(oauthStates.createdAt, tenMinAgo)))
+    .limit(1);
+  if (!stored) return c.text("Invalid or expired state", 400);
+  await db.delete(oauthStates).where(eq(oauthStates.state, state));
+
+  const userId = stored.userId;
+  const serviceId = process.env.APPLE_MUSIC_SERVICE_ID;
+  const redirectUri = process.env.APPLE_MUSIC_REDIRECT_URL;
+  const teamId = process.env.APPLE_TEAM_ID;
+  const keyId = process.env.APPLE_KEY_ID;
+
+  if (!serviceId || !redirectUri || !teamId || !keyId) {
+    return c.text("Apple Music OAuth is not configured", 503);
+  }
+
+  const { loadApplePrivateKey, signES256JWT, encryptToken } = await import("./utils/apple.js");
+  const pem = loadApplePrivateKey();
+  if (!pem) return c.text("Invalid Apple Music private key", 500);
+
+  const clientSecret = signES256JWT(
+    {
+      iss: teamId,
+      iat: Math.floor(Date.now() / 1000),
+      exp: Math.floor(Date.now() / 1000) + 6 * 3600,
+      aud: "https://appleid.apple.com",
+      sub: serviceId,
+    },
+    keyId,
+    pem,
+  );
+
+  // Exchange code for tokens
+  const tokenBody = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    client_id: serviceId,
+    client_secret: clientSecret,
+    redirect_uri: redirectUri,
+  });
+  const tokenRes = await fetch("https://appleid.apple.com/auth/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: tokenBody.toString(),
+  });
+  if (!tokenRes.ok) {
+    const errText = await tokenRes.text();
+    console.error("[apple-oauth] token exchange failed:", errText);
+    return c.text("Failed to exchange authorization code", 500);
+  }
+  const tokenData = await tokenRes.json() as any;
+  const musicUserToken = tokenData["music-user-token"] as string | undefined;
+  if (!musicUserToken) {
+    return c.text("No music-user-token in response", 500);
+  }
+  const expiresIn = (tokenData.expires_in as number) || 3600;
+  const expiresAt = new Date(Date.now() + expiresIn * 1000);
+
+  // Encrypt token before storing
+  const encryptedToken = encryptToken(musicUserToken);
+  await db.update(users)
+    .set({ appleUserToken: encryptedToken, appleUserTokenExpires: expiresAt })
+    .where(eq(users.id, userId));
+
+  console.log(`[apple-oauth] user ${userId} connected Apple Music`);
+  return c.redirect("/app.html?apple=connected");
+});
+
 // Protected routes
 app.use("/me/*", sessionMiddleware);
 app.use("/library/*", sessionMiddleware);
@@ -52,7 +158,12 @@ app.get("/status", sessionMiddleware, async (c) => {
     process.env.APPLE_KEY_ID &&
     (process.env.APPLE_PRIVATE_KEY || process.env.APPLE_PRIVATE_KEY_PATH)
   ));
-  return c.json({ appleMusic: appleConfigured, discogsToken: !!process.env.DISCOGS_TOKEN });
+  const appleUserTokenEnc = user.appleUserToken as string | undefined;
+  const appleUserTokenExpires = user.appleUserTokenExpires as string | undefined;
+  const tokenValid = !!(appleUserTokenEnc && appleUserTokenExpires && new Date(appleUserTokenExpires) > new Date());
+  // Only report connected if user hasn't disconnected AND token exists and is valid
+  const appleConnected = !user.appleDisconnected && tokenValid;
+  return c.json({ appleMusic: appleConfigured, appleMusicConnected: appleConnected, discogsToken: !!process.env.DISCOGS_TOKEN });
 });
 
 // Session check — validates cookie without returning 401 so boot can decide what to show
@@ -298,7 +409,11 @@ app.post("/me/apple/disconnect", sessionMiddleware, async (c) => {
   const { db } = await import("./db/index.js");
   const { users } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
-  await db.update(users).set({ appleDisconnected: true }).where(eq(users.id, userId));
+  await db.update(users).set({
+    appleDisconnected: true,
+    appleUserToken: null,
+    appleUserTokenExpires: null,
+  }).where(eq(users.id, userId));
   return c.json({ ok: true });
 });
 

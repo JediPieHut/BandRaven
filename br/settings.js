@@ -3,12 +3,12 @@
   const BR = window.BR, IC = BR.IC, state = BR.state, $ = BR.$, $$ = BR.$$, esc = BR.esc;
 
   const NAV = [
+    ["profile", "Profile", IC.user],
     ["connections", "Connections", IC.link],
     ["security", "Security", IC.shield],
     ["library", "Library", IC.library],
     ["notifications", "Notifications", IC.bell],
     ["billing", "Billing", IC.card],
-    ["profile", "Profile", IC.user],
     ["danger", "Danger zone", IC.x],
   ];
 
@@ -21,25 +21,31 @@
   var _sessions = null;
   var _billing = null;
 
-  function appleCard(active) {
-    if (active) {
+  function appleCard(status) {
+    var configured = status && status.appleMusic;
+    var connected = status && status.appleMusicConnected;
+    if (connected) {
       return '<div class="conn-card">' +
         '<div class="conn-logo" style="background:var(--surface-3);color:var(--text)">' + IC.apple + '</div>' +
         '<div class="conn-meta"><div class="conn-name">Apple Music</div>' +
-          '<div class="conn-sub">Catalog search · album embeds · 30s previews</div></div>' +
-        '<button class="btn btn-sm btn-ghost" id="appleDisco" style="color:var(--err)">Disconnect</button>' +
+          '<div class="conn-sub">Catalog search · album embeds · 30s previews · playlist sync</div></div>' +
+        '<span class="chip ok"><span class="dot"></span>Connected</span>' +
+        '<button class="btn btn-sm btn-ghost" id="appleDisco" style="color:var(--err);margin-left:4px">Disconnect</button>' +
+      '</div>';
+    }
+    if (configured) {
+      return '<div class="conn-card">' +
+        '<div class="conn-logo" style="background:var(--surface-3);color:var(--text-3)">' + IC.apple + '</div>' +
+        '<div class="conn-meta"><div class="conn-name">Apple Music</div>' +
+          '<div class="conn-sub">Connect your Apple Music account to enable playlist sync</div></div>' +
+        '<button class="btn btn-sm btn-primary" id="appleConnect">Connect Apple Music</button>' +
       '</div>';
     }
     return '<div class="conn-card">' +
       '<div class="conn-logo" style="background:var(--surface-3);color:var(--text-4)">' + IC.apple + '</div>' +
       '<div class="conn-meta"><div class="conn-name">Apple Music</div>' +
-        '<div class="conn-sub">Add credentials to <span class="mono" style="font-size:11px">.env</span> to enable catalog search and embedded players</div></div>' +
-      '<span class="chip"><span class="dot" style="background:var(--text-4)"></span>Not configured</span>' +
-    '</div>' +
-    '<div style="margin-top:12px;padding:14px 16px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-sm);font-size:12px;color:var(--text-3);line-height:1.7">' +
-      'Add to your <span class="mono" style="font-size:11px">.env</span>:<br>' +
-      '<span class="mono" style="color:var(--text-2);font-size:11px">APPLE_TEAM_ID=<br>APPLE_KEY_ID=<br>APPLE_PRIVATE_KEY=</span><br>' +
-      'Generate a <strong>MusicKit key</strong> in your Apple Developer account.' +
+        '<div class="conn-sub">Apple Music integration requires server-side MusicKit setup</div></div>' +
+      '<span class="chip"><span class="dot" style="background:var(--text-4)"></span>Unavailable</span>' +
     '</div>';
   }
 
@@ -139,9 +145,34 @@
   }
 
   const SECTIONS = {
+    profile: function() {
+      var prof = state._profile || {};
+      var avatar = prof.avatarUrl || state._profileAvatar || "";
+      return '<div class="set-block"><h3>Profile</h3><p class="desc">Your public identity.</p>' +
+        '<div style="display:flex;align-items:center;gap:16px;margin-bottom:20px">' +
+          '<div style="width:64px;height:64px;border-radius:99px;background:var(--surface-3);background-size:cover;background-position:center;flex-shrink:0;' + (avatar ? 'background-image:url(' + esc(avatar) + ')' : '') + '" id="profileAvatar"></div>' +
+          '<div><label class="btn btn-sm" style="cursor:pointer">Upload photo<input type="file" id="avatarUpload" accept="image/*" style="display:none" /></label>' +
+            '<div style="font-size:11px;color:var(--text-4);margin-top:4px">JPG or PNG, max 500KB</div>' +
+          '</div>' +
+        '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:12px;max-width:400px">' +
+          '<div><label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:4px">Username</label><input class="input" id="profUsername" value="' + esc(prof.username || "") + '" style="width:100%" /></div>' +
+          '<div><label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:4px">Display name</label><input class="input" id="profDisplayName" value="' + esc(prof.displayName || "") + '" style="width:100%" /></div>' +
+          '<div><label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:4px">Email</label><input class="input" id="profEmail" value="' + esc(prof.email || "") + '" style="width:100%" /></div>' +
+          '<button class="btn btn-sm btn-primary" id="profSave" style="align-self:flex-start">Save profile</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="set-block" style="margin-top:24px"><h3>Password</h3><p class="desc">Change your password.</p>' +
+        '<div style="display:flex;flex-direction:column;gap:12px;max-width:400px">' +
+          '<div><label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:4px">Current password</label><input class="input" id="profCurPass" type="password" style="width:100%" /></div>' +
+          '<div><label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:4px">New password</label><input class="input" id="profNewPass" type="password" placeholder="At least 8 characters" style="width:100%" /></div>' +
+          '<button class="btn btn-sm btn-primary" id="profPassSave" style="align-self:flex-start">Change password</button>' +
+        '</div>' +
+      '</div>';
+    },
     connections: function() {
       return '<div class="set-block"><h3>Services</h3><p class="desc">Configure integrations for richer release data.</p>' +
-        appleCard(_status ? _status.appleMusic : null) +
+        appleCard(_status) +
       '</div>';
     },
     security: function() { return securitySection(); },
@@ -168,31 +199,6 @@
       '</div>';
     },
     billing: function() { return billingSection(); },
-    profile: function() {
-      var prof = state._profile || {};
-      var avatar = prof.avatarUrl || state._profileAvatar || "";
-      return '<div class="set-block"><h3>Profile</h3><p class="desc">Your public identity.</p>' +
-        '<div style="display:flex;align-items:center;gap:16px;margin-bottom:20px">' +
-          '<div style="width:64px;height:64px;border-radius:99px;background:var(--surface-3);background-size:cover;background-position:center;flex-shrink:0;' + (avatar ? 'background-image:url(' + esc(avatar) + ')' : '') + '" id="profileAvatar"></div>' +
-          '<div><label class="btn btn-sm" style="cursor:pointer">Upload photo<input type="file" id="avatarUpload" accept="image/*" style="display:none" /></label>' +
-            '<div style="font-size:11px;color:var(--text-4);margin-top:4px">JPG or PNG, max 500KB</div>' +
-          '</div>' +
-        '</div>' +
-        '<div style="display:flex;flex-direction:column;gap:12px;max-width:400px">' +
-          '<div><label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:4px">Username</label><input class="input" id="profUsername" value="' + esc(prof.username || "") + '" style="width:100%" /></div>' +
-          '<div><label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:4px">Display name</label><input class="input" id="profDisplayName" value="' + esc(prof.displayName || "") + '" style="width:100%" /></div>' +
-          '<div><label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:4px">Email</label><input class="input" id="profEmail" value="' + esc(prof.email || "") + '" style="width:100%" /></div>' +
-          '<button class="btn btn-sm btn-primary" id="profSave" style="align-self:flex-start">Save profile</button>' +
-        '</div>' +
-      '</div>' +
-      '<div class="set-block" style="margin-top:24px"><h3>Password</h3><p class="desc">Change your password.</p>' +
-        '<div style="display:flex;flex-direction:column;gap:12px;max-width:400px">' +
-          '<div><label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:4px">Current password</label><input class="input" id="profCurPass" type="password" style="width:100%" /></div>' +
-          '<div><label style="font-size:11px;color:var(--text-3);display:block;margin-bottom:4px">New password</label><input class="input" id="profNewPass" type="password" placeholder="At least 8 characters" style="width:100%" /></div>' +
-          '<button class="btn btn-sm btn-primary" id="profPassSave" style="align-self:flex-start">Change password</button>' +
-        '</div>' +
-      '</div>';
-    },
     danger: function() {
       return '<div class="danger"><h3>Danger zone</h3><p class="desc">Irreversible. Type to confirm.</p>' +
         '<div class="set-row" style="border:none;padding-top:6px"><div class="set-row-meta"><div class="t">Wipe library</div><div class="d">Remove all artists, labels &amp; matches</div></div><button class="btn btn-sm btn-danger" data-danger="wipe">Wipe</button></div>' +
@@ -205,7 +211,7 @@
 
   BR.pages.settings = {
     render: function() {
-      const active = state._setTab || "connections";
+      const active = state._setTab || "profile";
       return '<div class="wrap">' +
         '<div class="page-head"><div><p class="eyebrow">Account</p><h1>Settings</h1></div></div>' +
         '<div class="set-layout">' +
@@ -243,6 +249,13 @@
           if (mbInput && toggles.monthsBack) mbInput.value = toggles.monthsBack;
         }
       }).catch(function() {});
+
+      // Handle post-OAuth redirect from Apple Music
+      var appleParams = new URLSearchParams(location.search);
+      if (appleParams.get("apple") === "connected") {
+        history.replaceState({}, "", "/");
+        BR.toast("Apple Music connected", "Your account is now linked", "ok");
+      }
 
       // Load service status
       window.API.getStatus().then(function(s) {
@@ -323,22 +336,29 @@
   }
 
   function bindAppleDisco(node) {
-    var btn = node.querySelector("#appleDisco");
-    if (!btn) return;
-    btn.onclick = function() {
-      if (btn.disabled) return;
-      btn.disabled = true; btn.textContent = "Disconnecting…";
-      window.API.disconnectApple().then(function() {
-        if (_status) _status.appleMusic = false;
-        var sec = node.querySelector('.set-section[data-sec="connections"]');
-        if (sec) sec.innerHTML = SECTIONS.connections();
-        bindAppleDisco(node);
-        BR.toast("Disconnected", "Apple Music disconnected", "ok");
-      }).catch(function() {
-        btn.disabled = false; btn.textContent = "Disconnect";
-        BR.toast("Error", "Could not disconnect", "err");
-      });
-    };
+    var discoBtn = node.querySelector("#appleDisco");
+    if (discoBtn) {
+      discoBtn.onclick = function() {
+        if (discoBtn.disabled) return;
+        discoBtn.disabled = true; discoBtn.textContent = "Disconnecting…";
+        window.API.disconnectApple().then(function() {
+          if (_status) _status.appleMusicConnected = false;
+          var sec = node.querySelector('.set-section[data-sec="connections"]');
+          if (sec) sec.innerHTML = SECTIONS.connections();
+          bindAppleDisco(node);
+          BR.toast("Disconnected", "Apple Music disconnected", "ok");
+        }).catch(function() {
+          discoBtn.disabled = false; discoBtn.textContent = "Disconnect";
+          BR.toast("Error", "Could not disconnect", "err");
+        });
+      };
+    }
+    var connectBtn = node.querySelector("#appleConnect");
+    if (connectBtn) {
+      connectBtn.onclick = function() {
+        window.API.connectApple();
+      };
+    }
   }
 
   function bindSecurity(node) {

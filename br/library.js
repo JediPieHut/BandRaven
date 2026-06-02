@@ -56,20 +56,20 @@
       var total = state.libArtists.length + state.libLabels.length;
       return '<div class="wrap">' +
         '<div class="page-head">' +
-          '<div style="flex:1;min-width:0"><p class="eyebrow">Your radar</p><h1>The <i>library</i></h1><p><span class="count" id="libCount">' + total + '</span> artists tracked</p></div>' +
-          '<div class="page-head-actions" style="flex-shrink:0;display:flex;flex-direction:column;gap:8px;align-items:flex-end">' +
-            '<div class="search" style="width:220px"><span>' + IC.search + '</span><input class="input" id="libSearch" placeholder="Search artists" value="' + esc(q) + '" /><kbd>/</kbd></div>' +
-            '<div style="display:flex;gap:8px">' +
-              '<button class="btn btn-sm btn-primary" id="libSyncIdentities">' + IC.sync + ' Match identities</button>' +
-              '<label class="btn btn-sm" style="cursor:pointer" title="Accepts .txt, .m3u8 and .xml playlists">' + IC.plus + ' Upload playlist<input type="file" id="libUpload" accept=".txt,.m3u,.m3u8,.xml" style="display:none" /></label>' +
-            '</div>' +
-            '<span style="font-size:10.5px;font-family:var(--mono);letter-spacing:0.04em;color:var(--text-4);white-space:nowrap">.txt &middot; .m3u8 &middot; .xml</span>' +
-            '<div id="libMatchProgress" style="display:none;width:100%;max-width:400px">' +
-              '<div style="display:flex;align-items:center;gap:10px">' +
-                '<span id="libMatchText" style="font-size:12px;color:var(--text-3);white-space:nowrap;min-width:130px">Matching…</span>' +
-                '<div style="flex:1;height:3px;background:var(--surface-4);border-radius:2px;overflow:hidden">' +
-                  '<div id="libMatchBar" style="height:100%;background:var(--accent);width:0%;transition:width 0.5s var(--ease);border-radius:2px"></div>' +
-                '</div>' +
+          '<div><p class="eyebrow">Your radar</p><h1>The <i>library</i></h1><p><span class="count" id="libCount">' + total + '</span> artists tracked</p></div>' +
+        '</div>' +
+        '<div style="display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;margin-bottom:var(--s4)">' +
+          '<div class="search" style="width:220px"><span>' + IC.search + '</span><input class="input" id="libSearch" placeholder="Search artists" value="' + esc(q) + '" /><kbd>/</kbd></div>' +
+          '<div style="display:flex;align-items:center;gap:8px">' +
+            '<button class="btn btn-sm btn-primary" id="libSyncIdentities">' + IC.sync + ' Match identities</button>' +
+            '<label class="btn btn-sm" style="cursor:pointer" title="Accepts .txt, .m3u8 and .xml playlists">' + IC.plus + ' Upload playlist<input type="file" id="libUpload" accept=".txt,.m3u,.m3u8,.xml" style="display:none" /></label>' +
+          '</div>' +
+          '<span style="font-size:10.5px;font-family:var(--mono);letter-spacing:0.04em;color:var(--text-4);white-space:nowrap">.txt &middot; .m3u8 &middot; .xml</span>' +
+          '<div id="libMatchProgress" style="display:none;flex:1;max-width:400px;min-width:200px">' +
+            '<div style="display:flex;align-items:center;gap:10px">' +
+              '<span id="libMatchText" style="font-size:12px;color:var(--text-3);white-space:nowrap;min-width:130px">Matching…</span>' +
+              '<div style="flex:1;height:3px;background:var(--surface-4);border-radius:2px;overflow:hidden">' +
+                '<div id="libMatchBar" style="height:100%;background:var(--accent);width:0%;transition:width 0.5s var(--ease);border-radius:2px"></div>' +
               '</div>' +
             '</div>' +
           '</div>' +

@@ -16,7 +16,7 @@ window.BR = (function () {
     libArtists: DATA.artists.map(a => ({ ...a })),
     libLabels: DATA.labels.map(l => ({ ...l })),
     selected: new Set(),
-    purchase: (saved.purchase ? saved.purchase : DATA.purchase.map(p => ({ ...p }))),
+    purchase: (saved.purchase ? saved.purchase.map(function(p) { if (p.lane && p.lane !== "buy") p.lane = "buy"; return p; }) : DATA.purchase.map(function(p) { var x = { ...p }; if (x.lane && x.lane !== "buy") x.lane = "buy"; return x; })),
     accent: saved.accent || "indigo",
     seenNew: !!saved.seenNew,
     relTab: "artists",

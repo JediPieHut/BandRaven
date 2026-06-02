@@ -113,6 +113,10 @@ window.API = {
     return fetch("/me/apple/disconnect", { method: "POST", credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
+  connectApple: function() {
+    // Redirect to the OAuth authorization endpoint
+    window.location.href = "/auth/apple/authorize";
+  },
   get2FAStatus: function() {
     return fetch("/me/2fa", { credentials: "same-origin" }).then(function(r) { return r.json(); });
   },
