@@ -8,6 +8,7 @@ import { serve } from "@hono/node-server";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
+import type { Context } from "hono";
 import type { HonoVariables } from "./types.js";
 import { migrate } from "./db/migrate.js";
 import { authRoutes } from "./routes/auth.js";
@@ -20,6 +21,19 @@ import { getPasskeyRP } from "./utils/webauthn.js";
 import { getPlan, getPlanLimits } from "./utils/plans.js";
 import { stripe, PRICE_ID, WEBHOOK_SECRET, getOrCreateCustomer } from "./utils/stripe.js";
 import { sql } from "drizzle-orm";
+import type { AuthenticatorTransportFuture, VerifiedRegistrationResponse } from "@simplewebauthn/server";
+
+type ApiRecord = Record<string, unknown>;
+type SqlRows<T extends ApiRecord = ApiRecord> = { rows?: T[] };
+type AmResource = ApiRecord & {
+  id?: string;
+  attributes?: ApiRecord & {
+    name?: string;
+    description?: { standard?: string };
+    trackCount?: number;
+  };
+};
+type AmListResponse = { data?: AmResource[] };
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -171,12 +185,12 @@ app.get("/auth/apple/callback", async (c) => {
     console.error("[apple-oauth] token exchange failed:", errText);
     return c.text("Failed to exchange authorization code", 500);
   }
-  const tokenData = await tokenRes.json() as any;
+  const tokenData = await tokenRes.json() as Record<string, string | number>;
   const musicUserToken = tokenData["music-user-token"] as string | undefined;
   if (!musicUserToken) {
     return c.text("No music-user-token in response", 500);
   }
-  const expiresIn = (tokenData.expires_in as number) || 3600;
+  const expiresIn = Number(tokenData.expires_in) || 3600;
   const expiresAt = new Date(Date.now() + expiresIn * 1000);
 
   // Encrypt token before storing
@@ -195,8 +209,8 @@ app.use("/library/*", sessionMiddleware);
 app.use("/admin/*", sessionMiddleware);
 app.route("/", libraryRoutes);
 
-function requireAdmin(c: any): boolean {
-  const user = c.var.user as any;
+function requireAdmin(c: Context<{ Variables: HonoVariables }>): boolean {
+  const user = c.var.user;
   return String(user?.email || "").toLowerCase() === ADMIN_EMAIL;
 }
 
@@ -252,10 +266,10 @@ app.get("/admin/overview", async (c) => {
   `);
 
   return c.json({
-    totals: (totalsRes as any).rows?.[0] || {},
-    plans: (plansRes as any).rows || [],
-    signups: (signupsRes as any).rows || [],
-    recentUsers: (recentRes as any).rows || [],
+    totals: (totalsRes as SqlRows).rows?.[0] || {},
+    plans: (plansRes as SqlRows).rows || [],
+    signups: (signupsRes as SqlRows).rows || [],
+    recentUsers: (recentRes as SqlRows).rows || [],
   });
 });
 
@@ -288,7 +302,7 @@ app.get("/admin/users", async (c) => {
     ORDER BY u.created_at DESC
     LIMIT ${limit}
   `);
-  const rows = ((res as any).rows || []) as any[];
+  const rows = ((res as SqlRows).rows || []) as ApiRecord[];
 
   if (format === "csv") {
     const cols = ["id", "email", "username", "display_name", "subscription_status", "applied_discount_code", "is_admin", "two_factor_enabled", "apple_connected", "active_sessions", "artists", "labels", "releases", "created_at"];
@@ -324,7 +338,7 @@ app.get("/admin/users/:id", async (c) => {
     GROUP BY u.id
     LIMIT 1
   `);
-  const user = (detailRes as any).rows?.[0];
+  const user = (detailRes as SqlRows).rows?.[0];
   if (!user) return c.json({ error: "Not found" }, 404);
 
   const sessionsRes = await db.execute(sql`
@@ -344,8 +358,8 @@ app.get("/admin/users/:id", async (c) => {
 
   return c.json({
     user,
-    sessions: (sessionsRes as any).rows || [],
-    recentReleases: (recentReleasesRes as any).rows || [],
+    sessions: (sessionsRes as SqlRows).rows || [],
+    recentReleases: (recentReleasesRes as SqlRows).rows || [],
   });
 });
 
@@ -358,7 +372,7 @@ app.patch("/admin/users/:id", zValidator("json", adminUserPatchSchema), async (c
   if (!requireAdmin(c)) return c.json({ error: "Forbidden" }, 403);
   const userId = c.req.param("id");
   const body = c.req.valid("json");
-  const update: Record<string, any> = {};
+  const update: Record<string, unknown> = {};
   if (body.subscriptionStatus) update.subscriptionStatus = body.subscriptionStatus;
   if (typeof body.isAdmin === "boolean") update.isAdmin = body.isAdmin;
   if (!Object.keys(update).length) return c.json({ error: "No fields to update" }, 400);
@@ -384,7 +398,7 @@ app.post("/admin/users/:id/revoke-sessions", async (c) => {
 app.post("/admin/users/:id/wipe-library", async (c) => {
   if (!requireAdmin(c)) return c.json({ error: "Forbidden" }, 403);
   const userId = c.req.param("id");
-  if (String((c.var.user as any).id) === userId) return c.json({ error: "Refusing to wipe your own library from admin" }, 400);
+  if (String(c.var.user.id) === userId) return c.json({ error: "Refusing to wipe your own library from admin" }, 400);
   const { db } = await import("./db/index.js");
   const { releases, watchlistArtists, libraryLabels } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
@@ -397,7 +411,7 @@ app.post("/admin/users/:id/wipe-library", async (c) => {
 app.delete("/admin/users/:id", async (c) => {
   if (!requireAdmin(c)) return c.json({ error: "Forbidden" }, 403);
   const userId = c.req.param("id");
-  if (String((c.var.user as any).id) === userId) return c.json({ error: "Cannot delete your own account from admin" }, 400);
+  if (String(c.var.user.id) === userId) return c.json({ error: "Cannot delete your own account from admin" }, 400);
   const { db } = await import("./db/index.js");
   const { users } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
@@ -408,14 +422,14 @@ app.delete("/admin/users/:id", async (c) => {
 
 // Service status
 app.get("/status", sessionMiddleware, async (c) => {
-  const user = c.var.user as any;
+  const user = c.var.user;
   const appleConfigured = !!(user.appleDisconnected ? false : (
     process.env.APPLE_TEAM_ID &&
     process.env.APPLE_KEY_ID &&
     (process.env.APPLE_PRIVATE_KEY || process.env.APPLE_PRIVATE_KEY_PATH)
   ));
   const appleUserTokenEnc = user.appleUserToken as string | undefined;
-  const appleUserTokenExpires = user.appleUserTokenExpires as string | undefined;
+  const appleUserTokenExpires = user.appleUserTokenExpires;
   const tokenValid = !!(appleUserTokenEnc && appleUserTokenExpires && new Date(appleUserTokenExpires) > new Date());
   // Only report connected if user hasn't disconnected AND token exists and is valid
   const appleConnected = !user.appleDisconnected && tokenValid;
@@ -478,7 +492,7 @@ app.delete("/me/data", sessionMiddleware, async (c) => {
 
 // Profile — get
 app.get("/me/profile", sessionMiddleware, (c) => {
-  const user = c.var.user as any;
+  const user = c.var.user;
   return c.json({
     id: user.id,
     email: user.email,
@@ -498,7 +512,7 @@ app.patch("/me/profile", sessionMiddleware, async (c) => {
   const { db } = await import("./db/index.js");
   const { users } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
-  const upd: Record<string, any> = {};
+  const upd: Record<string, unknown> = {};
   if (body.username) upd.username = body.username;
   if (body.displayName) upd.displayName = body.displayName;
   if (body.email) upd.email = body.email;
@@ -543,12 +557,12 @@ app.post("/me/profile/avatar", sessionMiddleware, async (c) => {
 
 // Preferences — get/set (autosync, push, email, weekly, monthsBack)
 app.get("/me/preferences", sessionMiddleware, (c) => {
-  const user = c.var.user as any;
+  const user = c.var.user;
   return c.json(user.preferences || {});
 });
 app.patch("/me/preferences", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
-  const user = c.var.user as any;
+  const user = c.var.user;
   const body = await c.req.json().catch(() => ({}));
   const { db } = await import("./db/index.js");
   const { users } = await import("./db/schema.js");
@@ -560,7 +574,7 @@ app.patch("/me/preferences", sessionMiddleware, async (c) => {
 
 // 2FA — status
 app.get("/me/2fa", sessionMiddleware, (c) => {
-  const user = c.var.user as any;
+  const user = c.var.user;
   return c.json({
     enabled: !!(user.twoFactorEnabled),
     setupSecret: user.twoFactorEnabled ? null : (user.twoFactorSecret || null),
@@ -571,7 +585,7 @@ app.get("/me/2fa", sessionMiddleware, (c) => {
 // 2FA — setup
 app.post("/me/2fa/setup", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
-  const user = c.var.user as any;
+  const user = c.var.user;
   if (user.twoFactorEnabled) return c.json({ error: "2FA already enabled" }, 400);
   const secret = generateSecret();
   const { db } = await import("./db/index.js");
@@ -587,7 +601,7 @@ app.post("/me/2fa/setup", sessionMiddleware, async (c) => {
 // 2FA — verify and enable
 app.post("/me/2fa/verify", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
-  const user = c.var.user as any;
+  const user = c.var.user;
   const body = await c.req.json().catch(() => ({}));
   const { code } = body;
   if (!code || !code.match(/^\d{6}$/)) return c.json({ error: "Invalid code" }, 400);
@@ -624,8 +638,8 @@ app.get("/me/passkeys", sessionMiddleware, async (c) => {
       createdAt: passkeys.createdAt, lastUsedAt: passkeys.lastUsedAt,
     }).from(passkeys).where(eq(passkeys.userId, userId)).orderBy(desc(passkeys.createdAt));
     return c.json({ passkeys: rows });
-  } catch (err: any) {
-    if (err?.code !== "42703") throw err;
+  } catch (err: unknown) {
+    if ((err as { code?: string }).code !== "42703") throw err;
     const rows = await db.select({
       id: passkeys.id, deviceName: passkeys.deviceName,
       createdAt: passkeys.createdAt,
@@ -637,7 +651,7 @@ app.get("/me/passkeys", sessionMiddleware, async (c) => {
 // Passkeys — registration challenge
 app.get("/me/passkeys/register-challenge", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
-  const user = c.var.user as any;
+  const user = c.var.user;
   const { rpID } = getPasskeyRP(c);
   const { db } = await import("./db/index.js");
   const { users, passkeys } = await import("./db/schema.js");
@@ -653,9 +667,9 @@ app.get("/me/passkeys/register-challenge", sessionMiddleware, async (c) => {
     userName: user.email,
     userDisplayName: user.displayName || user.email,
     attestationType: "none",
-    excludeCredentials: existing.map((k: any) => ({
+    excludeCredentials: existing.map((k) => ({
       id: k.credentialId,
-      transports: k.transports ? k.transports.split(",") as any : ["internal"],
+      transports: k.transports ? (k.transports.split(",") as AuthenticatorTransportFuture[]) : ["internal"],
     })),
     authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" },
   });
@@ -667,7 +681,7 @@ app.get("/me/passkeys/register-challenge", sessionMiddleware, async (c) => {
 // Passkeys — register (verify + store)
 app.post("/me/passkeys/register", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
-  const user = c.var.user as any;
+  const user = c.var.user;
   const { rpID, origin } = getPasskeyRP(c);
   const body = await c.req.json().catch(() => ({}));
   const { credential, deviceName } = body;
@@ -681,7 +695,7 @@ app.post("/me/passkeys/register", sessionMiddleware, async (c) => {
 
   if (!user.webauthnChallenge) return c.json({ error: "No challenge in progress" }, 400);
 
-  let verification: any;
+  let verification: VerifiedRegistrationResponse;
   try {
     verification = await verifyRegistrationResponse({
       response: credential,
@@ -690,8 +704,8 @@ app.post("/me/passkeys/register", sessionMiddleware, async (c) => {
       expectedRPID: rpID,
       requireUserVerification: false,
     });
-  } catch (e: any) {
-    return c.json({ error: e.message || "Verification failed" }, 400);
+  } catch (e: unknown) {
+    return c.json({ error: e instanceof Error ? e.message : "Verification failed" }, 400);
   }
 
   if (!verification.verified || !verification.registrationInfo) {
@@ -699,8 +713,12 @@ app.post("/me/passkeys/register", sessionMiddleware, async (c) => {
   }
 
   const info = verification.registrationInfo;
-  const credentialId = isoBase64URL.fromBuffer(info.credential.id);
-  const publicKey = isoBase64URL.fromBuffer(info.credential.publicKey);
+  const credentialId = typeof info.credential.id === "string"
+    ? info.credential.id
+    : isoBase64URL.fromBuffer(info.credential.id);
+  const publicKey = typeof info.credential.publicKey === "string"
+    ? info.credential.publicKey
+    : isoBase64URL.fromBuffer(info.credential.publicKey);
 
   const crypto = await import("node:crypto");
   const passkeyId = crypto.randomBytes(12).toString("hex");
@@ -738,7 +756,7 @@ app.get("/me/sessions", sessionMiddleware, async (c) => {
   const { eq, desc } = await import("drizzle-orm");
   const rows = await db.select().from(sessions).where(eq(sessions.userId, userId)).orderBy(desc(sessions.createdAt));
   const currentId = c.var.sessionId;
-  return c.json({ sessions: rows.map((s: any) => ({ id: s.id, ip: s.ip, userAgent: s.userAgent, createdAt: s.createdAt, current: s.id === currentId })) });
+  return c.json({ sessions: rows.map((s) => ({ id: s.id, ip: s.ip, userAgent: s.userAgent, createdAt: s.createdAt, current: s.id === currentId })) });
 });
 
 // Sessions — revoke
@@ -780,10 +798,10 @@ async function getAppleTokensForUser(userId: string) {
   if (!musicUserToken) return null;
   const devToken = await getAppleDevToken();
   if (!devToken) return null;
-  return { devToken, musicUserToken, preferences: (user.preferences as Record<string, any>) || {} };
+  return { devToken, musicUserToken, preferences: (user.preferences as Record<string, unknown>) || {} };
 }
 
-async function amApiRequest(path: string, devToken: string, musicUserToken: string, method = "GET", body?: any) {
+async function amApiRequest(path: string, devToken: string, musicUserToken: string, method = "GET", body?: unknown) {
   const res = await fetch(`https://api.music.apple.com${path}`, {
     method,
     headers: {
@@ -807,8 +825,8 @@ async function getAlbumTrackIds(albumId: string, devToken: string, storefront = 
       headers: { Authorization: `Bearer ${devToken}` },
     });
     if (!res.ok) return [];
-    const data = await res.json() as any;
-    return ((data.data || []) as any[]).map((t: any) => t.id).filter(Boolean);
+    const data = await res.json() as AmListResponse;
+    return (data.data || []).map((t) => t.id).filter((id): id is string => Boolean(id));
   } catch { return []; }
 }
 
@@ -817,17 +835,17 @@ async function findOrCreatePlaylist(name: string, description: string, devToken:
     // List existing playlists and find matching one
     const listRes = await amApiRequest("/v1/me/library/playlists?limit=100", devToken, musicUserToken);
     if (listRes.ok) {
-      const listData = await listRes.json() as any;
-      const existing = ((listData.data || []) as any[]).find((p: any) => p.attributes?.name === name);
-      if (existing) return existing.id;
+      const listData = await listRes.json() as AmListResponse;
+      const existing = (listData.data || []).find((p) => p.attributes?.name === name);
+      if (existing?.id) return existing.id;
     }
     // Create new playlist
     const createRes = await amApiRequest("/v1/me/library/playlists", devToken, musicUserToken, "POST", {
       attributes: { name, description },
     });
     if (!createRes.ok) return null;
-    const createData = await createRes.json() as any;
-    return (createData.data as any[])?.[0]?.id || null;
+    const createData = await createRes.json() as AmListResponse;
+    return createData.data?.[0]?.id || null;
   } catch { return null; }
 }
 
@@ -840,7 +858,7 @@ async function addTracksToPlaylist(playlistId: string, trackIds: string[], devTo
   } catch { return false; }
 }
 
-async function updateUserPreferences(userId: string, patch: Record<string, any>) {
+async function updateUserPreferences(userId: string, patch: Record<string, unknown>) {
   const { db } = await import("./db/index.js");
   const { users } = await import("./db/schema.js");
   const { eq, sql } = await import("drizzle-orm");
@@ -857,8 +875,8 @@ app.get("/me/apple/playlists", sessionMiddleware, async (c) => {
   try {
     const res = await amApiRequest("/v1/me/library/playlists?limit=100", tokens.devToken, tokens.musicUserToken);
     if (!res.ok) return c.json({ error: "Apple Music API error", status: res.status }, 502);
-    const data = await res.json() as any;
-    const playlists = ((data.data || []) as any[]).map((p: any) => ({
+    const data = await res.json() as AmListResponse;
+    const playlists = (data.data || []).map((p) => ({
       id: p.id,
       name: p.attributes?.name || "",
       description: p.attributes?.description?.standard || "",
@@ -872,7 +890,7 @@ app.get("/me/apple/playlists", sessionMiddleware, async (c) => {
       weeklyLastSync: prefs.appleWeeklyLastSync || null,
       customLastSync: prefs.appleCustomLastSync || null,
     });
-  } catch (e: any) {
+  } catch (e: unknown) {
     return c.json({ error: "Failed to fetch playlists" }, 500);
   }
 });
@@ -880,7 +898,7 @@ app.get("/me/apple/playlists", sessionMiddleware, async (c) => {
 // POST /me/apple/playlists/weekly-sync
 app.post("/me/apple/playlists/weekly-sync", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
-  const user = c.var.user as any;
+  const user = c.var.user;
   if (!getPlan(user.subscriptionStatus || "free").appleMusicWrite) {
     return c.json({ error: "pro_required" }, 403);
   }
@@ -909,7 +927,7 @@ app.post("/me/apple/playlists/weekly-sync", sessionMiddleware, async (c) => {
   // Get track IDs for each release
   const allTrackIds: string[] = [];
   for (const rel of weekReleases) {
-    const amUrl = (rel.amEmbedUrl || (rel.deepLinks as any)?.apple_music || "");
+    const amUrl = (rel.amEmbedUrl || (rel.deepLinks as Record<string, string> | null)?.apple_music || "");
     const albumId = extractAmAlbumId(amUrl);
     if (!albumId) continue;
     const trackIds = await getAlbumTrackIds(albumId, tokens.devToken);
@@ -929,14 +947,14 @@ app.post("/me/apple/playlists/weekly-sync", sessionMiddleware, async (c) => {
 // POST /me/apple/playlists/custom-sync
 app.post("/me/apple/playlists/custom-sync", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
-  const user = c.var.user as any;
+  const user = c.var.user;
   if (!getPlan(user.subscriptionStatus || "free").appleMusicWrite) {
     return c.json({ error: "pro_required" }, 403);
   }
   const tokens = await getAppleTokensForUser(userId);
   if (!tokens) return c.json({ error: "Apple Music not connected" }, 403);
 
-  const body = await c.req.json().catch(() => ({})) as any;
+  const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
   const releaseIds: string[] = Array.isArray(body.releaseIds) ? body.releaseIds : [];
   if (!releaseIds.length) return c.json({ error: "No release IDs provided" }, 400);
 
@@ -950,7 +968,7 @@ app.post("/me/apple/playlists/custom-sync", sessionMiddleware, async (c) => {
 
   const allTrackIds: string[] = [];
   for (const rel of queuedReleases) {
-    const amUrl = (rel.amEmbedUrl || (rel.deepLinks as any)?.apple_music || "");
+    const amUrl = (rel.amEmbedUrl || (rel.deepLinks as Record<string, string> | null)?.apple_music || "");
     const albumId = extractAmAlbumId(amUrl);
     if (!albumId) continue;
     const trackIds = await getAlbumTrackIds(albumId, tokens.devToken);
@@ -972,19 +990,22 @@ app.post("/me/apple/playlists/purchase-import", sessionMiddleware, async (c) => 
   const tokens = await getAppleTokensForUser(userId);
   if (!tokens) return c.json({ error: "Apple Music not connected" }, 403);
 
-  const body = await c.req.json().catch(() => ({})) as any;
+  const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
   const playlistId = String(body.playlistId || "").trim();
   if (!playlistId) return c.json({ error: "No playlist ID provided" }, 400);
 
   // Fetch tracks from the Apple Music library playlist
   const tracksRes = await amApiRequest(`/v1/me/library/playlists/${playlistId}/tracks?limit=100`, tokens.devToken, tokens.musicUserToken);
   if (!tracksRes.ok) return c.json({ error: "Could not fetch playlist tracks", status: tracksRes.status }, 502);
-  const tracksData = await tracksRes.json() as any;
-  const tracks: Array<{ name: string; artist: string; album: string }> = ((tracksData.data || []) as any[]).map((t: any) => ({
-    name: t.attributes?.name || "",
-    artist: t.attributes?.artistName || "",
-    album: t.attributes?.albumName || "",
-  })).filter((t) => t.name && t.artist);
+  const tracksData = await tracksRes.json() as AmListResponse;
+  const tracks: Array<{ name: string; artist: string; album: string }> = (tracksData.data || []).map((t) => {
+    const attrs = (t.attributes ?? {}) as ApiRecord;
+    return {
+      name: String(attrs.name || ""),
+      artist: String(attrs.artistName || ""),
+      album: String(attrs.albumName || ""),
+    };
+  }).filter((t) => t.name && t.artist);
 
   if (!tracks.length) return c.json({ matches: [], message: "Playlist is empty" });
 
@@ -993,7 +1014,7 @@ app.post("/me/apple/playlists/purchase-import", sessionMiddleware, async (c) => 
   const { releases } = await import("./db/schema.js");
   const { eq, ilike, and, or } = await import("drizzle-orm");
 
-  const matches: Array<{ id: string; artistName: string; title: string; coverUrl: string | null; label: string | null; releaseDate: string | null; deepLinks: any }> = [];
+  const matches: Array<{ id: string; artistName: string; title: string; coverUrl: string | null; label: string | null; releaseDate: string | null; deepLinks: unknown }> = [];
   const seenReleaseIds = new Set<string>();
 
   for (const track of tracks) {
@@ -1021,7 +1042,7 @@ app.post("/me/apple/playlists/purchase-import", sessionMiddleware, async (c) => 
 
 // Billing — get status
 app.get("/me/billing", sessionMiddleware, (c) => {
-  const user = c.var.user as any;
+  const user = c.var.user;
   const status = user.subscriptionStatus || "free";
   return c.json({
     status,
@@ -1033,7 +1054,7 @@ app.get("/me/billing", sessionMiddleware, (c) => {
 // Billing — redeem discount code
 app.post("/me/billing/redeem", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
-  const user = c.var.user as any;
+  const user = c.var.user;
   const body = await c.req.json().catch(() => ({}));
   const code = (body.code || "").trim().toUpperCase();
   if (!code) return c.json({ error: "No code provided" }, 400);
@@ -1135,7 +1156,7 @@ app.post("/auth/reset-password", async (c) => {
 // POST /me/billing/checkout — create a Stripe Checkout session
 app.post("/me/billing/checkout", sessionMiddleware, async (c) => {
   if (!stripe || !PRICE_ID) return c.json({ error: "Payments not configured" }, 503);
-  const user = c.var.user as any;
+  const user = c.var.user;
   const userId = c.var.userId;
   const { db } = await import("./db/index.js");
   const { users } = await import("./db/schema.js");
@@ -1166,7 +1187,7 @@ app.post("/me/billing/checkout", sessionMiddleware, async (c) => {
 // POST /me/billing/portal — Stripe Customer Portal (manage / cancel)
 app.post("/me/billing/portal", sessionMiddleware, async (c) => {
   if (!stripe) return c.json({ error: "Payments not configured" }, 503);
-  const user = c.var.user as any;
+  const user = c.var.user;
   if (!user.stripeCustomerId) return c.json({ error: "No billing account found" }, 404);
 
   const proto = process.env.NODE_ENV === "production" ? "https" : "http";
@@ -1190,8 +1211,8 @@ app.post("/webhooks/stripe", async (c) => {
   let event;
   try {
     event = stripe.webhooks.constructEvent(rawBody, sig, WEBHOOK_SECRET);
-  } catch (e: any) {
-    console.error("[stripe] webhook signature failed:", e.message);
+  } catch (e: unknown) {
+    console.error("[stripe] webhook signature failed:", e instanceof Error ? e.message : String(e));
     return c.json({ error: "Invalid signature" }, 400);
   }
 
@@ -1199,8 +1220,9 @@ app.post("/webhooks/stripe", async (c) => {
   const { users } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
 
-  const obj = event.data.object as any;
+  const obj = event.data.object as unknown as ApiRecord;
   const customerId = obj.customer as string | undefined;
+  const metadata = obj.metadata as ApiRecord | undefined;
 
   async function userByCustomer(cid: string) {
     const [row] = await db.select({ id: users.id }).from(users).where(eq(users.stripeCustomerId, cid)).limit(1);
@@ -1209,7 +1231,7 @@ app.post("/webhooks/stripe", async (c) => {
 
   switch (event.type) {
     case "checkout.session.completed": {
-      const userId = obj.metadata?.userId;
+      const userId = metadata?.userId as string | undefined;
       const subId = obj.subscription as string | undefined;
       if (userId) {
         await db.update(users)
@@ -1273,7 +1295,7 @@ app.post("/admin/digest", async (c) => {
   let sent = 0, skipped = 0;
 
   for (const u of allUsers) {
-    const prefs = (u.preferences as Record<string, any>) || {};
+    const prefs = (u.preferences as Record<string, unknown>) || {};
     if (!prefs.email || !prefs.weekly) { skipped++; continue; }
     try {
       const newReleases = await db.select().from(releases)
@@ -1327,4 +1349,4 @@ async function start() {
   console.log(`BandRaven API listening on port ${PORT}`);
 }
 
-start();
+void start();

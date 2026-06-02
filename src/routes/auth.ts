@@ -1,8 +1,10 @@
 import { Hono } from "hono";
+import type { Context } from "hono";
 import { z } from "zod";
 import { zValidator } from "@hono/zod-validator";
 import bcrypt from "bcrypt";
 import crypto from "node:crypto";
+import type { AuthenticatorTransportFuture, VerifiedAuthenticationResponse } from "@simplewebauthn/server";
 import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { users, sessions, passkeys } from "../db/schema.js";
@@ -38,7 +40,7 @@ async function createSession(userId: string, userAgent: string | null, ip: strin
   return { sessionId, expiresAt };
 }
 
-function setSessionCookie(c: any, sessionId: string, expiresAt: Date) {
+function setSessionCookie(c: Context<{ Variables: HonoVariables }>, sessionId: string, expiresAt: Date) {
   c.header("Set-Cookie", `bg_session=${sessionId}; HttpOnly; Path=/; SameSite=Lax; Expires=${expiresAt.toUTCString()}${process.env.NODE_ENV === "production" ? "; Secure" : ""}`);
 }
 
@@ -122,8 +124,8 @@ auth.post("/passkey/auth-options", async (c) => {
   const { generateAuthenticationOptions } = await import("@simplewebauthn/server");
   const { isoBase64URL } = await import("@simplewebauthn/server/helpers");
 
-  let allowCredentials: any[] | undefined;
-  let user: any = null;
+  let allowCredentials: { id: string; transports?: AuthenticatorTransportFuture[] }[] | undefined;
+  let user: { id: string; email: string; displayName: string; username: string; avatarUrl: string | null; subscriptionStatus: string } | null = null;
 
   if (emailOrUsername) {
     const [u] = await db.select().from(users).where(or(eq(users.email, emailOrUsername), eq(users.username, emailOrUsername))).limit(1);
@@ -131,10 +133,9 @@ auth.post("/passkey/auth-options", async (c) => {
       user = u;
       const rows = await db.select({ credentialId: passkeys.credentialId, transports: passkeys.transports })
         .from(passkeys).where(eq(passkeys.userId, u.id));
-      allowCredentials = rows.map((r: any) => ({
-        id: isoBase64URL.toBuffer(r.credentialId),
-        type: "public-key",
-        transports: r.transports ? r.transports.split(",") : undefined,
+      allowCredentials = rows.map((r) => ({
+        id: r.credentialId,
+        transports: r.transports ? (r.transports.split(",") as AuthenticatorTransportFuture[]) : undefined,
       }));
     }
   }
@@ -168,7 +169,7 @@ auth.post("/passkey/verify", async (c) => {
   const [userRow] = await db.select().from(users).where(eq(users.id, pk.userId)).limit(1);
   if (!userRow) return c.json({ error: "user_not_found" }, 401);
 
-  let verification: any;
+  let verification: VerifiedAuthenticationResponse;
   try {
     verification = await verifyAuthenticationResponse({
       response: credential,
@@ -179,12 +180,12 @@ auth.post("/passkey/verify", async (c) => {
         id: pk.credentialId,
         publicKey: isoBase64URL.toBuffer(pk.publicKey),
         counter: pk.counter || 0,
-        transports: pk.transports ? (pk.transports.split(",") as any) : undefined,
+        transports: pk.transports ? (pk.transports.split(",") as AuthenticatorTransportFuture[]) : undefined,
       },
       requireUserVerification: false,
     });
-  } catch (e: any) {
-    return c.json({ error: e.message || "Verification failed" }, 400);
+  } catch (e: unknown) {
+    return c.json({ error: e instanceof Error ? e.message : "Verification failed" }, 400);
   }
 
   if (!verification.verified) {
@@ -196,8 +197,8 @@ auth.post("/passkey/verify", async (c) => {
     await db.update(passkeys)
       .set({ counter, lastUsedAt: new Date() })
       .where(eq(passkeys.id, pk.id));
-  } catch (err: any) {
-    if (err?.code !== "42703") throw err;
+  } catch (err: unknown) {
+    if ((err as { code?: string })?.code !== "42703") throw err;
     await db.update(passkeys).set({ counter }).where(eq(passkeys.id, pk.id));
   }
 

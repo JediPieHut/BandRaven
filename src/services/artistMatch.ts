@@ -1,4 +1,5 @@
 import { getAppleDevToken } from "./releaseSearch.js";
+import { type ApiRecord, str, rec, arr } from "../utils/apiRecord.js";
 // Re-export for use by artist matching
 export { getAppleDevToken };
 
@@ -62,7 +63,7 @@ export async function matchArtist(artistName: string): Promise<ArtistMatchResult
   for (const c of candidates) {
     const n = normalize(c.name);
     if (!groups.has(n)) groups.set(n, []);
-    groups.get(n)!.push(c);
+    groups.get(n)?.push(c);
   }
 
   // Best candidate per group
@@ -132,15 +133,23 @@ async function searchAppleArtists(artistName: string): Promise<ArtistMatchCandid
 
       const data = await res.json();
       const artists = data.results?.artists?.data || [];
-      return artists.map((a: any) => ({
-        provider: "apple_music" as const,
-        providerId: a.id || "",
-        name: a.attributes?.name || "Unknown",
-        artworkUrl: a.attributes?.artwork?.url?.replace("{w}", "300").replace("{h}", "300") || null,
-        genre: a.attributes?.genreNames?.[0] || null,
-        externalUrl: a.attributes?.url || `https://music.apple.com/${sf}/artist/${a.id}`,
-        nameScore: nameScore(artistName, a.attributes?.name || ""),
-      }));
+      return artists.map((a: ApiRecord) => {
+        const attrs = rec(a.attributes);
+        const artwork = rec(attrs.artwork);
+        const artUrl = str(artwork.url);
+        const genreNames = attrs.genreNames;
+        const genre = Array.isArray(genreNames) ? str(genreNames[0]) || null : null;
+        const name = str(attrs.name, "Unknown");
+        return {
+          provider: "apple_music" as const,
+          providerId: str(a.id),
+          name,
+          artworkUrl: artUrl ? artUrl.replace("{w}", "300").replace("{h}", "300") : null,
+          genre,
+          externalUrl: str(attrs.url) || `https://music.apple.com/${sf}/artist/${str(a.id)}`,
+          nameScore: nameScore(artistName, name),
+        };
+      });
     } catch (e) {
       continue;
     }
@@ -165,17 +174,17 @@ async function searchDiscogsArtists(artistName: string): Promise<ArtistMatchCand
 
     const data = await res.json();
     const results = data.results || [];
-    return results
-      .filter((r: any) => r.id && r.title)
+    return arr(results)
+      .filter((r) => r.id && r.title)
       .slice(0, 3)
-      .map((r: any) => ({
+      .map((r) => ({
         provider: "discogs" as const,
         providerId: String(r.id),
-        name: r.title,
-        artworkUrl: r.cover_image || r.thumb || null,
+        name: str(r.title),
+        artworkUrl: str(r.cover_image) || str(r.thumb) || null,
         genre: null,
         externalUrl: `https://www.discogs.com/artist/${r.id}`,
-        nameScore: nameScore(artistName, r.title),
+        nameScore: nameScore(artistName, str(r.title)),
       }));
   } catch (e) {
     return [];

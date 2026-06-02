@@ -26,7 +26,7 @@ export function loadApplePrivateKey(): string | null {
 // ── ES256 JWT signing (no runtime deps — uses Node crypto) ──
 
 export function signES256JWT(
-  payload: Record<string, any>,
+  payload: Record<string, unknown>,
   keyId: string,
   privateKeyPem: string,
 ): string {

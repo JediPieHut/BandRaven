@@ -3,6 +3,9 @@
  * Ported and adapted from BandBridge.
  */
 
+import { type ApiRecord, str, rec, arr, bool } from "../utils/apiRecord.js";
+import { getAppleDevToken } from "../utils/apple.js";
+
 const APPLE_API = "https://api.music.apple.com";
 export const UA = "BandRaven/2.0 (+https://bandraven.com)";
 
@@ -77,16 +80,42 @@ function extractAppleCatalogId(embedOrAppleUrl: string | null | undefined): stri
   return m ? m[1] : null;
 }
 
-function appleReleaseType(attrs: any): string {
-  if (attrs.isSingle) return "Single";
-  const name = (attrs.name || "").toLowerCase();
+function appleAttrs(album: ApiRecord): ApiRecord {
+  return rec(album.attributes);
+}
+
+function appleArtworkUrl(attrs: ApiRecord, size = "600"): string | null {
+  const url = str(rec(attrs.artwork).url);
+  return url ? url.replace("{w}", size).replace("{h}", size) : null;
+}
+
+function appleReleaseType(attrs: ApiRecord): string {
+  if (bool(attrs.isSingle)) return "Single";
+  const name = str(attrs.name).toLowerCase();
   if (name.includes(" ep") || name.endsWith("ep")) return "EP";
   return "Album";
 }
 
-// ── Apple Music token (shared via utils/apple.ts) ────────────
+function mapAppleAlbum(a: ApiRecord, artistName: string, sf: string): ReleaseResult {
+  const attrs = appleAttrs(a);
+  const catalogId = str(a.id);
+  const genreNames = attrs.genreNames;
+  const genre = Array.isArray(genreNames) ? str(genreNames[0]) || null : null;
+  return {
+    artistName,
+    title: str(attrs.name, "Unknown"),
+    releaseDate: str(attrs.releaseDate).slice(0, 10),
+    releaseType: appleReleaseType(attrs),
+    source: "apple_music",
+    coverUrl: appleArtworkUrl(attrs),
+    label: str(attrs.recordLabel) || null,
+    genre,
+    deepLinks: { apple_music: str(attrs.url) || `https://music.apple.com/${sf}/album/${catalogId}` },
+    amEmbedUrl: catalogId ? `https://embed.music.apple.com/${sf}/album/${catalogId}` : null,
+    tracks: [],
+  };
+}
 
-import { getAppleDevToken } from "../utils/apple.js";
 export { getAppleDevToken };
 
 // ── Apple Music — releases by artist ID ─────────────────────
@@ -105,31 +134,17 @@ async function fetchAppleAlbumsByArtistId(artistId: string, artistName: string, 
         { headers: { Authorization: `Bearer ${token}` } }
       );
       if (!res.ok) continue;
-      const data = await res.json();
-      const albums = data.data || [];
+      const data = await res.json() as ApiRecord;
+      const albums = arr(data.data);
 
       const results: ReleaseResult[] = albums
-        .filter((a: any) => {
-          if (a.attributes?.isCompilation) return false;
-          const rd = a.attributes?.releaseDate ? new Date(a.attributes.releaseDate) : null;
+        .filter((a) => {
+          const attrs = appleAttrs(a);
+          if (bool(attrs.isCompilation)) return false;
+          const rd = str(attrs.releaseDate) ? new Date(str(attrs.releaseDate)) : null;
           return rd && rd >= cutoff;
         })
-        .map((a: any) => {
-          const catalogId = a.id || "";
-          return {
-            artistName,
-            title: a.attributes?.name || "Unknown",
-            releaseDate: a.attributes?.releaseDate?.slice(0, 10) || "",
-            releaseType: appleReleaseType(a.attributes || {}),
-            source: "apple_music",
-            coverUrl: a.attributes?.artwork?.url?.replace("{w}", "600").replace("{h}", "600") || null,
-            label: a.attributes?.recordLabel || null,
-            genre: a.attributes?.genreNames?.[0] || null,
-            deepLinks: { apple_music: a.attributes?.url || `https://music.apple.com/${sf}/album/${catalogId}` },
-            amEmbedUrl: catalogId ? `https://embed.music.apple.com/${sf}/album/${catalogId}` : null,
-            tracks: [],
-          };
-        });
+        .map((a) => mapAppleAlbum(a, artistName, sf));
 
       if (results.length > 0) return results;
     } catch { continue; }
@@ -155,31 +170,17 @@ export async function searchAppleReleases(artistName: string, artistId?: string 
         { headers: { Authorization: `Bearer ${token}` } }
       );
       if (!res.ok) continue;
-      const data = await res.json();
-      const albums = data.results?.albums?.data || [];
+      const data = await res.json() as ApiRecord;
+      const albumList = arr(rec(rec(data.results).albums).data);
 
-      const results: ReleaseResult[] = albums
-        .filter((a: any) => {
-          if (!a.attributes?.releaseDate) return false;
-          const rd = new Date(a.attributes.releaseDate);
+      const results: ReleaseResult[] = albumList
+        .filter((a) => {
+          const attrs = appleAttrs(a);
+          if (!str(attrs.releaseDate)) return false;
+          const rd = new Date(str(attrs.releaseDate));
           return rd >= cutoff && rd <= new Date();
         })
-        .map((a: any) => {
-          const catalogId = a.id || "";
-          return {
-            artistName,
-            title: a.attributes?.name || "Unknown",
-            releaseDate: a.attributes?.releaseDate?.slice(0, 10) || "",
-            releaseType: appleReleaseType(a.attributes || {}),
-            source: "apple_music",
-            coverUrl: a.attributes?.artwork?.url?.replace("{w}", "600").replace("{h}", "600") || null,
-            label: a.attributes?.recordLabel || null,
-            genre: a.attributes?.genreNames?.[0] || null,
-            deepLinks: { apple_music: a.attributes?.url || `https://music.apple.com/${sf}/album/${catalogId}` },
-            amEmbedUrl: catalogId ? `https://embed.music.apple.com/${sf}/album/${catalogId}` : null,
-            tracks: [],
-          };
-        });
+        .map((a) => mapAppleAlbum(a, artistName, sf));
 
       if (results.length > 0) return results;
     } catch { continue; }
@@ -198,10 +199,10 @@ export async function fetchDiscogsReleaseArtwork(discogsReleaseUrl: string): Pro
     if (token) headers.Authorization = `Discogs token=${token}`;
     const res = await fetch(`https://api.discogs.com/releases/${m[1]}`, { headers, signal: AbortSignal.timeout(8000) });
     if (!res.ok) return null;
-    const data = await res.json();
-    const images: any[] = data.images || [];
-    const primary = images.find((i: any) => i.type === "primary") || images[0];
-    return primary?.uri || null;
+    const data = await res.json() as ApiRecord;
+    const images = arr(data.images);
+    const primary = images.find((i) => str(i.type) === "primary") || images[0];
+    return primary ? str(primary.uri) || null : null;
   } catch {
     return null;
   }
@@ -222,33 +223,38 @@ async function fetchDiscogsArtistReleases(artistId: number, artistName: string, 
       { headers }
     );
     if (!res.ok) return [];
-    const data = await res.json();
+    const data = await res.json() as ApiRecord;
 
-    return (data.releases || [])
-      .filter((r: any) => {
-        const role = (r.role || "").toLowerCase();
+    return arr(data.releases)
+      .filter((r) => {
+        const role = str(r.role).toLowerCase();
         if (role && role !== "main") return false;
-        // Require a real date within the window — undated releases can't be
-        // grouped into a month and must not leak in as "Releases".
-        const normDate = normalizeDate(r.released, r.year);
+        const normDate = normalizeDate(str(r.released) || undefined, typeof r.year === "number" ? r.year : undefined);
         if (!normDate) return false;
         const rd = new Date(normDate);
         return !isNaN(rd.getTime()) && rd >= cutoff;
       })
       .slice(0, 15)
-      .map((r: any) => ({
-        artistName,
-        title: r.title || "Unknown",
-        releaseDate: normalizeDate(r.released, r.year),
-        releaseType: r.format?.[0]?.includes("EP") ? "EP" : r.format?.[0]?.includes("Single") ? "Single" : "Album",
-        source: "discogs",
-        coverUrl: r.thumb || r.cover_image || null,
-        label: Array.isArray(r.label) ? r.label[0] : r.label || null,
-        genre: r.genre?.[0] || null,
-        deepLinks: { discogs: `https://www.discogs.com/release/${r.id}` },
-        amEmbedUrl: null,
-        tracks: [],
-      }));
+      .map((r) => {
+        const format0 = Array.isArray(r.format) ? str((r.format as unknown[])[0]) : "";
+        const labels = r.label;
+        const label = Array.isArray(labels) ? str(labels[0]) || null : str(labels) || null;
+        const genres = r.genre;
+        const genre = Array.isArray(genres) ? str(genres[0]) || null : null;
+        return {
+          artistName,
+          title: str(r.title, "Unknown"),
+          releaseDate: normalizeDate(str(r.released) || undefined, typeof r.year === "number" ? r.year : undefined),
+          releaseType: format0.includes("EP") ? "EP" : format0.includes("Single") ? "Single" : "Album",
+          source: "discogs",
+          coverUrl: str(r.thumb) || str(r.cover_image) || null,
+          label,
+          genre,
+          deepLinks: { discogs: `https://www.discogs.com/release/${str(r.id)}` },
+          amEmbedUrl: null,
+          tracks: [],
+        };
+      });
   } catch {
     return [];
   }
@@ -290,10 +296,10 @@ export async function searchDiscogsReleases(artistName: string, artistId?: numbe
 //      Used as the primary path for searchBandcampReleases and as a fallback
 //      inside findBandcampRelease when autocomplete is blocked/rate-limited.
 
-function bandcampUrlFromResult(r: any): string {
-  const rawPath = (r.item_url_path as string).split("?")[0];
+function bandcampUrlFromResult(r: ApiRecord): string {
+  const rawPath = str(r.item_url_path).split("?")[0];
   if (rawPath.startsWith("http")) return rawPath;
-  const rootRaw = (r.item_url_root as string).replace(/^https?:\/\//, "").replace(/\/$/, "");
+  const rootRaw = str(r.item_url_root).replace(/^https?:\/\//, "").replace(/\/$/, "");
   const hostname = rootRaw.includes(".") ? rootRaw : `${rootRaw}.bandcamp.com`;
   return `https://${hostname}${rawPath}`;
 }
@@ -317,20 +323,20 @@ export async function searchBandcampBands(
       }
     );
     if (!res.ok) return [];
-    const data = await res.json() as { auto?: { results?: any[] } };
+    const data = await res.json() as { auto?: { results?: ApiRecord[] } };
     const artistNorm = norm(artistName);
     return (data.auto?.results ?? [])
-      .filter((r: any) => r.type === "b" && r.name && (r.item_url_root || r.item_url_path))
-      .filter((r: any) => {
-        const n = norm(r.name || "");
+      .filter((r) => str(r.type) === "b" && str(r.name) && (r.item_url_root || r.item_url_path))
+      .filter((r) => {
+        const n = norm(str(r.name));
         return n.includes(artistNorm) || artistNorm.includes(n) || n === artistNorm;
       })
       .slice(0, 5)
-      .map((r: any) => ({
+      .map((r) => ({
         id: r.id ? String(r.id) : null,
-        name: r.name as string,
-        url: ((r.item_url_root as string) || "").replace(/\/$/, "") || "",
-        imageUrl: r.img ? (r.img as string) : null,
+        name: str(r.name),
+        url: str(r.item_url_root).replace(/\/$/, "") || "",
+        imageUrl: r.img ? str(r.img) : null,
       }));
   } catch {
     return [];
@@ -353,15 +359,15 @@ export async function searchDiscogsLabels(
     );
     if (!res.ok) return [];
 
-    const data = await res.json() as { results?: any[] };
+    const data = await res.json() as { results?: ApiRecord[] };
     return (data.results ?? [])
-      .filter((r: any) => r.id && r.title)
+      .filter((r) => r.id && r.title)
       .slice(0, 5)
-      .map((r: any) => ({
+      .map((r) => ({
         id: String(r.id),
-        name: r.title as string,
+        name: str(r.title),
         url: `https://www.discogs.com/label/${r.id}`,
-        imageUrl: r.cover_image || r.thumb || null,
+        imageUrl: str(r.cover_image) || str(r.thumb) || null,
       }));
   } catch {
     return [];
@@ -375,7 +381,7 @@ export async function searchDiscogsLabels(
  */
 export async function fetchBandcampBandDiscography(
   artistName: string
-): Promise<{ bandRootUrl: string; bandName: string; items: any[] } | null> {
+): Promise<{ bandRootUrl: string; bandName: string; items: ApiRecord[] } | null> {
   const artistNorm = norm(artistName);
   try {
     const searchRes = await fetch(
@@ -388,24 +394,24 @@ export async function fetchBandcampBandDiscography(
       }
     );
     if (!searchRes.ok) return null;
-    const searchData = await searchRes.json() as { auto?: { results?: any[] } };
+    const searchData = await searchRes.json() as { auto?: { results?: ApiRecord[] } };
 
-    const band = (searchData.auto?.results ?? []).find((r: any) => {
-      if (r.type !== "b") return false;
-      const bandNorm = norm(r.name || "");
+    const band = (searchData.auto?.results ?? []).find((r) => {
+      if (str(r.type) !== "b") return false;
+      const bandNorm = norm(str(r.name));
       return bandNorm === artistNorm || bandNorm.includes(artistNorm) || artistNorm.includes(bandNorm);
     });
     if (!band?.id) return null;
 
-    const bandRootUrl = ((band.item_url_root as string) || "").replace(/\/$/, "");
+    const bandRootUrl = str(band.item_url_root).replace(/\/$/, "");
 
     const detailRes = await fetch(
       `https://bandcamp.com/api/mobile/24/band_details?band_id=${band.id}`,
       { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(10000) }
     );
     if (!detailRes.ok) return null;
-    const detail = await detailRes.json() as { discography?: any[] };
-    return { bandRootUrl, bandName: band.name as string, items: detail.discography ?? [] };
+    const detail = await detailRes.json() as { discography?: ApiRecord[] };
+    return { bandRootUrl, bandName: str(band.name), items: detail.discography ?? [] };
   } catch {
     return null;
   }
@@ -443,14 +449,14 @@ export async function findBandcampRelease(
         }
       );
       if (!res.ok) continue;
-      const data = await res.json() as { auto?: { results?: any[] } };
-      const candidates = (data.auto?.results ?? []).filter((r: any) =>
+      const data = await res.json() as { auto?: { results?: ApiRecord[] } };
+      const candidates = (data.auto?.results ?? []).filter((r: ApiRecord) =>
         r.type === "a" && r.id && r.item_url_path && r.item_url_root
       );
       const minScore = q.text === artistName ? 1 : 0;
-      const scored = candidates.map((r: any) => {
-        const bandNorm = norm(r.band_name || "");
-        const nameNorm = norm(r.name || "");
+      const scored = candidates.map((r) => {
+        const bandNorm = norm(str(r.band_name));
+        const nameNorm = norm(str(r.name));
         const artistFirstWord = artistNorm.split(/[^a-z0-9]/).filter(Boolean)[0] || artistNorm;
         const artistOk = !bandNorm || bandNorm.includes(artistNorm) || artistNorm.includes(bandNorm)
           || (artistFirstWord.length >= 4 && bandNorm.includes(artistFirstWord));
@@ -465,7 +471,7 @@ export async function findBandcampRelease(
         }
         if (!artistOk) score = -1;
         return { r, score };
-      }).filter((x: any) => x.score >= minScore).sort((a: any, b: any) => b.score - a.score);
+      }).filter((x: { r: ApiRecord; score: number }) => x.score >= minScore).sort((a: { score: number }, b: { score: number }) => b.score - a.score);
 
       const best = scored[0]?.r;
       if (best) return { url: bandcampUrlFromResult(best), albumId: String(best.id) };
@@ -478,11 +484,11 @@ export async function findBandcampRelease(
   try {
     const disc = await fetchBandcampBandDiscography(artistName);
     if (disc) {
-      const match = disc.items.find((item: any) =>
-        item.item_id && item.title && norm(item.title) === titleNorm
+      const match = disc.items.find((item) =>
+        item.item_id && item.title && norm(str(item.title)) === titleNorm
       );
       if (match) {
-        const slug = slugifyTitle(match.title);
+        const slug = slugifyTitle(str(match.title));
         const url = disc.bandRootUrl ? `${disc.bandRootUrl}/album/${slug}` : disc.bandRootUrl;
         return { url, albumId: String(match.item_id) };
       }
@@ -505,24 +511,22 @@ export async function searchBandcampReleases(artistName: string, monthsBack = DE
     if (!disc) return [];
 
     return disc.items
-      .filter((item: any) => {
+      .filter((item: ApiRecord) => {
         if (!item.title || !item.item_id) return false;
         if (!item.release_date) return false;
-        const d = new Date(item.release_date);
+        const d = new Date(str(item.release_date));
         return !isNaN(d.getTime()) && d >= cutoff;
       })
-      .map((item: any) => {
-        const releaseDate = new Date(item.release_date).toISOString().slice(0, 10);
+      .map((item) => {
+        const releaseDate = new Date(str(item.release_date)).toISOString().slice(0, 10);
         const coverUrl = item.art_id ? `https://f4.bcbits.com/img/a${item.art_id}_16.jpg` : null;
-        // Construct album URL from band root + slugified title (reliable enough for the link;
-        // the embed player uses bc_album_id directly so even an approximate URL is fine)
-        const slug = slugifyTitle(item.title as string);
+        const slug = slugifyTitle(str(item.title));
         const albumUrl = disc.bandRootUrl ? `${disc.bandRootUrl}/album/${slug}` : "";
         return {
-          artistName: item.artist_name || artistName,
-          title: item.title as string,
+          artistName: str(item.artist_name) || artistName,
+          title: str(item.title),
           releaseDate,
-          releaseType: (item.item_type === "track" ? "Single" : "Album") as string,
+          releaseType: str(item.item_type) === "track" ? "Single" : "Album",
           source: "bandcamp",
           coverUrl,
           label: (disc.bandName && norm(disc.bandName) !== norm(artistName)) ? disc.bandName : null,
@@ -610,31 +614,31 @@ export async function resolveBandcampEmbed(bandcampUrl: string): Promise<{ album
       }
     );
     if (!searchRes.ok) return { albumId: null, coverArt: null, artistName: null };
-    const data = await searchRes.json() as { auto?: { results?: any[] } };
-    const candidates = (data.auto?.results ?? []).filter((r: any) =>
-      r.type === "a" && r.id && r.item_url_root && r.item_url_path
+    const data = await searchRes.json() as { auto?: { results?: ApiRecord[] } };
+    const candidates = (data.auto?.results ?? []).filter((r) =>
+      str(r.type) === "a" && r.id && r.item_url_root && r.item_url_path
     );
 
     // Prefer URL match, then slug match in path, then subdomain match
     const normTarget = bandcampUrl.toLowerCase().replace(/\/$/, "");
-    let match = candidates.find((r: any) => {
-      const cUrl = `${r.item_url_root}${r.item_url_path}`.toLowerCase().replace(/\/$/, "");
+    let match = candidates.find((r) => {
+      const cUrl = `${str(r.item_url_root)}${str(r.item_url_path)}`.toLowerCase().replace(/\/$/, "");
       return cUrl === normTarget;
     });
     if (!match && albumSlug) {
-      match = candidates.find((r: any) =>
-        (r.item_url_path || "").toLowerCase().includes(albumSlug.toLowerCase())
+      match = candidates.find((r) =>
+        str(r.item_url_path).toLowerCase().includes(albumSlug.toLowerCase())
       );
     }
     if (!match && subdomain) {
-      match = candidates.find((r: any) =>
-        (r.item_url_root || "").toLowerCase().includes(subdomain.toLowerCase())
+      match = candidates.find((r) =>
+        str(r.item_url_root).toLowerCase().includes(subdomain.toLowerCase())
       );
     }
 
     if (match) {
       const albumId = String(match.id);
-      const artistName: string | null = match.band_name || null;
+      const artistName: string | null = str(match.band_name) || null;
       const coverArt = match.art_id ? `https://f4.bcbits.com/img/a${match.art_id}_10.jpg` : null;
       return { albumId, coverArt, artistName };
     }
@@ -657,22 +661,22 @@ export async function lookupItunesTracklist(
         { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) }
       );
       if (!res.ok) continue;
-      const data = await res.json() as { results?: any[] };
+      const data = await res.json() as { results?: ApiRecord[] };
       const entries = data.results ?? [];
 
       const tracks = entries
-        .filter((r: any) => r.wrapperType === "track" || r.kind === "song")
-        .sort((a: any, b: any) => (a.trackNumber ?? 0) - (b.trackNumber ?? 0))
-        .map((t: any, i: number) => ({
-          n: t.trackNumber ?? i + 1,
-          name: t.trackName ?? "",
-          dur: t.trackTimeMillis ? formatMs(t.trackTimeMillis) : undefined,
-          previewUrl: t.previewUrl ?? undefined,
+        .filter((r: ApiRecord) => r.wrapperType === "track" || r.kind === "song")
+        .sort((a, b) => Number(a.trackNumber ?? 0) - Number(b.trackNumber ?? 0))
+        .map((t, i) => ({
+          n: Number(t.trackNumber ?? i + 1),
+          name: str(t.trackName),
+          dur: t.trackTimeMillis ? formatMs(Number(t.trackTimeMillis)) : undefined,
+          previewUrl: str(t.previewUrl) || undefined,
         }))
-        .filter((t: any) => t.name.length > 0);
+        .filter((t) => t.name.length > 0);
 
       // Prefer storefronts that have preview URLs
-      if (tracks.length > 0 && tracks.some((t: any) => t.previewUrl)) return tracks;
+      if (tracks.length > 0 && tracks.some((t) => t.previewUrl)) return tracks;
       if (tracks.length > 0) {
         // Continue looking for previews but save this as fallback
         const fallback = tracks;
@@ -682,17 +686,17 @@ export async function lookupItunesTracklist(
             { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) }
           );
           if (!res2.ok) continue;
-          const data2 = await res2.json() as { results?: any[] };
+          const data2 = await res2.json() as { results?: ApiRecord[] };
           const tracks2 = (data2.results ?? [])
-            .filter((r: any) => r.wrapperType === "track" || r.kind === "song")
-            .map((t: any, i: number) => ({
-              n: t.trackNumber ?? i + 1,
-              name: t.trackName ?? "",
-              dur: t.trackTimeMillis ? formatMs(t.trackTimeMillis) : undefined,
-              previewUrl: t.previewUrl ?? undefined,
+            .filter((r: ApiRecord) => r.wrapperType === "track" || r.kind === "song")
+            .map((t, i) => ({
+              n: Number(t.trackNumber ?? i + 1),
+              name: str(t.trackName),
+              dur: t.trackTimeMillis ? formatMs(Number(t.trackTimeMillis)) : undefined,
+              previewUrl: str(t.previewUrl) || undefined,
             }))
-            .filter((t: any) => t.name.length > 0);
-          if (tracks2.some((t: any) => t.previewUrl)) return tracks2;
+            .filter((t) => t.name.length > 0);
+          if (tracks2.some((t) => t.previewUrl)) return tracks2;
         }
         return fallback;
       }
@@ -723,15 +727,15 @@ export async function searchBandcampLabelReleases(labelName: string, monthsBack 
       }
     );
     if (!searchRes.ok) return [];
-    const searchData = await searchRes.json() as { auto?: { results?: any[] } };
+    const searchData = await searchRes.json() as { auto?: { results?: ApiRecord[] } };
     const labelNorm = norm(labelName);
-    const labelResult = (searchData.auto?.results ?? []).find((r: any) =>
-      r.type === "b" && norm(r.name || "").includes(labelNorm)
+    const labelResult = (searchData.auto?.results ?? []).find((r) =>
+      str(r.type) === "b" && norm(str(r.name)).includes(labelNorm)
     );
     if (!labelResult?.id) return [];
 
-    const bandId = labelResult.id as number;
-    const labelUrl = (labelResult.item_url_root || "") as string;
+    const bandId = Number(labelResult.id);
+    const labelUrl = str(labelResult.item_url_root);
 
     // Step 2: fetch the label's full discography via the mobile API
     const detailRes = await fetch(
@@ -739,14 +743,14 @@ export async function searchBandcampLabelReleases(labelName: string, monthsBack 
       { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(12000) }
     );
     if (!detailRes.ok) return [];
-    const detail = await detailRes.json() as { discography?: any[] };
+    const detail = await detailRes.json() as { discography?: ApiRecord[] };
     const discography = detail.discography ?? [];
 
     const releases: ReleaseResult[] = [];
     for (const item of discography) {
       if (!item.title) continue;
       const releaseDate = item.release_date
-        ? new Date(item.release_date).toISOString().slice(0, 10)
+        ? new Date(str(item.release_date)).toISOString().slice(0, 10)
         : "";
       if (releaseDate && new Date(releaseDate) < cutoff) continue;
       const coverUrl = item.art_id
@@ -757,10 +761,10 @@ export async function searchBandcampLabelReleases(labelName: string, monthsBack 
         bc_album_id: String(item.item_id ?? ""),
       };
       releases.push({
-        artistName: item.artist_name || labelName,
-        title: item.title,
+        artistName: str(item.artist_name) || labelName,
+        title: str(item.title),
         releaseDate,
-        releaseType: item.item_type === "track" ? "Single" : "Album",
+        releaseType: str(item.item_type) === "track" ? "Single" : "Album",
         source: "bandcamp",
         coverUrl, label: labelName, genre: null,
         deepLinks, tracks: [], amEmbedUrl: null,

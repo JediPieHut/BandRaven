@@ -6,9 +6,14 @@ import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases, releaseCatalog, libraryLabels } from "../db/schema.js";
 import { eq, and, desc, inArray, gte, isNotNull, sql } from "drizzle-orm";
+import type { InferSelectModel } from "drizzle-orm";
+
+type WatchlistArtistRow = InferSelectModel<typeof watchlistArtists>;
+type LibraryLabelRow = InferSelectModel<typeof libraryLabels>;
 import { getPlan, releasesQueryLimit } from "../utils/plans.js";
 import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, searchDiscogsLabels, fetchBandcampBandDiscography, UA, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
+import { type ApiRecord, str, rec } from "../utils/apiRecord.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
 
@@ -49,7 +54,7 @@ function bestNamedMatch<T extends { name: string }>(name: string, items: T[]): T
     || null;
 }
 
-async function matchLabelIdentity(name: string): Promise<Record<string, any>> {
+async function matchLabelIdentity(name: string): Promise<Record<string, unknown>> {
   const [bandcamp, discogs] = await Promise.all([
     searchBandcampBands(name).catch(() => []),
     searchDiscogsLabels(name).catch(() => []),
@@ -78,7 +83,7 @@ const ingestSchema = z.object({ names: z.string().min(1).max(50000) });
 
 library.post("/library/artists/ingest", zValidator("json", ingestSchema), async (c) => {
   const userId = c.var.userId;
-  const user = c.var.user as any;
+  const user = c.var.user;
   const plan = getPlan(user.subscriptionStatus || "free");
   const { names } = c.req.valid("json");
   const rawNames = names.split(/[\n,]+/).map((s: string) => s.trim()).filter(Boolean);
@@ -86,7 +91,7 @@ library.post("/library/artists/ingest", zValidator("json", ingestSchema), async 
   const currentRes = await db.select({ count: sql<number>`count(*)`.as("count") })
     .from(watchlistArtists)
     .where(eq(watchlistArtists.userId, userId));
-  const current = Number((currentRes[0] as any)?.count || 0);
+  const current = Number(currentRes[0]?.count || 0);
 
   let added = 0;
   let limitHit = false;
@@ -150,7 +155,7 @@ library.patch("/library/artists/:id", zValidator("json", updateArtistSchema), as
 
   if (!artist) return c.json({ error: "Artist not found" }, 404);
 
-  const update: Record<string, any> = {};
+  const update: Record<string, unknown> = {};
   let links: Record<string, string> = (artist.matchedLinks || {}) as Record<string, string>;
   if (matchedLinks) links = { ...links, ...matchedLinks };
   if (bandcampUrl) links.bandcamp = bandcampUrl;
@@ -198,11 +203,11 @@ library.post("/library/artists/sync", async (c) => {
 
   // Respond immediately, process in background
   const total = artists.length;
-  processArtistMatching(userId, artists).catch(e => console.error("[artistSync] background error:", e));
+  processArtistMatching(userId, artists).catch(e => { console.error("[artistSync] background error:", e); });
   return c.json({ ok: true, total });
 });
 
-async function processArtistMatching(userId: string, artists: any[]) {
+async function processArtistMatching(userId: string, artists: WatchlistArtistRow[]) {
   let matched = 0, ambiguous = 0, notFound = 0;
   for (const artist of artists) {
     try {
@@ -262,7 +267,10 @@ library.post("/library/artists/:id/resolve", zValidator("json", resolveSchema), 
     return c.json({ error: "Artist not found or invalid candidate" }, 404);
   }
 
-  const chosen = artist.ambiguousCandidates[candidateIndex];
+  const chosen = artist.ambiguousCandidates[candidateIndex] as {
+    provider: string; providerId: string; name: string;
+    artworkUrl: string | null; genre: string | null; externalUrl: string;
+  };
   await db.update(watchlistArtists).set({
     matchStatus: "matched",
     matchedProvider: chosen.provider,
@@ -296,17 +304,24 @@ library.get("/library/artists/search", async (c) => {
           { headers: { Authorization: `Bearer ${token}` } }
         );
         if (!res.ok) continue;
-        const data = await res.json() as { results?: { artists?: { data?: any[] } } };
+        const data = await res.json() as { results?: { artists?: { data?: ApiRecord[] } } };
         const artists = data.results?.artists?.data || [];
         if (artists.length > 0) {
           return c.json({
-            results: artists.map((a: any) => ({
-              id: a.id || "",
-              name: a.attributes?.name || "Unknown",
-              genre: a.attributes?.genreNames?.[0] || "",
-              artworkUrl: a.attributes?.artwork?.url?.replace("{w}", "200").replace("{h}", "200") || null,
-              url: a.attributes?.url || `https://music.apple.com/${sf}/artist/${a.id}`,
-            }))
+            results: artists.map((a) => {
+              const attrs = rec(a.attributes);
+              const artwork = rec(attrs.artwork);
+              const artUrl = str(artwork.url);
+              const genreNames = attrs.genreNames;
+              const genre = Array.isArray(genreNames) ? str(genreNames[0]) : "";
+              return {
+                id: String(a.id || ""),
+                name: str(attrs.name, "Unknown"),
+                genre,
+                artworkUrl: artUrl ? artUrl.replace("{w}", "200").replace("{h}", "200") : null,
+                url: str(attrs.url) || `https://music.apple.com/${sf}/artist/${a.id}`,
+              };
+            }),
           });
         }
       } catch { continue; }
@@ -320,17 +335,17 @@ library.get("/library/artists/search", async (c) => {
       { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) }
     );
     if (res.ok) {
-      const data = await res.json() as { results?: any[] };
-      const artists = (data.results || []).filter((r: any) => r.wrapperType === "artist");
+      const data = await res.json() as { results?: ApiRecord[] };
+      const artists = (data.results || []).filter((r) => r.wrapperType === "artist");
       if (artists.length > 0) {
         return c.json({
-          results: artists.map((a: any) => ({
-            id: String(a.artistId || ""),
-            name: a.artistName || "Unknown",
-            genre: a.primaryGenreName || "",
+          results: artists.map((a) => ({
+            id: str(a.artistId),
+            name: str(a.artistName, "Unknown"),
+            genre: str(a.primaryGenreName),
             artworkUrl: null,
-            url: a.artistLinkUrl || `https://music.apple.com/us/artist/${a.artistId}`,
-          }))
+            url: str(a.artistLinkUrl) || `https://music.apple.com/us/artist/${a.artistId}`,
+          })),
         });
       }
     }
@@ -391,7 +406,7 @@ library.post("/library/artists/:id/sync", async (c) => {
   // Determine provider IDs
   let appleArtistId: string | null = null;
   let discogsArtistId: number | null = null;
-  const disconnected = (globalThis as any)._appleDisconnected as Set<string> | undefined;
+  const disconnected = (globalThis as typeof globalThis & { _appleDisconnected?: Set<string> })._appleDisconnected;
   if (!disconnected || !disconnected.has(userId)) {
     if (artist.matchedProvider === "apple_music" && artist.matchedProviderId) {
       appleArtistId = artist.matchedProviderId;
@@ -457,7 +472,7 @@ library.post("/library/artists/:id/sync", async (c) => {
 /* ── GET /library/releases ──────────────────── */
 library.get("/library/releases", async (c) => {
   const userId = c.var.userId;
-  const user = c.var.user as any;
+  const user = c.var.user;
   const max = releasesQueryLimit(user.subscriptionStatus || "free");
   // Honor the user's sync window (Settings › Library › Sync Window).
   const cutoffStr = cutoffString(clampMonths(c.req.query("months")));
@@ -492,7 +507,7 @@ library.get("/library/releases/:id", async (c) => {
   // Cap at 3 s so the sheet doesn't hang waiting for a slow/blocked API.
   if (!links.bandcamp && rel.artistName && rel.title) {
     try {
-      const timeout = new Promise<null>(r => setTimeout(() => r(null), 3000));
+      const timeout = new Promise<null>(r => setTimeout(() => { r(null); }, 3000));
       const found = await Promise.race([findBandcampRelease(rel.artistName, rel.title), timeout]);
       if (found) {
         links.bandcamp = found.url;
@@ -509,7 +524,7 @@ library.get("/library/releases/:id", async (c) => {
       const { albumId, coverArt } = await resolveBandcampEmbed(links.bandcamp);
       if (albumId) {
         links.bc_album_id = albumId;
-        const upd: Record<string, any> = { deepLinks: links };
+        const upd: Record<string, unknown> = { deepLinks: links };
         if (coverArt && !rel.coverUrl) upd.coverUrl = coverArt;
         await db.update(releases).set(upd).where(eq(releases.id, releaseId));
         updated = true;
@@ -555,11 +570,11 @@ library.post("/library/releases/artwork", async (c) => {
   const noArt = missing.filter(r => !r.coverUrl);
 
   // Run in background — respond immediately
-  resolveArtworkBatch(userId, noArt).catch(e => console.error("[artwork] error:", e));
+  resolveArtworkBatch(userId, noArt).catch(e => { console.error("[artwork] error:", e); });
   return c.json({ ok: true, total: noArt.length });
 });
 
-async function resolveArtworkBatch(userId: string, rows: Array<{ id: string; deepLinks: any; source: any }>) {
+async function resolveArtworkBatch(userId: string, rows: Array<{ id: string; deepLinks: Record<string, string> | null; source: string | null }>) {
   for (const row of rows) {
     try {
       const links = (row.deepLinks as Record<string, string>) || {};
@@ -597,7 +612,7 @@ library.get("/library/releases/sync/progress", (c) => {
 library.post("/library/releases/sync", async (c) => {
   const userId = c.var.userId;
 
-  const body = await c.req.json().catch(() => ({} as any));
+  const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
   const rawMonths = body?.months ?? c.req.query("months");
   const monthsBack = clampMonths(rawMonths);
 
@@ -616,11 +631,11 @@ library.post("/library/releases/sync", async (c) => {
   setProgress(userId, { phase: "searching", total, done: 0, current: "", sources: "", added: 0, labelTotal: labels.length, labelDone: 0, labelCurrent: "" });
 
   // Run artist sync in background
-  processReleases(userId, artists, monthsBack).catch(e => console.error("[sync] artist error:", e));
+  processReleases(userId, artists, monthsBack).catch(e => { console.error("[sync] artist error:", e); });
 
   // Run label sync in background
   if (labels.length > 0) {
-    processLabelSync(userId, labels, monthsBack).catch(e => console.error("[sync] label error:", e));
+    processLabelSync(userId, labels, monthsBack).catch(e => { console.error("[sync] label error:", e); });
   }
 
   // If no labels, mark them as done immediately
@@ -632,7 +647,7 @@ library.post("/library/releases/sync", async (c) => {
 });
 
 /** Sync all labels in the background, updating shared progress. */
-async function processLabelSync(userId: string, labels: any[], monthsBack: number) {
+async function processLabelSync(userId: string, labels: LibraryLabelRow[], monthsBack: number) {
   for (let i = 0; i < labels.length; i++) {
     const label = labels[i];
     try {
@@ -646,7 +661,7 @@ async function processLabelSync(userId: string, labels: any[], monthsBack: numbe
           const disc = await fetchBandcampBandDiscography(label.name);
           if (disc) {
             labelUrl = disc.bandRootUrl;
-            const urlMatch = disc.bandRootUrl?.match(/bandcamp\.com(?:\/([^/]+))?/) || null;
+            const urlMatch = disc.bandRootUrl.match(/bandcamp\.com(?:\/([^/]+))?/) || null;
             const bcId = urlMatch?.[1]?.replace(/^https?:\/\//, "").replace(/\.bandcamp\.com.*/, "") || null;
             if (bcId && labelUrl) {
               artId = bcId;
@@ -663,7 +678,7 @@ async function processLabelSync(userId: string, labels: any[], monthsBack: numbe
           const detailUrl = `https://bandcamp.com/api/mobile/24/band_details?band_id=${artId}`;
           const detailRes = await fetch(detailUrl, { headers: { "User-Agent": UA } });
           if (detailRes.ok) {
-            const detail = await detailRes.json() as any;
+            const detail = await detailRes.json() as Record<string, unknown>;
             const artwork = detail.bio_image_id
               ? `https://f4.bcbits.com/img/${detail.bio_image_id}_3.jpg`
               : detail.band_art_id
@@ -803,7 +818,7 @@ function normTitle(s: string): string {
   return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
 }
 
-async function processReleases(userId: string, artists: any[], monthsBack: number = DEFAULT_MONTHS_BACK) {
+async function processReleases(userId: string, artists: WatchlistArtistRow[], monthsBack: number = DEFAULT_MONTHS_BACK) {
   setProgress(userId, { phase: "searching", done: 0, current: "", sources: "", startedAt: Date.now(), added: 0, artTotal: 0, artDone: 0 });
   let addedCount = 0;
   const cutoffStr = cutoffString(monthsBack);
@@ -812,7 +827,7 @@ async function processReleases(userId: string, artists: any[], monthsBack: numbe
     const artist = artists[i];
     try {
       // Check if user has disconnected Apple Music
-      const disconnected = (globalThis as any)._appleDisconnected as Set<string> | undefined;
+      const disconnected = (globalThis as typeof globalThis & { _appleDisconnected?: Set<string> })._appleDisconnected;
 
       // Use stored provider IDs for more accurate search
       let appleArtistId: string | null = null;
@@ -972,7 +987,7 @@ const ingestLabelSchema = z.object({ names: z.string().min(1).max(50000) });
 
 library.post("/library/labels/ingest", zValidator("json", ingestLabelSchema), async (c) => {
   const userId = c.var.userId;
-  const user = c.var.user as any;
+  const user = c.var.user;
   const plan = getPlan(user.subscriptionStatus || "free");
   const { names } = c.req.valid("json");
   const rawNames = names.split(/[\n,]+/).map((s: string) => s.trim()).filter(Boolean);
@@ -980,7 +995,7 @@ library.post("/library/labels/ingest", zValidator("json", ingestLabelSchema), as
   const currentRes = await db.select({ count: sql<number>`count(*)`.as("count") })
     .from(libraryLabels)
     .where(eq(libraryLabels.userId, userId));
-  const current = Number((currentRes[0] as any)?.count || 0);
+  const current = Number(currentRes[0]?.count || 0);
 
   let added = 0;
   let limitHit = false;
@@ -1001,12 +1016,12 @@ library.post("/library/labels/ingest", zValidator("json", ingestLabelSchema), as
     const match = await matchLabelIdentity(name);
     await db.insert(libraryLabels).values({
       id: crypto.randomUUID(), userId, name, normalizedName: normalized,
-      matchStatus: match.matchStatus,
-      matchedProvider: match.matchedProvider,
-      matchedProviderId: match.matchedProviderId,
-      matchedName: match.matchedName,
-      matchedArtwork: match.matchedArtwork,
-      matchedLinks: match.matchedLinks,
+      matchStatus: String(match.matchStatus ?? "unmatched"),
+      matchedProvider: match.matchedProvider != null ? String(match.matchedProvider) : null,
+      matchedProviderId: match.matchedProviderId != null ? String(match.matchedProviderId) : null,
+      matchedName: match.matchedName != null ? String(match.matchedName) : null,
+      matchedArtwork: match.matchedArtwork != null ? String(match.matchedArtwork) : null,
+      matchedLinks: (match.matchedLinks as Record<string, string> | null) ?? null,
     });
     added++;
   }
@@ -1058,7 +1073,7 @@ library.post("/library/labels/:id/sync", async (c) => {
       const artwork = bands.find(b => b.imageUrl)?.imageUrl || null;
       if (artwork) {
         await db.update(libraryLabels).set({ matchedArtwork: artwork }).where(eq(libraryLabels.id, labelId));
-        (label as any).matchedArtwork = artwork;
+        (label as LibraryLabelRow & { matchedArtwork?: string }).matchedArtwork = artwork;
       }
     } catch { /* non-fatal */ }
   }
