@@ -842,10 +842,49 @@
 .sheet-close svg { width: 14px; height: 14px; }
 .sheet-close:hover { background: rgba(0,0,0,0.7); }
 
-.sheet-player-wrap { flex-shrink: 0; padding: var(--s3) var(--s4); max-height: 45vh; overflow-y: auto; }
+.sheet-player-wrap {
+  flex: 1 1 auto;
+  min-height: 280px;
+  padding: var(--s3) var(--s4) var(--s4);
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  background: var(--bg-elev);
+}
 .sheet-player-wrap iframe { width: 100%; border: 0; border-radius: var(--r-md); }
 
-.sheet-footer { flex-shrink: 0; padding: 0 var(--s4) var(--s4); }
+.sheet-footer { flex: 0 0 auto; padding: var(--s3) var(--s4) var(--s3); }
+.sheet-info-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: var(--s3);
+  align-items: center;
+  min-height: 96px;
+  margin-bottom: var(--s3);
+  padding: var(--s3);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: linear-gradient(135deg, var(--surface-2), var(--surface));
+}
+.sheet-info-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--surface));
+  opacity: .54;
+}
+.sheet-info-art {
+  position: relative;
+  z-index: 1;
+  width: 72px;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  box-shadow: 0 12px 34px var(--scrim);
+}
+.sheet-info-art .rel-art { border-radius: var(--r-sm); }
+.sheet-info-main { position: relative; z-index: 1; min-width: 0; }
 .sheet-titleblock { padding: var(--s2) 0 0; }
 .sheet-titleblock .eyebrow { font-size: 10px; margin-bottom: 4px; }
 .sheet-titleblock .eyebrow a { color: var(--text-2); text-decoration: none; cursor: pointer; transition: color 140ms var(--ease); }
@@ -853,6 +892,7 @@
 .sheet-meta { display: flex; flex-wrap: wrap; gap: var(--s2); padding: var(--s2) 0; }
 .sheet-follow { display: flex; gap: var(--s2); padding: var(--s2) 0 var(--s3); }
 .sheet-follow .btn { flex: 1; }
+.sheet-follow .btn.on { border-color: var(--accent-line); color: var(--accent); background: var(--accent-ghost); }
 .sheet-actions { display: flex; gap: var(--s2); padding: 0 0 var(--s3); }
 .sheet-actions .btn { flex: 1; }
 

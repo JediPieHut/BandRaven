@@ -367,13 +367,28 @@
   }
 
   function captureEngagedSheetPlayer() {
-    if (!BR.player || !BR.player.engaged) return;
+    if (!BR.player) return;
     var iframe = document.querySelector("#sheetPlayerWrap iframe");
     var embed = document.querySelector("#pdockEmbed");
     if (!iframe || !embed || embed.contains(iframe)) return;
+    var relId = BR.player.openSheetId || (BR.player.cur && BR.player.cur.id) || "";
+    if (!BR.player.cur || BR.player.cur.kind !== "embed") {
+      var current = liveReleases.find(function(r) { return r.id === relId; })
+             || liveLabelReleases.find(function(r) { return r.id === relId; });
+      if (current) {
+        BR.player.cur = {
+          id: current.id, kind: "embed",
+          artist: current.artistName || current.artist_name || "",
+          title: current.title || "",
+          cover: current.coverUrl || current.cover_url || null,
+          track: "",
+        };
+        BR.player.renderMeta();
+      }
+    }
     embed.innerHTML = "";
     embed.appendChild(iframe);
-    BR.player.show();
+    if (BR.player.engaged) BR.player.show();
   }
 
   function bindSheetPlayerEngagement(rel) {
@@ -465,26 +480,8 @@
   function renderGrid(node) {
     var scope = (node && node.isConnected) ? node : document;
     var g = scope.querySelector("#relGrid"); if (!g) return;
-    // Use incremental insertion when cards already exist
-    var existingCards = g.querySelectorAll(".rel-card[data-id]");
-    if (!existingCards.length) {
-      g.innerHTML = gridHTML();
-      animateCards(scope); bindGrid(scope);
-    } else {
-      // Track existing IDs
-      var existingIds = new Set();
-      existingCards.forEach(function(c) { existingIds.add(c.dataset.id); });
-      var newReleases = liveReleases.filter(function(r) { return !existingIds.has(r.id); });
-      if (newReleases.length > 0) {
-        // Insert new cards at the start of the grid
-        var frag = document.createElement("div");
-        newReleases.forEach(function(r, idx) {
-          frag.innerHTML = cardHTML(r, existingCards.length + idx);
-          g.insertBefore(frag.firstElementChild, g.firstElementChild);
-        });
-        animateCards(scope); bindGrid(scope);
-      }
-    }
+    g.innerHTML = gridHTML();
+    animateCards(scope); bindGrid(scope);
     var cnt = scope.querySelector("#relCount");
     if (cnt) cnt.textContent = liveReleases.length;
     var es = scope.querySelector("#emptySync");
@@ -844,27 +841,37 @@
     var labelName = esc(rel.label || "");
     var releaseTitle = esc(rel.title);
 
+    var artistAlready = state.libArtists.some(function(a) { return normName(a.name) === normName(rel.artistName || rel.artist_name || ""); });
+    var labelAlready = rel.label && state.libLabels.some(function(l) { return normName(l.name) === normName(rel.label || ""); });
+    var artistBtnText = artistAlready ? "Already Following Artist" : "Follow artist";
+    var labelBtnText = labelAlready ? "Already Following Label" : "Follow label";
+
     var html =
       '<div class="sheet-hero">' + artHTML(rel, "") +
         '<button class="sheet-close" id="sheetClose">' + IC.x + '</button>' +
       '</div>' +
-      '<div class="sheet-player-wrap" id="sheetPlayerWrap">' +
-        (playerHTML ? playerHTML : '') +
-      '</div>' +
       '<div class="sheet-footer">' +
-        '<div class="sheet-titleblock">' +
-          '<p class="eyebrow">' +
-            '<a id="eyebrowArtist">' + artistName + '</a>' +
-            ' \u00b7 ' + releaseTitle +
-            (rel.label ? ' \u00b7 <a id="eyebrowLabel">' + labelName + '</a>' : '') +
-          '</p>' +
+        '<div class="sheet-info-card">' +
+          '<div class="sheet-info-art">' + artHTML(rel, "sheet-art-small") + '</div>' +
+          '<div class="sheet-info-main">' +
+            '<div class="sheet-titleblock">' +
+              '<p class="eyebrow">' +
+                '<a id="eyebrowArtist">' + artistName + '</a>' +
+                ' \u00b7 ' + releaseTitle +
+                (rel.label ? ' \u00b7 <a id="eyebrowLabel">' + labelName + '</a>' : '') +
+              '</p>' +
+            '</div>' +
+            '<div class="sheet-meta">' +
+              (date ? '<span class="chip mono">' + esc(date) + '</span>' : '') +
+              sourceChips.join("") +
+            '</div>' +
+          '</div>' +
         '</div>' +
         '<div class="sheet-follow">' +
-          '<button class="btn btn-sm" id="sheetFollowArtist">' + (IC.plus || "+") + ' Follow artist</button>' +
-          (rel.label ? '<button class="btn btn-sm" id="sheetFollowLabel">' + (IC.plus || "+") + ' Follow label</button>' : '') +
+          '<button class="btn btn-sm' + (artistAlready ? ' on' : '') + '" id="sheetFollowArtist">' + (artistAlready ? (IC.check || "") : (IC.plus || "+")) + ' ' + artistBtnText + '</button>' +
+          (rel.label ? '<button class="btn btn-sm' + (labelAlready ? ' on' : '') + '" id="sheetFollowLabel">' + (labelAlready ? (IC.check || "") : (IC.plus || "+")) + ' ' + labelBtnText + '</button>' : '') +
         '</div>' +
         actionHTML +
-        
         '<div class="sheet-links">' +
           (appleUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(appleUrl) + '" target="_blank">' + (IC.apple || "") + ' Apple Music</a>' : "") +
           (bandcampUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(bandcampUrl) + '" target="_blank">' + (IC.bandcamp || "") + ' Bandcamp</a>' : "") +
@@ -872,6 +879,9 @@
           (beatportUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(beatportUrl) + '" target="_blank"><span style="font-size:11px">BP</span> Beatport</a>' : "") +
         '</div>' +
         tracksHTML +
+      '</div>' +
+      '<div class="sheet-player-wrap" id="sheetPlayerWrap">' +
+        (playerHTML ? playerHTML : '') +
       '</div>';
 
     sheet.innerHTML = html;
@@ -880,6 +890,14 @@
 
     // Set player dock metadata (mini-bar) without replacing the in-sheet player
     if (playerHTML && rel.id) {
+      BR.player.cur = {
+        id: rel.id, kind: "embed",
+        artist: rel.artistName || rel.artist_name || "",
+        title: rel.title || "",
+        cover: rel.coverUrl || rel.cover_url || null,
+        track: "",
+      };
+      BR.player.renderMeta();
       bindSheetPlayerEngagement(rel);
     } else if (!playerHTML) {
       BR.player.syncOpen(rel.id);
@@ -900,16 +918,20 @@
       var nm = rel.artistName || rel.artist_name || "";
       var already = state.libArtists.some(function(a) { return normName(a.name) === normName(nm); });
       if (already) { BR.toast("Already following", nm + " is in your library", ""); return; }
+      fa.disabled = true;
       window.API.ingestArtists([nm]).then(function(res) {
-        if (res.error === "free_limit_reached") { handleLimitReached(); return; }
+        if (res.error === "free_limit_reached") { fa.disabled = false; handleLimitReached(); return; }
         if (res.added > 0) window.API.syncArtists().catch(function() {});
         return window.API.getArtists().then(function(ar) {
           if (ar.artists) state.libArtists = ar.artists.map(function(a) { return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates }; });
         });
       }).then(function() {
         BR.persist(); BR.renderRail();
+        fa.disabled = false;
+        fa.classList.add("on");
+        fa.innerHTML = (IC.check || "") + " Already Following Artist";
         BR.toast("Following", nm + " added to your library", "ok");
-      }).catch(function() { BR.toast("Error", "Could not follow artist", "err"); });
+      }).catch(function() { fa.disabled = false; BR.toast("Error", "Could not follow artist", "err"); });
     };
 
     // Follow label button
@@ -918,8 +940,9 @@
       var lbl = rel.label || "";
       var already = state.libLabels.some(function(l) { return normName(l.name) === normName(lbl); });
       if (already) { BR.toast("Already following", lbl + " is in your library", ""); return; }
+      fl.disabled = true;
       window.API.ingestLabels([lbl]).then(function(res) {
-        if (res.error === "free_limit_reached") { handleLimitReached(); return; }
+        if (res.error === "free_limit_reached") { fl.disabled = false; handleLimitReached(); return; }
         return window.API.getLabels().then(function(lr) {
           if (lr.labels) state.libLabels = lr.labels.map(function(l) { return { id: l.id, name: l.name, status: l.matchStatus || "unmatched", matchedProvider: l.matchedProvider, matchedName: l.matchedName, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork }; });
           var label = state.libLabels.find(function(l) { return normName(l.name) === normName(lbl); });
@@ -927,8 +950,11 @@
         });
       }).then(function() {
         BR.persist(); BR.renderRail();
+        fl.disabled = false;
+        fl.classList.add("on");
+        fl.innerHTML = (IC.check || "") + " Already Following Label";
         BR.toast("Following", lbl + " added to your library", "ok");
-      }).catch(function() { BR.toast("Error", "Could not follow label", "err"); });
+      }).catch(function() { fl.disabled = false; BR.toast("Error", "Could not follow label", "err"); });
     };
 
     // Add to purchase list

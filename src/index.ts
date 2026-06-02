@@ -154,6 +154,8 @@ app.route("/", libraryRoutes);
 app.get("/status", sessionMiddleware, async (c) => {
   const user = c.var.user as any;
   const appleConfigured = !!(user.appleDisconnected ? false : (
+    process.env.APPLE_MUSIC_SERVICE_ID &&
+    process.env.APPLE_MUSIC_REDIRECT_URL &&
     process.env.APPLE_TEAM_ID &&
     process.env.APPLE_KEY_ID &&
     (process.env.APPLE_PRIVATE_KEY || process.env.APPLE_PRIVATE_KEY_PATH)

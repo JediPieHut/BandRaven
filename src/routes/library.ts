@@ -6,7 +6,7 @@ import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases, releaseCatalog, libraryLabels } from "../db/schema.js";
 import { eq, and, desc, inArray, gte, isNotNull } from "drizzle-orm";
-import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, fetchBandcampBandDiscography, UA, type ReleaseResult } from "../services/releaseSearch.js";
+import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, searchDiscogsLabels, fetchBandcampBandDiscography, UA, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
@@ -36,6 +36,42 @@ function setProgress(userId: string, patch: Partial<SyncProgress>) {
   syncProgress.set(userId, { ...existing, ...patch } as SyncProgress);
 }
 
+function normalizedName(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+}
+
+function bestNamedMatch<T extends { name: string }>(name: string, items: T[]): T | null {
+  const wanted = normalizedName(name);
+  if (!wanted) return null;
+  return items.find(x => normalizedName(x.name) === wanted)
+    || items.find(x => normalizedName(x.name).includes(wanted) || wanted.includes(normalizedName(x.name)))
+    || null;
+}
+
+async function matchLabelIdentity(name: string): Promise<Record<string, any>> {
+  const [bandcamp, discogs] = await Promise.all([
+    searchBandcampBands(name).catch(() => []),
+    searchDiscogsLabels(name).catch(() => []),
+  ]);
+
+  const bc = bestNamedMatch(name, bandcamp);
+  const dc = bestNamedMatch(name, discogs);
+  const links: Record<string, string> = {};
+  if (bc?.url) links.bandcamp = bc.url;
+  if (bc?.id) links.bandcampArtistId = bc.id;
+  if (dc?.url) links.discogs = dc.url;
+
+  const primary = bc ? "bandcamp" : dc ? "discogs" : null;
+  return {
+    matchStatus: primary ? "matched" : "unmatched",
+    matchedProvider: primary,
+    matchedProviderId: primary === "bandcamp" ? bc?.id : primary === "discogs" ? dc?.id : null,
+    matchedName: bc?.name || dc?.name || null,
+    matchedArtwork: bc?.imageUrl || dc?.imageUrl || null,
+    matchedLinks: Object.keys(links).length ? links : null,
+  };
+}
+
 /* ── POST /library/artists/ingest ─────────────── */
 const ingestSchema = z.object({ names: z.string().min(1).max(50000) });
 
@@ -46,7 +82,7 @@ library.post("/library/artists/ingest", zValidator("json", ingestSchema), async 
 
   let added = 0;
   for (const name of rawNames) {
-    const normalized = name.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+    const normalized = normalizedName(name);
     if (!normalized) continue;
 
     const [existing] = await db.select({ id: watchlistArtists.id })
@@ -921,15 +957,22 @@ library.post("/library/labels/ingest", zValidator("json", ingestLabelSchema), as
   const rawNames = names.split(/[\n,]+/).map((s: string) => s.trim()).filter(Boolean);
   let added = 0;
   for (const name of rawNames) {
-    const normalized = name.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+    const normalized = normalizedName(name);
     if (!normalized) continue;
     const [existing] = await db.select({ id: libraryLabels.id })
       .from(libraryLabels)
       .where(and(eq(libraryLabels.userId, userId), eq(libraryLabels.normalizedName, normalized)))
       .limit(1);
     if (existing) continue;
+    const match = await matchLabelIdentity(name);
     await db.insert(libraryLabels).values({
       id: crypto.randomUUID(), userId, name, normalizedName: normalized,
+      matchStatus: match.matchStatus,
+      matchedProvider: match.matchedProvider,
+      matchedProviderId: match.matchedProviderId,
+      matchedName: match.matchedName,
+      matchedArtwork: match.matchedArtwork,
+      matchedLinks: match.matchedLinks,
     });
     added++;
   }

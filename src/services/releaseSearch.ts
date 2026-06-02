@@ -305,7 +305,7 @@ function slugifyTitle(title: string): string {
 /** Search Bandcamp for band pages matching a name — used for artist URL autofill. */
 export async function searchBandcampBands(
   artistName: string
-): Promise<Array<{ name: string; url: string; imageUrl: string | null }>> {
+): Promise<Array<{ id: string | null; name: string; url: string; imageUrl: string | null }>> {
   try {
     const res = await fetch(
       "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
@@ -327,9 +327,41 @@ export async function searchBandcampBands(
       })
       .slice(0, 5)
       .map((r: any) => ({
+        id: r.id ? String(r.id) : null,
         name: r.name as string,
         url: ((r.item_url_root as string) || "").replace(/\/$/, "") || "",
         imageUrl: r.img ? (r.img as string) : null,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+/** Search Discogs labels by name for library label auto-linking. */
+export async function searchDiscogsLabels(
+  labelName: string
+): Promise<Array<{ id: string; name: string; url: string; imageUrl: string | null }>> {
+  const token = process.env.DISCOGS_TOKEN;
+
+  try {
+    const headers: Record<string, string> = { "User-Agent": UA };
+    if (token) headers.Authorization = `Discogs token=${token}`;
+
+    const res = await fetch(
+      `https://api.discogs.com/database/search?type=label&q=${encodeURIComponent(labelName)}&per_page=5`,
+      { headers, signal: AbortSignal.timeout(8000) }
+    );
+    if (!res.ok) return [];
+
+    const data = await res.json() as { results?: any[] };
+    return (data.results ?? [])
+      .filter((r: any) => r.id && r.title)
+      .slice(0, 5)
+      .map((r: any) => ({
+        id: String(r.id),
+        name: r.title as string,
+        url: `https://www.discogs.com/label/${r.id}`,
+        imageUrl: r.cover_image || r.thumb || null,
       }));
   } catch {
     return [];
