@@ -7,11 +7,13 @@ window.API = {
   getStatus: function() {
     return fetch("/status", { credentials: "same-origin" }).then(function(r) { return r.json(); });
   },
-  login: function(emailOrUsername, password) {
+  login: function(emailOrUsername, password, code) {
+    var body = { emailOrUsername: emailOrUsername, password: password };
+    if (code) body.code = code;
     return fetch("/auth/login", {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ emailOrUsername: emailOrUsername, password: password })
+      body: JSON.stringify(body)
     }).then(function(r) { return r.json().then(function(data) { return { ok: r.ok, status: r.status, data: data }; }); });
   },
   register: function(email, username, password, displayName) {
@@ -249,6 +251,37 @@ window.API = {
   },
   disable2FA: function() {
     return fetch("/me/2fa/disable", { method: "POST", credentials: "same-origin" }).then(function(r) { return r.json(); });
+  },
+  getPasskeys: function() {
+    return fetch("/me/passkeys", { credentials: "same-origin" }).then(function(r) { return r.json(); });
+  },
+  getPasskeyRegisterChallenge: function() {
+    return fetch("/me/passkeys/register-challenge", { credentials: "same-origin" }).then(function(r) { return r.json(); });
+  },
+  registerPasskey: function(credential, deviceName) {
+    return fetch("/me/passkeys/register", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ credential: credential, deviceName: deviceName || null })
+    }).then(function(r) { return r.json(); });
+  },
+  deletePasskey: function(id) {
+    return fetch("/me/passkeys/" + encodeURIComponent(id), { method: "DELETE", credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
+  getPasskeyAuthOptions: function(emailOrUsername) {
+    return fetch("/auth/passkey/auth-options", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ emailOrUsername: emailOrUsername || null })
+    }).then(function(r) { return r.json(); });
+  },
+  verifyPasskey: function(credential, challenge) {
+    return fetch("/auth/passkey/verify", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ credential: credential, challenge: challenge })
+    }).then(function(r) { return r.json().then(function(data) { return { ok: r.ok, status: r.status, data: data }; }); });
   },
   getSessions: function() {
     return fetch("/me/sessions", { credentials: "same-origin" }).then(function(r) { return r.json(); });

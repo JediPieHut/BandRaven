@@ -12,9 +12,24 @@
     a.classList.remove("hidden");
     let mode = opts.mode || "login";
     let forgotMode = false;
+    let requires2FA = false;
+    let pendingEmail = "";
+    let pendingPass = "";
 
     function authButtonText() {
+      if (mode === "login" && requires2FA) return "Verify & sign in";
       return mode === "login" ? "Sign in" : "Start free";
+    }
+
+    function escAttr(s) {
+      return String(s || "").replace(/"/g, "&quot;");
+    }
+
+    function arrayBufferToBase64Url(buf) {
+      var bytes = new Uint8Array(buf);
+      var str = "";
+      for (var i = 0; i < bytes.byteLength; i++) str += String.fromCharCode(bytes[i]);
+      return btoa(str).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     }
 
     function draw() {
@@ -65,11 +80,13 @@
                     <button class="auth-tab ${mode === "register" ? "active" : ""}" data-m="register">Create account</button>
                   </div>
                   <form id="authForm" novalidate>
-                    <div class="field"><input type="email" id="afEmail" placeholder=" " autocomplete="email" /><label for="afEmail">Email</label></div>
-                    <div class="field"><input type="password" id="afPass" placeholder=" " autocomplete="${mode === "login" ? "current-password" : "new-password"}" /><label for="afPass">Password</label></div>
+                    <div class="field"><input type="email" id="afEmail" placeholder=" " autocomplete="email" value="${mode === "login" && pendingEmail ? escAttr(pendingEmail) : ""}" ${mode === "login" && requires2FA ? "readonly" : ""} /><label for="afEmail">Email</label></div>
+                    <div class="field"><input type="password" id="afPass" placeholder=" " autocomplete="${mode === "login" ? "current-password" : "new-password"}" value="${mode === "login" && pendingPass ? escAttr(pendingPass) : ""}" ${mode === "login" && requires2FA ? "readonly" : ""} /><label for="afPass">Password</label></div>
                     ${mode === "register" ? `<div class="field"><input type="password" id="afConfirm" placeholder=" " autocomplete="new-password" /><label for="afConfirm">Confirm password</label></div><p class="auth-hint">At least 8 characters.</p>` : ""}
+                    ${mode === "login" && requires2FA ? `<div class="field"><input type="text" id="afCode" placeholder=" " autocomplete="one-time-code" inputmode="numeric" maxlength="6" /><label for="afCode">2FA code</label></div><p class="auth-hint">Enter the 6-digit code from your authenticator or passkey app.</p>` : ""}
                     <div class="auth-err" id="authErr"></div>
                     <button type="submit" class="btn btn-primary btn-lg shimmer auth-submit">${authButtonText()}</button>
+                    ${mode === "login" ? `<button type="button" class="btn btn-ghost auth-passkey" style="margin-top:8px;width:100%;font-size:12px">Sign in with passkey instead</button>` : ""}
                   </form>
                   <div class="auth-foot">
                     ${mode === "login"
@@ -226,6 +243,9 @@
         </div>`;
       $$("#authScreen [data-m]").forEach(b => b.onclick = () => {
         mode = b.dataset.m;
+        requires2FA = false;
+        pendingEmail = "";
+        pendingPass = "";
         const shouldJump = b.hasAttribute("data-auth-jump");
         draw();
         if (shouldJump) {
@@ -238,6 +258,45 @@
       var forgotBtn = document.getElementById("authForgot");
       if (forgotBtn) forgotBtn.onclick = function() { forgotMode = true; draw(); };
       $("#authForm").onsubmit = submit;
+
+      // Passkey sign-in (login only)
+      var pkBtn = document.querySelector(".auth-passkey");
+      if (pkBtn) pkBtn.onclick = function() {
+        pkBtn.disabled = true; pkBtn.textContent = "Waiting for passkey…";
+        var errEl = $("#authErr");
+        errEl.classList.remove("show");
+        window.API.getPasskeyAuthOptions().then(function(opts) {
+          if (!opts || !opts.challenge) throw new Error("bad options");
+          return navigator.credentials.get({ publicKey: opts });
+        }).then(function(assertion) {
+          if (!assertion) throw new Error("no assertion");
+          var payload = {
+            id: assertion.id,
+            rawId: arrayBufferToBase64Url(assertion.rawId),
+            response: {
+              clientDataJSON: arrayBufferToBase64Url(assertion.response.clientDataJSON),
+              authenticatorData: arrayBufferToBase64Url(assertion.response.authenticatorData),
+              signature: arrayBufferToBase64Url(assertion.response.signature),
+              userHandle: assertion.response.userHandle ? arrayBufferToBase64Url(assertion.response.userHandle) : null
+            },
+            type: assertion.type,
+            clientExtensionResults: assertion.getClientExtensionResults ? assertion.getClientExtensionResults() : {}
+          };
+          return window.API.verifyPasskey(payload, opts.challenge);
+        }).then(function(res) {
+          if (res.ok) {
+            requires2FA = false; pendingEmail = ""; pendingPass = "";
+            BR.state.user = res.data.user; BR.toast("Signed in with passkey", "", "ok"); BR.enterApp();
+          } else {
+            showErr(errEl, (res.data && res.data.error) || "Passkey sign-in failed");
+          }
+        }).catch(function(e) {
+          console.error("passkey login", e);
+          showErr(errEl, "Passkey sign-in failed or was canceled");
+        }).finally(function() {
+          if (pkBtn) { pkBtn.disabled = false; pkBtn.textContent = "Sign in with passkey instead"; }
+        });
+      };
     }
 
     function drawForgot() {
@@ -315,9 +374,33 @@
           if (btn) { btn.disabled = false; btn.textContent = authButtonText(); }
         }).catch(function() { showErr(err, "Connection error"); if (btn) { btn.disabled = false; btn.textContent = authButtonText(); } });
       } else {
-        window.API.login(email, pass).then(function(res) {
-          if (res.ok) { BR.state.user = res.data.user; BR.toast("Signed in", "", "ok"); BR.enterApp(); }
-          else { showErr(err, res.data.error); }
+        var code = requires2FA ? (document.getElementById("afCode") || {}).value || "" : undefined;
+        if (requires2FA && !/^\d{6}$/.test(code || "")) {
+          err.textContent = "Enter a valid 6-digit code"; err.classList.add("show");
+          if (btn) { btn.disabled = false; btn.textContent = authButtonText(); }
+          return;
+        }
+        window.API.login(email, pass, code).then(function(res) {
+          const body = res.data || {};
+          if (res.ok && !body.requiresTwoFactor && (body.id || body.user)) {
+            requires2FA = false; pendingEmail = ""; pendingPass = "";
+            BR.state.user = body.user || body; BR.toast("Signed in", "", "ok"); BR.enterApp();
+          } else if (body.requiresTwoFactor) {
+            pendingEmail = email; pendingPass = pass; requires2FA = true;
+            draw();
+            // focus the code field
+            setTimeout(function() {
+              var c = document.getElementById("afCode"); if (c) c.focus();
+            }, 50);
+          } else {
+            // if we were in 2fa mode and got invalid code, keep the state so user can retry
+            if (requires2FA && /2fa|factor/i.test(body.error || "")) {
+              // keep requires
+            } else {
+              requires2FA = false; pendingEmail = ""; pendingPass = "";
+            }
+            showErr(err, body.error);
+          }
           if (btn) { btn.disabled = false; btn.textContent = authButtonText(); }
         }).catch(function() { showErr(err, "Connection error"); if (btn) { btn.disabled = false; btn.textContent = authButtonText(); } });
       }

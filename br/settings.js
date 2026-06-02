@@ -20,6 +20,7 @@
   var _status = null;
   var _sessions = null;
   var _billing = null;
+  var _passkeys = null;
   var OWNER_EMAIL = "brookewhatnall@icloud.com";
 
   function isOwner() {
@@ -63,6 +64,24 @@
 
   function securitySection() {
     var _2fa = state._2fa || {};
+    var pks = state._passkeys || [];
+    var pkHtml = '';
+    if (pks.length) {
+      pkHtml = '<div style="margin-top:6px">' + pks.map(function(pk) {
+        var d = pk.deviceName || 'Passkey';
+        var t = pk.createdAt ? new Date(pk.createdAt).toLocaleDateString() : '';
+        return '<div class="set-passkey" style="display:flex;align-items:center;gap:8px;font-size:12px;padding:4px 0;border-top:1px solid var(--line);">' +
+          '<span style="flex:1;color:var(--text)">' + esc(d) + (t ? ' <span style="color:var(--text-4)">· ' + esc(t) + '</span>' : '') + '</span>' +
+          '<button class="btn btn-sm btn-ghost pk-del" data-pkid="' + esc(pk.id) + '" style="color:var(--err)">Remove</button>' +
+        '</div>';
+      }).join('') + '</div>';
+    } else {
+      pkHtml = '<div style="font-size:12px;color:var(--text-4);margin-top:4px">None added yet. Passkeys let you sign in with Touch ID, Face ID, YubiKey, etc.</div>';
+    }
+
+    var twofaSetupSecret = _2fa.setupSecret || _2fa.secret;
+    var twofaQr = _2fa.qr || null;
+
     return '<div class="set-block"><h3>Security</h3><p class="desc">Keep your radar locked down.</p>' +
       '<div class="set-row"><div class="set-row-meta"><div class="t">Password</div><div class="d">Change your account password</div></div>' +
         '<button class="btn btn-sm" id="changePassBtn">Change</button></div>' +
@@ -78,9 +97,10 @@
         '<div class="t">Two-factor auth</div>' +
         '<div class="d" id="twofaStatus">' + (_2fa.enabled ? 'Enabled via authenticator app' : 'Add an extra layer of security') + '</div>' +
         '<div id="twofaSetup" style="margin-top:12px;' + (_2fa.enabled ? "" : "display:none") + '">' +
-          (_2fa.setupSecret
-            ? '<div style="margin-bottom:10px;font-size:12px;color:var(--text-2)">Set up with an authenticator app. Enter the 6-digit code to verify.</div>' +
-              '<div style="margin-bottom:8px;font-family:var(--mono);font-size:11px;color:var(--text-3)">Secret: <span style="color:var(--text);user-select:all">' + esc(_2fa.setupSecret) + '</span></div>' +
+          (twofaSetupSecret
+            ? '<div style="margin-bottom:10px;font-size:12px;color:var(--text-2)">Set up with an authenticator app (e.g. 1Password, Google Auth, Authy). Scan the QR or enter the secret, then enter the 6-digit code.</div>' +
+              (twofaQr ? '<div style="margin:8px 0"><img src="' + twofaQr + '" alt="2FA QR code" style="width:180px;height:180px;border:1px solid var(--line);border-radius:var(--r-sm)" /></div>' : '') +
+              '<div style="margin-bottom:8px;font-family:var(--mono);font-size:11px;color:var(--text-3)">Secret: <span style="color:var(--text);user-select:all">' + esc(twofaSetupSecret) + '</span></div>' +
               '<div style="display:flex;gap:8px;align-items:center">' +
                 '<input class="input" id="twofaCode" placeholder="6-digit code" maxlength="6" style="width:120px;text-align:center;font-size:18px;letter-spacing:.5em" />' +
                 '<button class="btn btn-sm btn-primary" id="twofaVerify">Verify</button>' +
@@ -94,6 +114,14 @@
         '</div>' +
       '</div>' +
       (_2fa.enabled ? '<span class="chip ok"><span class="dot"></span>On</span>' : '<span class="chip"><span class="dot" style="background:var(--text-4)"></span>Off</span>') +
+      '</div>' +
+
+      '<div class="set-row" style="align-items:flex-start"><div class="set-row-meta">' +
+        '<div class="t">Passkeys</div>' +
+        '<div class="d">Passwordless sign-in with device biometrics or security key</div>' +
+        '<div id="passkeysList" style="margin-top:6px">' + pkHtml + '</div>' +
+      '</div>' +
+        '<button class="btn btn-sm" id="addPasskeyBtn">Add passkey</button>' +
       '</div>' +
 
       '<div class="set-row" style="align-items:flex-start;border-bottom:none">' +
@@ -279,6 +307,13 @@
         if (sec) { sec.innerHTML = SECTIONS.security(); bindSecurity(node); }
       }).catch(function() {});
 
+      // Load passkeys
+      window.API.getPasskeys().then(function(p) {
+        state._passkeys = p.passkeys || [];
+        var sec = node.querySelector('.set-section[data-sec="security"]');
+        if (sec) { sec.innerHTML = SECTIONS.security(); bindSecurity(node); }
+      }).catch(function() {});
+
       // Load sessions
       loadSessions(node);
 
@@ -436,6 +471,156 @@
         BR.toast("2FA disabled", "", "");
       }).catch(function() { BR.toast("Error", "Could not disable 2FA", "err"); });
     };
+    loadSessions(node);
+  }
+
+  function arrayBufferToBase64Url(buf) {
+    var bytes = new Uint8Array(buf);
+    var str = '';
+    for (var i = 0; i < bytes.byteLength; i++) str += String.fromCharCode(bytes[i]);
+    return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function base64UrlToArrayBuffer(base64url) {
+    if (!base64url) return new ArrayBuffer(0);
+    var b64 = base64url.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    var str = atob(b64);
+    var buf = new ArrayBuffer(str.length);
+    var view = new Uint8Array(buf);
+    for (var i = 0; i < str.length; i++) view[i] = str.charCodeAt(i);
+    return buf;
+  }
+
+  function loadPasskeys(node) {
+    window.API.getPasskeys().then(function(res) {
+      state._passkeys = res.passkeys || [];
+      var list = node.querySelector('#passkeysList');
+      if (list) {
+        // re-render just the list area without full section to avoid losing other state
+        var pks = state._passkeys;
+        var pkHtml = pks.length ? pks.map(function(pk) {
+          var d = pk.deviceName || 'Passkey';
+          var t = pk.createdAt ? new Date(pk.createdAt).toLocaleDateString() : '';
+          return '<div class="set-passkey" style="display:flex;align-items:center;gap:8px;font-size:12px;padding:4px 0;border-top:1px solid var(--line);">' +
+            '<span style="flex:1;color:var(--text)">' + esc(d) + (t ? ' <span style="color:var(--text-4)">· ' + esc(t) + '</span>' : '') + '</span>' +
+            '<button class="btn btn-sm btn-ghost pk-del" data-pkid="' + esc(pk.id) + '" style="color:var(--err)">Remove</button>' +
+          '</div>';
+        }).join('') : '<div style="font-size:12px;color:var(--text-4);margin-top:4px">None added yet. Passkeys let you sign in with Touch ID, Face ID, YubiKey, etc.</div>';
+        list.innerHTML = pkHtml;
+        bindPasskeyDeletes(node);
+      }
+    }).catch(function() {});
+  }
+
+  function bindPasskeyDeletes(node) {
+    var dels = node.querySelectorAll('.pk-del');
+    dels.forEach(function(btn) {
+      btn.onclick = function() {
+        var id = btn.getAttribute('data-pkid');
+        if (!id || !confirm('Remove this passkey? You will no longer be able to use it to sign in.')) return;
+        btn.disabled = true;
+        window.API.deletePasskey(id).then(function() {
+          loadPasskeys(node);
+          BR.toast('Passkey removed', '', 'ok');
+        }).catch(function() {
+          btn.disabled = false;
+          BR.toast('Error', 'Could not remove passkey', 'err');
+        });
+      };
+    });
+  }
+
+  function bindSecurity(node) {
+    var _2fa = state._2fa || {};
+    var enableBtn = node.querySelector("#twofaEnable");
+    if (enableBtn && !_2fa.enabled) enableBtn.onclick = function() {
+      window.API.setup2FA().then(function(res) {
+        // normalize keys for the render logic (backend uses "secret", /status uses "setupSecret")
+        state._2fa = { enabled: false, setupSecret: res.secret || res.setupSecret, qr: res.qr || null, uri: res.uri || null };
+        var sec = node.querySelector('.set-section[data-sec="security"]');
+        if (sec) { sec.innerHTML = securitySection(); bindSecurity(node); }
+      }).catch(function() { BR.toast("Error", "Could not set up 2FA", "err"); });
+    };
+    var verifyBtn = node.querySelector("#twofaVerify");
+    if (verifyBtn) verifyBtn.onclick = function() {
+      var code = (node.querySelector("#twofaCode") || {}).value || "";
+      if (!code.match(/^\d{6}$/)) { BR.toast("Invalid code", "Enter a 6-digit code", "err"); return; }
+      verifyBtn.disabled = true; verifyBtn.textContent = "Verifying…";
+      window.API.verify2FA(code).then(function(res) {
+        state._2fa = { enabled: true };
+        var sec = node.querySelector('.set-section[data-sec="security"]');
+        if (sec) { sec.innerHTML = securitySection(); bindSecurity(node); }
+        BR.toast("2FA enabled", "Two-factor authentication is now active", "ok");
+      }).catch(function() {
+        verifyBtn.disabled = false; verifyBtn.textContent = "Verify";
+        BR.toast("Invalid code", "Check your authenticator app", "err");
+      });
+    };
+    var cancelBtn = node.querySelector("#twofaCancel");
+    if (cancelBtn) cancelBtn.onclick = function() {
+      delete (state._2fa || {}).setupSecret;
+      delete (state._2fa || {}).secret;
+      delete (state._2fa || {}).qr;
+      var sec = node.querySelector('.set-section[data-sec="security"]');
+      if (sec) { sec.innerHTML = securitySection(); bindSecurity(node); }
+    };
+    var disableBtn = node.querySelector("#twofaDisable");
+    if (disableBtn) disableBtn.onclick = function() {
+      if (!confirm("Disable two-factor authentication? This makes your account less secure.")) return;
+      window.API.disable2FA().then(function() {
+        state._2fa = { enabled: false };
+        var sec = node.querySelector('.set-section[data-sec="security"]');
+        if (sec) { sec.innerHTML = securitySection(); bindSecurity(node); }
+        BR.toast("2FA disabled", "", "");
+      }).catch(function() { BR.toast("Error", "Could not disable 2FA", "err"); });
+    };
+
+    // Passkeys
+    var addPkBtn = node.querySelector("#addPasskeyBtn");
+    if (addPkBtn) addPkBtn.onclick = function() {
+      var name = prompt('Name this passkey (optional, e.g. "MacBook" or "iPhone"):', '') || '';
+      addPkBtn.disabled = true; addPkBtn.textContent = 'Adding…';
+      window.API.getPasskeyRegisterChallenge().then(function(opts) {
+        if (!opts || !opts.challenge) throw new Error('bad challenge');
+        var publicKey = Object.assign({}, opts);
+        // ensure ArrayBuffers for the lib expectations in browser
+        if (publicKey.excludeCredentials) {
+          publicKey.excludeCredentials = publicKey.excludeCredentials.map(function(c) {
+            return { id: base64UrlToArrayBuffer(c.id), type: 'public-key', transports: c.transports };
+          });
+        }
+        return navigator.credentials.create({ publicKey: publicKey });
+      }).then(function(cred) {
+        if (!cred) throw new Error('no credential');
+        var payload = {
+          id: cred.id,
+          rawId: arrayBufferToBase64Url(cred.rawId),
+          response: {
+            clientDataJSON: arrayBufferToBase64Url(cred.response.clientDataJSON),
+            attestationObject: arrayBufferToBase64Url(cred.response.attestationObject)
+          },
+          type: cred.type,
+          clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {},
+          transports: (cred.response.getTransports ? cred.response.getTransports() : null)
+        };
+        return window.API.registerPasskey(payload, name);
+      }).then(function(regRes) {
+        if (!regRes || regRes.ok === false) throw new Error(regRes && regRes.error || 'register failed');
+        BR.toast('Passkey added', regRes.deviceName || 'Passkey registered', 'ok');
+        // refresh list
+        loadPasskeys(node);
+      }).catch(function(e) {
+        console.error('passkey add failed', e);
+        BR.toast('Passkey setup failed', (e && e.message) || 'Could not register passkey. Make sure your browser/device supports WebAuthn and you completed the prompt.', 'err');
+      }).finally(function() {
+        addPkBtn.disabled = false; addPkBtn.textContent = 'Add passkey';
+      });
+    };
+
+    // initial bind deletes if list present
+    bindPasskeyDeletes(node);
+
     loadSessions(node);
   }
 

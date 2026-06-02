@@ -5,9 +5,11 @@ import bcrypt from "bcrypt";
 import crypto from "node:crypto";
 import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
-import { users, sessions } from "../db/schema.js";
-import { eq, or } from "drizzle-orm";
+import { users, sessions, passkeys } from "../db/schema.js";
+import { eq, or, and } from "drizzle-orm";
+import { getPasskeyRP } from "../utils/webauthn.js";
 import { checkRate } from "../utils/rateLimit.js";
+import { verifyTotp } from "../utils/twoFactor.js";
 
 const auth = new Hono<{ Variables: HonoVariables }>();
 
@@ -23,6 +25,7 @@ const registerSchema = z.object({
 const loginSchema = z.object({
   emailOrUsername: z.string().min(1),
   password: z.string().min(1),
+  code: z.string().optional(),
 });
 
 const SESSION_DAYS = 30;
@@ -94,10 +97,110 @@ auth.post("/login", zValidator("json", loginSchema), async (c) => {
   const valid = await bcrypt.compare(password, user.passwordHash);
   if (!valid) return c.json({ error: "invalid_credentials" }, 401);
 
+  // 2FA step-up if enabled
+  if (user.twoFactorEnabled) {
+    const code = data.code;
+    if (!code || !/^\d{6}$/.test(code)) {
+      return c.json({ error: "two_factor_required", requiresTwoFactor: true });
+    }
+    if (!user.twoFactorSecret || !(await verifyTotp(user.twoFactorSecret, code))) {
+      return c.json({ error: "invalid_2fa_code" }, 401);
+    }
+  }
+
   const { sessionId, expiresAt } = await createSession(user.id, c.req.header("User-Agent") || null, null);
   setSessionCookie(c, sessionId, expiresAt);
 
   return c.json({ user: { id: user.id, email: user.email, displayName: user.displayName, username: user.username, avatarUrl: user.avatarUrl || null } });
+});
+
+/* ── Passkey (WebAuthn) login ───────────────── */
+auth.post("/passkey/auth-options", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const emailOrUsername = (body.emailOrUsername || "").toLowerCase().trim();
+  const { rpID } = getPasskeyRP(c);
+  const { generateAuthenticationOptions } = await import("@simplewebauthn/server");
+  const { isoBase64URL } = await import("@simplewebauthn/server/helpers");
+
+  let allowCredentials: any[] | undefined;
+  let user: any = null;
+
+  if (emailOrUsername) {
+    const [u] = await db.select().from(users).where(or(eq(users.email, emailOrUsername), eq(users.username, emailOrUsername))).limit(1);
+    if (u) {
+      user = u;
+      const rows = await db.select({ credentialId: passkeys.credentialId, transports: passkeys.transports })
+        .from(passkeys).where(eq(passkeys.userId, u.id));
+      allowCredentials = rows.map((r: any) => ({
+        id: isoBase64URL.toBuffer(r.credentialId),
+        type: "public-key",
+        transports: r.transports ? r.transports.split(",") : undefined,
+      }));
+    }
+  }
+
+  const options = await generateAuthenticationOptions({
+    rpID,
+    allowCredentials,
+    userVerification: "preferred",
+  });
+
+  // For verify, client will echo the challenge back; no server-side storage needed for login
+  return c.json({ ...options, _debugUser: user ? user.email : null });
+});
+
+auth.post("/passkey/verify", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const { credential, challenge } = body;
+  if (!credential || !challenge) return c.json({ error: "Missing credential or challenge" }, 400);
+
+  const { rpID, origin } = getPasskeyRP(c);
+  const { verifyAuthenticationResponse } = await import("@simplewebauthn/server");
+  const { isoBase64URL } = await import("@simplewebauthn/server/helpers");
+
+  // Find the passkey by the id in the response (base64url or raw)
+  const credId = credential.id || (credential.rawId ? isoBase64URL.fromBuffer(Buffer.from(credential.rawId, 'base64')) : null);
+  if (!credId) return c.json({ error: "No credential id" }, 400);
+
+  const [pk] = await db.select().from(passkeys).where(eq(passkeys.credentialId, credId)).limit(1);
+  if (!pk) return c.json({ error: "unknown_passkey" }, 401);
+
+  const [userRow] = await db.select().from(users).where(eq(users.id, pk.userId)).limit(1);
+  if (!userRow) return c.json({ error: "user_not_found" }, 401);
+
+  let verification: any;
+  try {
+    verification = await verifyAuthenticationResponse({
+      response: credential,
+      expectedChallenge: challenge,
+      expectedOrigin: origin,
+      expectedRPID: rpID,
+      credential: {
+        id: pk.credentialId,
+        publicKey: isoBase64URL.toBuffer(pk.publicKey),
+        counter: pk.counter || 0,
+        transports: pk.transports ? (pk.transports.split(",") as any) : undefined,
+      },
+      requireUserVerification: false,
+    });
+  } catch (e: any) {
+    return c.json({ error: e.message || "Verification failed" }, 400);
+  }
+
+  if (!verification.verified) {
+    return c.json({ error: "Verification failed" }, 401);
+  }
+
+  // Update counter and last used
+  await db.update(passkeys)
+    .set({ counter: verification.authenticationInfo.newCounter, lastUsedAt: new Date() })
+    .where(eq(passkeys.id, pk.id));
+
+  // Create real session
+  const { sessionId, expiresAt } = await createSession(userRow.id, c.req.header("User-Agent") || null, null);
+  setSessionCookie(c, sessionId, expiresAt);
+
+  return c.json({ ok: true, user: { id: userRow.id, email: userRow.email, displayName: userRow.displayName, username: userRow.username, avatarUrl: userRow.avatarUrl || null } });
 });
 
 /* ── POST /auth/logout ──────────────────────── */

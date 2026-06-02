@@ -15,6 +15,8 @@ import { libraryRoutes } from "./routes/library.js";
 import { sessionMiddleware } from "./middleware/session.js";
 import { checkRate } from "./utils/rateLimit.js";
 import { sendPasswordReset, sendWeeklyDigest } from "./utils/email.js";
+import { generateSecret, verifyTotp } from "./utils/twoFactor.js";
+import { getPasskeyRP } from "./utils/webauthn.js";
 import { stripe, PRICE_ID, WEBHOOK_SECRET, getOrCreateCustomer } from "./utils/stripe.js";
 import { sql } from "drizzle-orm";
 
@@ -564,67 +566,21 @@ app.get("/me/2fa", sessionMiddleware, (c) => {
   });
 });
 
-function encodeBase32(bytes: Buffer): string {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  let bits = 0, value = 0, output = "";
-  for (let i = 0; i < bytes.length; i++) {
-    value = (value << 8) | bytes[i];
-    bits += 8;
-    while (bits >= 5) {
-      output += alphabet[(value >>> (bits - 5)) & 31];
-      bits -= 5;
-    }
-  }
-  if (bits > 0) output += alphabet[(value << (5 - bits)) & 31];
-  return output;
-}
-
-function decodeBase32(secret: string): Buffer {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  let bits = 0, value = 0;
-  const bytes: number[] = [];
-  for (const ch of secret.toUpperCase().replace(/=+$/g, "")) {
-    const idx = alphabet.indexOf(ch);
-    if (idx < 0) continue;
-    value = (value << 5) | idx;
-    bits += 5;
-    if (bits >= 8) {
-      bytes.push((value >>> (bits - 8)) & 0xff);
-      bits -= 8;
-    }
-  }
-  return Buffer.from(bytes);
-}
-
 // 2FA — setup
 app.post("/me/2fa/setup", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
   const user = c.var.user as any;
   if (user.twoFactorEnabled) return c.json({ error: "2FA already enabled" }, 400);
-  const crypto = await import("node:crypto");
-  const secret = encodeBase32(crypto.randomBytes(20));
+  const secret = generateSecret();
   const { db } = await import("./db/index.js");
   const { users } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
   await db.update(users).set({ twoFactorSecret: secret }).where(eq(users.id, userId));
   const uri = `otpauth://totp/BandRaven:${encodeURIComponent(user.email)}?secret=${secret}&issuer=BandRaven`;
-  return c.json({ ok: true, secret, uri });
+  const QRCode = await import("qrcode");
+  const qr = await QRCode.toDataURL(uri, { width: 200, margin: 2, color: { dark: "#000000", light: "#ffffff" } });
+  return c.json({ ok: true, secret, uri, qr });
 });
-
-async function verifyTotp(secret: string, token: string): Promise<boolean> {
-  const crypto = await import("node:crypto");
-  const now = Math.floor(Date.now() / 30000);
-  const key = decodeBase32(secret);
-  for (let i = -1; i <= 1; i++) {
-    const buf = Buffer.alloc(8);
-    buf.writeBigInt64BE(BigInt(now + i));
-    const hmac = crypto.createHmac("sha1", key).update(buf).digest();
-    const offset = hmac[hmac.length - 1] & 0x0f;
-    const code = ((hmac[offset] & 0x7f) << 24 | hmac[offset + 1] << 16 | hmac[offset + 2] << 8 | hmac[offset + 3]) % 1_000_000;
-    if (String(code).padStart(6, "0") === token) return true;
-  }
-  return false;
-}
 
 // 2FA — verify and enable
 app.post("/me/2fa/verify", sessionMiddleware, async (c) => {
@@ -650,6 +606,117 @@ app.post("/me/2fa/disable", sessionMiddleware, async (c) => {
   const { eq } = await import("drizzle-orm");
   await db.update(users).set({ twoFactorEnabled: false, twoFactorSecret: null, twoFactorVerifiedAt: null }).where(eq(users.id, userId));
   return c.json({ ok: true, enabled: false });
+});
+
+// ── Passkeys (WebAuthn) ──────────────────────────────────────
+
+// Passkeys — list
+app.get("/me/passkeys", sessionMiddleware, async (c) => {
+  const userId = c.var.userId;
+  const { db } = await import("./db/index.js");
+  const { passkeys } = await import("./db/schema.js");
+  const { eq, desc } = await import("drizzle-orm");
+  const rows = await db.select({
+    id: passkeys.id, deviceName: passkeys.deviceName,
+    createdAt: passkeys.createdAt, lastUsedAt: passkeys.lastUsedAt,
+  }).from(passkeys).where(eq(passkeys.userId, userId)).orderBy(desc(passkeys.createdAt));
+  return c.json({ passkeys: rows });
+});
+
+// Passkeys — registration challenge
+app.get("/me/passkeys/register-challenge", sessionMiddleware, async (c) => {
+  const userId = c.var.userId;
+  const user = c.var.user as any;
+  const { rpID } = getPasskeyRP(c);
+  const { db } = await import("./db/index.js");
+  const { users, passkeys } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  const { generateRegistrationOptions } = await import("@simplewebauthn/server");
+
+  const existing = await db.select({ credentialId: passkeys.credentialId, transports: passkeys.transports })
+    .from(passkeys).where(eq(passkeys.userId, userId));
+
+  const options = await generateRegistrationOptions({
+    rpName: "BandRaven",
+    rpID,
+    userName: user.email,
+    userDisplayName: user.displayName || user.email,
+    attestationType: "none",
+    excludeCredentials: existing.map((k: any) => ({
+      id: k.credentialId,
+      transports: k.transports ? k.transports.split(",") as any : ["internal"],
+    })),
+    authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" },
+  });
+
+  await db.update(users).set({ webauthnChallenge: options.challenge }).where(eq(users.id, userId));
+  return c.json(options);
+});
+
+// Passkeys — register (verify + store)
+app.post("/me/passkeys/register", sessionMiddleware, async (c) => {
+  const userId = c.var.userId;
+  const user = c.var.user as any;
+  const { rpID, origin } = getPasskeyRP(c);
+  const body = await c.req.json().catch(() => ({}));
+  const { credential, deviceName } = body;
+  if (!credential) return c.json({ error: "Missing credential" }, 400);
+
+  const { db } = await import("./db/index.js");
+  const { users, passkeys } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  const { verifyRegistrationResponse } = await import("@simplewebauthn/server");
+  const { isoBase64URL } = await import("@simplewebauthn/server/helpers");
+
+  if (!user.webauthnChallenge) return c.json({ error: "No challenge in progress" }, 400);
+
+  let verification: any;
+  try {
+    verification = await verifyRegistrationResponse({
+      response: credential,
+      expectedChallenge: user.webauthnChallenge,
+      expectedOrigin: origin,
+      expectedRPID: rpID,
+      requireUserVerification: false,
+    });
+  } catch (e: any) {
+    return c.json({ error: e.message || "Verification failed" }, 400);
+  }
+
+  if (!verification.verified || !verification.registrationInfo) {
+    return c.json({ error: "Verification failed" }, 400);
+  }
+
+  const info = verification.registrationInfo;
+  const credentialId = isoBase64URL.fromBuffer(info.credential.id);
+  const publicKey = isoBase64URL.fromBuffer(info.credential.publicKey);
+
+  const crypto = await import("node:crypto");
+  const passkeyId = crypto.randomBytes(12).toString("hex");
+  await db.insert(passkeys).values({
+    id: passkeyId,
+    userId,
+    credentialId,
+    publicKey,
+    counter: info.credential.counter,
+    deviceName: deviceName || "Passkey",
+    aaguid: info.aaguid || null,
+    transports: (info.credential.transports || []).join(","),
+  });
+
+  await db.update(users).set({ webauthnChallenge: null }).where(eq(users.id, userId));
+  return c.json({ ok: true, passkeyId, deviceName: deviceName || "Passkey" });
+});
+
+// Passkeys — delete
+app.delete("/me/passkeys/:id", sessionMiddleware, async (c) => {
+  const userId = c.var.userId;
+  const passkeyId = c.req.param("id");
+  const { db } = await import("./db/index.js");
+  const { passkeys } = await import("./db/schema.js");
+  const { eq, and } = await import("drizzle-orm");
+  await db.delete(passkeys).where(and(eq(passkeys.id, passkeyId), eq(passkeys.userId, userId)));
+  return c.json({ ok: true });
 });
 
 // Sessions — list

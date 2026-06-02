@@ -12,6 +12,7 @@ export const users = pgTable("users", {
   twoFactorSecret: text("two_factor_secret"),
   twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
   twoFactorVerifiedAt: timestamp("two_factor_verified_at"),
+  webauthnChallenge: text("webauthn_challenge"),
   appleDisconnected: boolean("apple_disconnected").notNull().default(false),
   appleUserToken: text("apple_user_token"),
   appleUserTokenExpires: timestamp("apple_user_token_expires"),
@@ -158,4 +159,21 @@ export const releaseCatalog = pgTable("release_catalog", {
   index("idx_catalog_artist_norm").on(t.artistNormalized),
   index("idx_catalog_title_norm").on(t.titleNormalized),
   uniqueIndex("idx_catalog_artist_title").on(t.artistNormalized, t.titleNormalized),
+]);
+
+/* ══ passkeys (WebAuthn credentials) ══════════ */
+export const passkeys = pgTable("passkeys", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  credentialId: text("credential_id").notNull(),
+  publicKey: text("public_key").notNull(),
+  counter: integer("counter").notNull().default(0),
+  deviceName: text("device_name"),
+  aaguid: text("aaguid"),
+  transports: text("transports"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  lastUsedAt: timestamp("last_used_at"),
+}, (t) => [
+  uniqueIndex("idx_passkeys_cred_id").on(t.credentialId),
+  index("idx_passkeys_user").on(t.userId),
 ]);
