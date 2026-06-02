@@ -5,76 +5,81 @@
   BR.pages.artist = {
     render: function() {
       var a = state._artist || {};
-      var mg = a.matchedGenre || "";
+      var mg = a.matchedGenre || a.genre || "";
+      var prov = a.matchedProvider ? esc(a.matchedProvider.replace(/_/g," ")) : "";
+      var name = a.matchedName || a.name || "Artist";
+      var art = a.matchedArtwork || a.artwork || "";
+      var initial = esc((name.trim()[0] || "?").toUpperCase());
+      var meta = [];
+      if (prov) meta.push(prov);
+      if (mg) meta.push(esc(mg));
       return '<div class="wrap">' +
         '<div class="page-head">' +
           '<div style="display:flex;align-items:center;gap:16px;flex:1;min-width:0">' +
-            '<div style="width:64px;height:64px;border-radius:8px;background:var(--surface-3);flex-shrink:0;' + (a.matchedArtwork ? 'background-image:url(' + esc(a.matchedArtwork) + ');background-size:cover;background-position:center' : 'display:grid;place-items:center') + '">' + (a.matchedArtwork ? '' : '<span style="font-size:24px">🎵</span>') + '</div>' +
-            '<div style="min-width:0">' +
-              '<p class="eyebrow"><a href="javascript:BR.goTo(\'library\')" style="color:var(--text-3)"><button class="btn btn-sm btn-primary" id="artistSync">Fetch releases</button> ← Librarynbsp;</a>' + (a.matchedProvider ? ' · ' + esc(a.matchedProvider.replace(/_/g,' ')) : '') + (mg ? ' · ' + esc(mg) : '') + '</p>' +
-              '<h1>' + esc(a.matchedName || a.name || "Artist") + '</h1>' +
-              (a.matchedName && a.matchedName !== a.name ? '<p style="color:var(--text-3);font-size:13px">Also known as: ' + esc(a.name) + '</p>' : '') +
+            '<div class="artist-avatar"' + (art ? ' style="background-image:url(' + esc(art) + ')"' : '') + '>' + (art ? '' : '<span class="artist-avatar-i">' + initial + '</span>') + '</div>' +
+            '<div style="min-width:0;flex:1">' +
+              '<p class="eyebrow"><a href="javascript:BR.goTo(\'library\')">← Library</a>' + (meta.length ? ' · ' + meta.join(" · ") : "") + '</p>' +
+              '<h1>' + esc(name) + '</h1>' +
+              (a.matchedName && a.matchedName !== a.name ? '<p style="color:var(--text-3);font-size:13px;margin-top:4px">Also known as ' + esc(a.name) + '</p>' : '') +
             '</div>' +
           '</div>' +
+          '<div class="page-head-actions">' +
+            '<span class="chip mono" id="artistRelCt">…</span>' +
+          '</div>' +
         '</div>' +
-        '<div id="artistGrid" style="margin-top:24px">' +
-          '<div style="text-align:center;padding:48px 0;color:var(--text-4)">Loading discography…</div>' +
+        '<div id="artistGrid">' +
+          '<div class="rel-grid">' + skel() + '</div>' +
         '</div>' +
       '</div>';
     },
     init: function(node) {
-      var artistId = state._artistId;
-      if (!artistId) { BR.toast("Not found", "No artist selected", "err"); BR.goTo("library"); return; }
-      // Load artist detail + releases in parallel
-      function loadArtist() {
-        Promise.all([
-          window.API.getArtist(artistId),
-          window.API.getArtistReleases(artistId)
-        ]).then(function(res) {
-          var artist = res[0]; var releases = (res[1].releases || []);
-          if (artist.error) { BR.toast("Not found", "Artist not in your library", "err"); BR.goTo("library"); return; }
-          state._artist = artist;
-          renderDiscography(releases, node);
-          var btn = $("#artistSync", node);
-          if (btn) { btn.disabled = false; btn.textContent = "Fetch releases"; }
-        }).catch(function() {
-          BR.toast("Error", "Could not load artist", "err");
-          var btn = $("#artistSync", node);
-          if (btn) { btn.disabled = false; btn.textContent = "Fetch releases"; }
-        });
-      }
-      loadArtist();
+      var a = state._artist;
+      if (!a) { BR.goTo("library"); return; }
+      var wantId = String(state._artistId || a.id || "");
+      var wantName = (a.matchedName || a.name || "").toLowerCase().trim();
 
-      // Fetch releases button
-      var syncBtn = $("#artistSync", node);
-      if (syncBtn) syncBtn.onclick = function() {
-        syncBtn.disabled = true; syncBtn.textContent = "Fetching…";
-        var months = (state._settings && state._settings.monthsBack) || 12;
-        window.API.syncArtist(artistId, months).then(function(res) {
-          BR.toast("Sync complete", (res.added || 0) + " new releases added", "ok");
-          loadArtist();
-        }).catch(function() {
-          BR.toast("Error", "Sync failed", "err");
-          loadArtist();
+      window.API.getArtistReleases(wantId).then(function(res) {
+        var all = (res && res.releases) || [];
+        var rels = all.filter(function(r) {
+          var rid = String(r.artistId || r.artist_id || "");
+          var rn = (r.artistName || r.artist_name || "").toLowerCase().trim();
+          if (wantId && rid) return rid === wantId;
+          return wantName && rn === wantName;
         });
-      };
+        var ct = $("#artistRelCt", node);
+        if (ct) ct.textContent = rels.length + (rels.length === 1 ? " release" : " releases");
+        renderDiscography(rels, node);
+      }).catch(function() {
+        var ct = $("#artistRelCt", node); if (ct) ct.textContent = "—";
+        var grid = $("#artistGrid", node);
+        if (grid) grid.innerHTML = emptyState("Couldn’t load releases", "Check your connection and try again.");
+      });
     }
   };
+
+  function skel() {
+    var c = "";
+    for (var i = 0; i < 5; i++) c += '<div class="skel"><div class="skel-art shimmerbg"></div><div class="skel-cap"><div class="skel-line shimmerbg"></div><div class="skel-line w60 shimmerbg"></div></div></div>';
+    return c;
+  }
+
+  function emptyState(title, body) {
+    return '<div class="rel-empty">' +
+      '<div class="radar"><svg viewBox="0 0 180 180" fill="none"><circle cx="90" cy="90" r="78" stroke="var(--line-2)"/><circle cx="90" cy="90" r="52" stroke="var(--line)"/><circle cx="90" cy="90" r="26" stroke="var(--line)"/><g class="sweep"><path d="M90 90 L90 12 A78 78 0 0 1 158 52 Z" fill="url(#ag)"/></g><defs><radialGradient id="ag" cx="90" cy="90" r="78" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="var(--accent)" stop-opacity="0.3"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></radialGradient></defs></svg></div>' +
+      '<h2>' + esc(title) + '</h2><p>' + esc(body) + '</p>' +
+      '<button class="btn btn-primary btn-lg" onclick="BR.goTo(\'releases\')">' + IC.sync + ' Check for new music</button></div>';
+  }
 
   function renderDiscography(releases, node) {
     var grid = $("#artistGrid", node);
     if (!grid) return;
 
     if (!releases.length) {
-      grid.innerHTML = '<div style="text-align:center;padding:32px;color:var(--text-4)">No releases found for this artist.</div>';
+      grid.innerHTML = emptyState("Nothing tracked yet", "No releases from this artist are in your radar. Run a sync to check for new music.");
       return;
     }
 
-    var monthsBack = (state._settings && state._settings.monthsBack) || 3;
-    var cutoff = new Date();
-    cutoff.setMonth(cutoff.getMonth() - monthsBack);
-    cutoff.setHours(0, 0, 0, 0);
-    var cutoffStr = cutoff.toISOString().slice(0, 10);
+    // (cutoff retained for potential future filtering; discography shows all tracked)
 
     // Group by month
     var groups = {};
@@ -98,15 +103,19 @@
 
     keys.forEach(function(k) {
       var label = k === "0000-00" ? "Releases" : (M[parseInt(k.split("-")[1],10)-1] || "") + " " + k.split("-")[0];
-      html += '<div class="rel-group"><h3 class="rel-month">' + label + '<span> · ' + groups[k].length + '</span></h3><div class="rel-cards">';
+      html += '<div class="rel-group"><div class="rel-group-head"><h2>' + label + '</h2><span class="ct mono">' + groups[k].length + '</span></div><div class="rel-grid">';
       groups[k].forEach(function(r, i) {
         var art = r.coverUrl || r.cover_url || "";
         var artist = r.artistName || r.artist_name || "";
         var date = r.releaseDate || r.release_date || "";
         var type = r.releaseType || r.release_type || "Album";
+        var cv = (window.DATA && window.DATA.cover) ? window.DATA.cover(artist + r.title + (r.id || "")) : { bg: "var(--surface-2)", motif: "" };
         html += '<div class="rel-card" data-id="' + esc(r.id) + '" style="animation-delay:' + (i%5*40) + 'ms">' +
           '<div class="rel-art">' +
-            (art ? '<img src="' + esc(art) + '" alt="" loading="lazy" />' : '<span class="rel-art-fb" style="background:var(--surface-3)"></span>') +
+            '<div class="rel-art-bg" style="background:' + cv.bg + '"></div>' +
+            (cv.motif ? '<div class="motif">' + cv.motif + '</div>' : '') +
+            '<div class="grain"></div>' +
+            (art ? '<img class="rel-art-img" src="' + esc(art) + '" alt="" loading="lazy" onload="this.classList.add(\'loaded\')" onerror="this.remove()" />' : '') +
             '<div class="rel-srcs"><span class="rel-src mono">' + esc(r.source || "?") + '</span></div>' +
           '</div>' +
           '<div class="rel-strip"><div class="a">' + esc(artist) + '</div><div class="t">' + esc(r.title) + '</div><div class="d">' + date + (type ? ' · ' + type : '') + '</div></div>' +
@@ -117,8 +126,11 @@
     });
 
     grid.innerHTML = html;
-    // Bind card clicks
+    // Reveal cards (base .rel-card is opacity:0 until .in triggers the entrance)
+    var reduce = BR.prefersReduced && BR.prefersReduced();
     $$(".rel-card", grid).forEach(function(card) {
+      if (reduce) { card.classList.add("in"); }
+      else { requestAnimationFrame(function() { card.classList.add("in"); }); }
       card.onclick = function() { if (BR.openReleaseDetail) BR.openReleaseDetail(card.dataset.id); };
     });
   }

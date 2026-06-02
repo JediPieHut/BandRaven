@@ -14,11 +14,11 @@ window.API = {
       body: JSON.stringify({ emailOrUsername: emailOrUsername, password: password })
     }).then(function(r) { return r.json().then(function(data) { return { ok: r.ok, status: r.status, data: data }; }); });
   },
-  register: function(email, username, password, displayName, inviteCode) {
+  register: function(email, username, password, displayName) {
     return fetch("/auth/register", {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email, username: username, password: password, displayName: displayName, inviteCode: inviteCode || undefined })
+      body: JSON.stringify({ email: email, username: username, password: password, displayName: displayName })
     }).then(function(r) { return r.json().then(function(data) { return { ok: r.ok, status: r.status, data: data }; }); });
   },
   logout: function() {
@@ -56,12 +56,8 @@ window.API = {
       .then(function(r) { return r.json(); });
   },
   startReleaseSync: function() {
-    var mb = (window.BR.state._settings && window.BR.state._settings.monthsBack) || 3;
-    return fetch("/library/releases/sync", {
-      method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ months: mb })
-    }).then(function(r) { return r.json(); });
+    return fetch("/library/releases/sync", { method: "POST", credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
   },
   getSyncProgress: function() {
     return fetch("/library/releases/sync/progress", { credentials: "same-origin" })
@@ -74,6 +70,12 @@ window.API = {
   /* ── releases detail ─────────────────────────── */
   getRelease: function(id) {
     return fetch("/library/releases/" + encodeURIComponent(id), { credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
+  /* All tracked releases across a wide window. The artist page filters this
+     client-side by artist — no dedicated per-artist endpoint is required. */
+  getArtistReleases: function() {
+    return fetch("/library/releases?limit=500&months=120", { credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
   dismissRelease: function(id) {
@@ -99,106 +101,17 @@ window.API = {
     return fetch("/library/artists/search?name=" + encodeURIComponent(name), { credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
-  searchBandcampArtist: function(name) {
-    return fetch("/library/artists/bandcamp-search?name=" + encodeURIComponent(name), { credentials: "same-origin" })
-      .then(function(r) { return r.json(); });
-  },
   deleteArtistReleases: function(artistId) {
     return fetch("/library/artists/" + encodeURIComponent(artistId) + "/releases", { method: "DELETE", credentials: "same-origin" })
-      .then(function(r) { return r.json(); });
-  },
-  getArtist: function(artistId) {
-    return fetch('/library/artists/' + encodeURIComponent(artistId), { credentials: 'same-origin' })
-      .then(function(r) { return r.json(); });
-  },
-  syncArtist: function(artistId, months) {
-    return fetch('/library/artists/' + encodeURIComponent(artistId) + '/sync?months=' + (months||12), { method: 'POST', credentials: 'same-origin' })
-      .then(function(r) { return r.json(); });
-  },
-  getArtistReleases: function(artistId) {
-    return fetch('/library/artists/' + encodeURIComponent(artistId) + '/releases', { credentials: 'same-origin' })
       .then(function(r) { return r.json(); });
   },
   wipeLibrary: function() {
     return fetch("/me/data", { method: "DELETE", credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
-  /* ── labels ────────────────────────────────── */
-  ingestLabels: function(names) {
-    return fetch("/library/labels/ingest", {
-      method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ names: Array.isArray(names) ? names.join("\n") : names })
-    }).then(function(r) { return r.json(); });
-  },
-  getLabels: function() {
-    return fetch("/library/labels", { credentials: "same-origin" })
-      .then(function(r) { return r.json(); });
-  },
-  deleteLabels: function(ids) {
-    return fetch("/library/labels", {
-      method: "DELETE", credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids: ids })
-    }).then(function(r) { return r.json(); });
-  },
-  syncLabel: function(labelId, months) {
-    return fetch('/library/labels/' + encodeURIComponent(labelId) + '/sync?months=' + (months||12), { method: 'POST', credentials: 'same-origin' })
-      .then(function(r) { return r.json(); });
-  },
-  getLabelReleases: function(labelId) {
-    return fetch('/library/labels/' + encodeURIComponent(labelId) + '/releases', { credentials: 'same-origin' })
-      .then(function(r) { return r.json(); });
-  },
   disconnectApple: function() {
     return fetch("/me/apple/disconnect", { method: "POST", credentials: "same-origin" })
       .then(function(r) { return r.json(); });
-  },
-  deleteAccount: function() {
-    return fetch("/me", { method: "DELETE", credentials: "same-origin" })
-      .then(function(r) { return r.json(); });
-  },
-  getPreferences: function() {
-    return fetch("/me/preferences", { credentials: "same-origin" }).then(function(r) { return r.json(); });
-  },
-  savePreferences: function(prefs) {
-    return fetch("/me/preferences", {
-      method: "PATCH", credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(prefs)
-    }).then(function(r) { return r.json(); });
-  },
-  getBilling: function() {
-    return fetch("/me/billing", { credentials: "same-origin" }).then(function(r) { return r.json(); });
-  },
-  startCheckout: function() {
-    return fetch("/me/billing/checkout", { method: "POST", credentials: "same-origin" })
-      .then(function(r) { return r.json(); });
-  },
-  openPortal: function() {
-    return fetch("/me/billing/portal", { method: "POST", credentials: "same-origin" })
-      .then(function(r) { return r.json(); });
-  },
-  redeemCode: function(code) {
-    return fetch("/me/billing/redeem", {
-      method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: code })
-    }).then(function(r) { return r.json(); });
-  },
-  forgotPassword: function(email) {
-    return fetch("/auth/forgot-password", {
-      method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email })
-    }).then(function(r) { return r.json(); });
-  },
-  resetPassword: function(token, newPassword) {
-    return fetch("/auth/reset-password", {
-      method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: token, newPassword: newPassword })
-    }).then(function(r) { return r.json(); });
   },
   get2FAStatus: function() {
     return fetch("/me/2fa", { credentials: "same-origin" }).then(function(r) { return r.json(); });

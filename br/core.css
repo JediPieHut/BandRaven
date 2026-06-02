@@ -125,6 +125,8 @@ body {
   text-transform: uppercase;
   color: var(--text-3);
 }
+.eyebrow a { color: var(--text-2); text-decoration: none; transition: color 140ms var(--ease); }
+.eyebrow a:hover { color: var(--text); }
 
 /* ── Focus ring (global, keyboard) ──────────── */
 :focus-visible {
@@ -257,7 +259,10 @@ body {
 
 /* ── Page header ─────────────────────────────── */
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s5); margin-bottom: var(--s6); }
-.page-head h1 { font-size: 30px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.05; }
+/* Title block (first child) always claims remaining width so the h1 never
+   collapses to min-content and wraps under its own subtitle. */
+.page-head > div:first-child { flex: 1 1 auto; min-width: 0; }
+.page-head h1 { font-size: 30px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.05; text-wrap: balance; }
 .page-head h1 i { font-family: var(--serif); font-style: italic; font-weight: 400; color: var(--accent); }
 .page-head p { color: var(--text-3); font-size: 13.5px; margin-top: 6px; }
 .page-head-actions { display: flex; align-items: center; gap: var(--s2); flex-shrink: 0; }
@@ -311,12 +316,12 @@ body {
 
 /* ══ CHIPS / PILLS / BADGES ═══════════════════ */
 .chip {
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
   font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.02em;
   padding: 3px 8px; border-radius: var(--r-xs);
   border: 1px solid var(--line); color: var(--text-3); background: var(--surface);
 }
-.chip .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.chip .dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .chip.ok   { color: var(--ok);   border-color: rgba(78,192,126,0.3);  background: var(--ok-bg); }
 .chip.warn { color: var(--warn); border-color: rgba(214,162,92,0.3);  background: var(--warn-bg); }
 .chip.err  { color: var(--err);  border-color: rgba(240,98,110,0.3);  background: var(--err-bg); }
@@ -346,7 +351,17 @@ body {
   position: relative; display: flex; align-items: center;
 }
 .search svg { position: absolute; left: 11px; width: 15px; height: 15px; color: var(--text-3); pointer-events: none; }
-.search .input { padding-left: 33px; }
+.search .input { padding-left: 33px; padding-right: 30px; }
+/* keyboard-shortcut hint pill (replaces the bare "/" in placeholders) */
+.search kbd {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  display: grid; place-items: center; min-width: 17px; height: 17px;
+  padding: 0 4px; font-family: var(--mono); font-size: 10px; line-height: 1;
+  color: var(--text-4); background: var(--surface); border: 1px solid var(--line-2);
+  border-radius: var(--r-xs); pointer-events: none;
+  transition: opacity 140ms var(--ease);
+}
+.search:focus-within kbd { opacity: 0; }
 
 /* ══ CARD / SURFACE ───────────────────────────── */
 .card {
