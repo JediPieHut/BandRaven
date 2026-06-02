@@ -363,7 +363,25 @@
     var connectBtn = node.querySelector("#appleConnect");
     if (connectBtn) {
       connectBtn.onclick = function() {
-        window.API.connectApple();
+        if (connectBtn.disabled) return;
+        connectBtn.disabled = true;
+        connectBtn.textContent = "Connecting...";
+        window.API.connectApple().then(function(res) {
+          if (res && res.ok) {
+            if (_status) _status.appleMusicConnected = true;
+            var sec = node.querySelector('.set-section[data-sec="connections"]');
+            if (sec) sec.innerHTML = SECTIONS.connections();
+            bindAppleDisco(node);
+            BR.toast("Apple Music connected", "Your account is now linked", "ok");
+            return;
+          }
+          connectBtn.disabled = false;
+          connectBtn.textContent = "Connect Apple Music";
+        }).catch(function() {
+          connectBtn.disabled = false;
+          connectBtn.textContent = "Connect Apple Music";
+          BR.toast("Error", "Could not connect Apple Music", "err");
+        });
       };
     }
   }

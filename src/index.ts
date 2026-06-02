@@ -39,7 +39,44 @@ app.get("/health", (c) => c.json({ ok: true }));
 // Auth routes (no session required — rate limiting applied inside auth.ts)
 app.route("/auth", authRoutes);
 
-// ── Apple Music OAuth ────────────────────────────────────────────────────────
+// ── Apple Music OAuth / MusicKit ─────────────────────────────────────────────
+
+// GET /me/apple/developer-token — signed MusicKit developer token for MusicKit JS
+app.get("/me/apple/developer-token", sessionMiddleware, async (c) => {
+  const { getAppleDevToken } = await import("./utils/apple.js");
+  const token = await getAppleDevToken();
+  if (!token) return c.json({ error: "Apple Music developer token is not configured" }, 503);
+  return c.json({
+    developerToken: token,
+    app: {
+      name: "BandRaven",
+      build: "1.0.0",
+    },
+  });
+});
+
+// POST /me/apple/music-user-token — store MusicKit JS user token after browser auth
+app.post("/me/apple/music-user-token", sessionMiddleware, async (c) => {
+  const userId = c.var.userId;
+  const body = await c.req.json().catch(() => ({}));
+  const token = String(body.musicUserToken || "").trim();
+  if (!token) return c.json({ error: "Missing music user token" }, 400);
+
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  const { encryptToken } = await import("./utils/apple.js");
+
+  await db.update(users)
+    .set({
+      appleUserToken: encryptToken(token),
+      appleUserTokenExpires: new Date(Date.now() + 180 * 24 * 3600 * 1000),
+      appleDisconnected: false,
+    })
+    .where(eq(users.id, userId));
+
+  return c.json({ ok: true });
+});
 
 // GET /auth/apple/authorize — redirect user to Apple's OAuth consent page
 app.get("/auth/apple/authorize", sessionMiddleware, async (c) => {
@@ -58,7 +95,7 @@ app.get("/auth/apple/authorize", sessionMiddleware, async (c) => {
     response_type: "code",
     client_id: serviceId,
     redirect_uri: redirectUri,
-    scope: "music",
+    scope: "name email",
     response_mode: "query",
     state,
   });
@@ -154,8 +191,6 @@ app.route("/", libraryRoutes);
 app.get("/status", sessionMiddleware, async (c) => {
   const user = c.var.user as any;
   const appleConfigured = !!(user.appleDisconnected ? false : (
-    process.env.APPLE_MUSIC_SERVICE_ID &&
-    process.env.APPLE_MUSIC_REDIRECT_URL &&
     process.env.APPLE_TEAM_ID &&
     process.env.APPLE_KEY_ID &&
     (process.env.APPLE_PRIVATE_KEY || process.env.APPLE_PRIVATE_KEY_PATH)

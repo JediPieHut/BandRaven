@@ -155,17 +155,60 @@ window.API = {
     return fetch("/me/apple/disconnect", { method: "POST", credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
+  getAppleDeveloperToken: function() {
+    return fetch("/me/apple/developer-token", { credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
+  },
+  saveAppleMusicUserToken: function(token) {
+    return fetch("/me/apple/music-user-token", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ musicUserToken: token })
+    }).then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
+  },
+  loadMusicKit: function() {
+    if (window.MusicKit) return Promise.resolve(window.MusicKit);
+    if (window.__brMusicKitLoading) return window.__brMusicKitLoading;
+    window.__brMusicKitLoading = new Promise(function(resolve, reject) {
+      var s = document.createElement("script");
+      s.src = "https://js-cdn.music.apple.com/musickit/v3/musickit.js";
+      s.async = true;
+      s.onload = function() { resolve(window.MusicKit); };
+      s.onerror = function() { reject(new Error("MusicKit failed to load")); };
+      document.head.appendChild(s);
+    });
+    return window.__brMusicKitLoading;
+  },
   connectApple: function() {
+    var self = this;
     return fetch("/status", { credentials: "same-origin" }).then(function(r) { return r.json(); }).then(function(status) {
       if (!status.appleMusic) {
-        if (window.BR && window.BR.toast) window.BR.toast("Apple Music unavailable", "Server-side MusicKit OAuth is not configured.", "err");
+        if (window.BR && window.BR.toast) window.BR.toast("Apple Music unavailable", "Server-side MusicKit is not configured.", "err");
         return { ok: false, error: "not_configured" };
       }
-      window.location.href = "/auth/apple/authorize";
-      return { ok: true };
-    }).catch(function() {
-      window.location.href = "/auth/apple/authorize";
-      return { ok: true };
+      return self.getAppleDeveloperToken();
+    }).then(function(res) {
+      if (!res || res.error) return res || { ok: false };
+      return self.loadMusicKit().then(function(MusicKit) {
+        return new Promise(function(resolve) {
+          if (MusicKit.getInstance) return resolve(MusicKit);
+          document.addEventListener("musickitloaded", function() { resolve(window.MusicKit); }, { once: true });
+          setTimeout(function() { resolve(window.MusicKit); }, 500);
+        }).then(function(MK) {
+          if (!MK) throw new Error("MusicKit unavailable");
+          MK.configure({
+            developerToken: res.developerToken,
+            app: res.app || { name: "BandRaven", build: "1.0.0" },
+          });
+          var music = MK.getInstance();
+          return music.authorize().then(function(userToken) {
+            return self.saveAppleMusicUserToken(userToken || music.musicUserToken);
+          });
+        });
+      });
+    }).catch(function(err) {
+      if (window.BR && window.BR.toast) window.BR.toast("Apple Music failed", err && err.message ? err.message : "Could not connect Apple Music", "err");
+      return { ok: false, error: "connect_failed" };
     });
   },
   get2FAStatus: function() {
