@@ -30,7 +30,7 @@
             <form id="authForm" novalidate>
               <div class="field"><input type="email" id="afEmail" placeholder=" " autocomplete="email" /><label for="afEmail">Email</label></div>
               <div class="field"><input type="password" id="afPass" placeholder=" " autocomplete="current-password" /><label for="afPass">Password</label></div>
-              ${mode === "register" ? `<div class="field"><input type="password" id="afConfirm" placeholder=" " /><label for="afConfirm">Confirm password</label></div>` : ""}
+              ${mode === "register" ? `<div class="field"><input type="password" id="afConfirm" placeholder=" " /><label for="afConfirm">Confirm password</label></div><div class="field"><input type="text" id="afInvite" placeholder=" " autocomplete="off" /><label for="afInvite">Invite code</label></div>` : ""}
               <div class="auth-err" id="authErr"></div>
               <button type="submit" class="btn btn-primary btn-lg shimmer" style="width:100%">${mode === "login" ? "Sign in" : "Create account"}</button>
             </form>
@@ -107,7 +107,9 @@
 
       if (mode === "register") {
         var username = email.split("@")[0].replace(/[^a-z0-9]/gi, "").slice(0, 20).toLowerCase() || "user";
-        window.API.register(email, username, pass, email.split("@")[0]).then(function(res) {
+        var inviteEl = document.querySelector("#afInvite");
+        var inviteCode = inviteEl ? inviteEl.value.trim() : "";
+        window.API.register(email, username, pass, email.split("@")[0], inviteCode).then(function(res) {
           if (res.ok) { BR.state.user = res.data.user; BR.toast("Welcome to BandRaven", "", "ok"); BR.enterApp(); }
           else { showErr(err, res.data.error); }
           if (btn) { btn.disabled = false; btn.textContent = "Create account"; }

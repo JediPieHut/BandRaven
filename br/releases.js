@@ -255,11 +255,6 @@
     if (back) back.onclick = function() { renderLabelsView(node); };
   }
 
-  function handleLimitReached() {
-    BR.toast("Upgrade to Pro", "Free accounts limited to 10 artists + labels. Upgrade for unlimited tracking.", "warn");
-    window.API.startCheckout().then(function(res) { if (res.url) window.location.href = res.url; }).catch(function() {});
-  }
-
   /* ── page ────────────────────────────────────── */
   BR.pages.releases = {
     render: function() {
@@ -814,8 +809,7 @@
       var nm = rel.artistName || rel.artist_name || "";
       var already = state.libArtists.some(function(a) { return a.name.toLowerCase() === nm.toLowerCase(); });
       if (already) { BR.toast("Already following", nm + " is in your library", ""); return; }
-      window.API.ingestArtists([nm]).then(function(res) {
-        if (res.error === "free_limit_reached") { handleLimitReached(); return; }
+      window.API.ingestArtists([nm]).then(function() {
         state.libArtists.unshift({ name: nm, status: "unmatched", matchedLinks: {} });
         BR.persist(); BR.renderRail();
         BR.toast("Following", nm + " added to your library", "ok");

@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases, releaseCatalog, libraryLabels } from "../db/schema.js";
-import { eq, and, desc, inArray, gte, isNotNull, count } from "drizzle-orm";
+import { eq, and, desc, inArray, gte, isNotNull } from "drizzle-orm";
 import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, fetchBandcampBandDiscography, UA, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 
@@ -36,35 +36,12 @@ function setProgress(userId: string, patch: Partial<SyncProgress>) {
   syncProgress.set(userId, { ...existing, ...patch } as SyncProgress);
 }
 
-
-/* ── Free tier limit helper ───────────────────── */
-const FREE_LIMIT = 10;
-
-async function checkFreeLimit(c: any, newCount: number): Promise<boolean> {
-  const user = c.var.user as any;
-  const status = user.subscriptionStatus || "free";
-  if (status === "pro" || status === "beta") return true;
-  // Count existing artists + labels
-  const [artCount] = await db.select({ c: count() }).from(watchlistArtists)
-    .where(eq(watchlistArtists.userId, c.var.userId));
-  const [lblCount] = await db.select({ c: count() }).from(libraryLabels)
-    .where(eq(libraryLabels.userId, c.var.userId));
-  const total = (Number(artCount?.c) || 0) + (Number(lblCount?.c) || 0);
-  return (total + newCount) <= FREE_LIMIT;
-}
-
 /* ── POST /library/artists/ingest ─────────────── */
 const ingestSchema = z.object({ names: z.string().min(1).max(50000) });
 
 library.post("/library/artists/ingest", zValidator("json", ingestSchema), async (c) => {
   const userId = c.var.userId;
   const { names } = c.req.valid("json");
-
-  // Free tier limit
-  if (!(await checkFreeLimit(c, 1))) {
-    return c.json({ error: "free_limit_reached", limit: FREE_LIMIT }, 402);
-  }
-
   const rawNames = names.split(/[\n,]+/).map((s: string) => s.trim()).filter(Boolean);
 
   let added = 0;
@@ -941,12 +918,6 @@ const ingestLabelSchema = z.object({ names: z.string().min(1).max(50000) });
 library.post("/library/labels/ingest", zValidator("json", ingestLabelSchema), async (c) => {
   const userId = c.var.userId;
   const { names } = c.req.valid("json");
-
-  // Free tier limit
-  if (!(await checkFreeLimit(c, 1))) {
-    return c.json({ error: "free_limit_reached", limit: FREE_LIMIT }, 402);
-  }
-
   const rawNames = names.split(/[\n,]+/).map((s: string) => s.trim()).filter(Boolean);
   let added = 0;
   for (const name of rawNames) {

@@ -202,33 +202,4 @@ window.API = {
       body: JSON.stringify(prefs)
     }).then(function(r) { return r.json(); });
   },
-  startCheckout: function() {
-    return fetch("/me/billing/checkout", { method: "POST", credentials: "same-origin" })
-      .then(function(r) { return r.json(); });
-  },
-  openPortal: function() {
-    return fetch("/me/billing/portal", { method: "POST", credentials: "same-origin" })
-      .then(function(r) { return r.json(); });
-  },
-  redeemCode: function(code) {
-    return fetch("/me/billing/redeem", {
-      method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: code })
-    }).then(function(r) { return r.json(); });
-  },
-  forgotPassword: function(email) {
-    return fetch("/auth/forgot-password", {
-      method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email })
-    }).then(function(r) { return r.json(); });
-  },
-  resetPassword: function(token, newPassword) {
-    return fetch("/auth/reset-password", {
-      method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: token, password: newPassword })
-    }).then(function(r) { return r.json(); });
-  },
 };
