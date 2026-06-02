@@ -12,6 +12,12 @@
   --surface-3:   #1f1f21;
   --surface-4:   #2a2a2c;
   --scrim:       rgba(0, 0, 0, 0.72);
+  --landing-veil: rgba(5, 5, 5, 0.78);
+  --landing-veil-2: rgba(14, 14, 16, 0.72);
+  --landing-amber: #d6a25c;
+  --landing-amber-soft: rgba(214, 162, 92, 0.14);
+  --shadow-soft: 0 20px 70px rgba(0, 0, 0, 0.38);
+  --shadow-strong: 0 34px 120px rgba(0, 0, 0, 0.58);
 
   /* ── Hairline borders ─────────────────────── */
   --line:        rgba(69, 70, 84, 0.30);
