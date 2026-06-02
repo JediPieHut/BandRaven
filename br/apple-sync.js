@@ -98,7 +98,7 @@
                 '<span id="queueCountMsg">' + (queueCount > 0 ? queueCount + ' release' + (queueCount === 1 ? '' : 's') + ' queued.' : 'No releases queued yet — add them from the release detail sheet.') + '</span>' +
               '</div>' +
               (queueCount > 0
-                ? '<div class="apple-sync-queue-list" id="queuePreview" style="margin:10px 0 14px"></div>'
+                ? '<div class="am-queue-grid" id="queuePreview"></div>'
                 : '<div style="height:14px"></div>'
               ) +
               '<button class="btn btn-primary btn-sm" id="customSync"' + (queueCount === 0 ? ' disabled' : '') + '>Push queue to Apple Music</button>' +
@@ -143,23 +143,72 @@
     var queuePreview = node.querySelector("#queuePreview");
     if (queuePreview) {
       var ids = queuedReleaseIds();
-      function buildPreviewHTML(rels) {
+      var DATA = BR.DATA;
+
+      function queueArtHTML(rel) {
+        var cover = rel && (rel.coverUrl || rel.cover_url);
+        if (cover) {
+          return '<div class="am-queue-art"><div class="am-queue-art-bg" style="background:var(--surface-3)"></div>' +
+            '<img src="' + esc(cover) + '" alt="" loading="lazy" onload="this.classList.add(\'loaded\')" onerror="this.remove()" /></div>';
+        }
+        var key = rel ? ((rel.artistName || rel.artist_name || "") + (rel.title || "") + (rel.id || "")) : "";
+        var cv = DATA && DATA.cover ? DATA.cover(key) : { bg: "var(--surface-3)", motif: "" };
+        return '<div class="am-queue-art"><div class="am-queue-art-bg" style="background:' + cv.bg + '"></div>' +
+          '<div style="position:absolute;inset:0;mix-blend-mode:soft-light;opacity:0.9">' + cv.motif + '</div></div>';
+      }
+
+      function buildQueueCards(rels) {
         return ids.map(function(id) {
           var rel = rels.find(function(r) { return r.id === id; });
-          if (!rel) return '<span class="apple-sync-queue-item mono" style="opacity:0.5">' + esc(id) + '</span>';
-          return '<span class="apple-sync-queue-item">' + esc((rel.artistName || rel.artist_name || "") + " – " + (rel.title || "")) + '</span>';
+          if (!rel) {
+            return '<div class="am-queue-unknown"><span>' + esc(id) + '</span></div>';
+          }
+          var artist = rel.artistName || rel.artist_name || "";
+          var title = rel.title || "";
+          var date = rel.releaseDate || rel.release_date || "";
+          var type = rel.releaseType || rel.release_type || "";
+          return '<div class="am-queue-card" data-queue-id="' + esc(id) + '">' +
+            queueArtHTML(rel) +
+            '<div class="am-queue-cap">' +
+              '<div class="a">' + esc(artist) + ' · <span>' + esc(title) + '</span></div>' +
+              (date || type ? '<div class="d">' + esc(date) + (date && type ? ' · ' : '') + esc(type) + '</div>' : '') +
+            '</div>' +
+            '<button class="am-queue-remove" title="Remove from queue">' + (IC.x || '×') + '</button>' +
+          '</div>';
         }).join("");
       }
+
+      function renderQueueCards(rels) {
+        queuePreview.innerHTML = buildQueueCards(rels);
+        queuePreview.querySelectorAll(".am-queue-remove").forEach(function(btn) {
+          btn.onclick = function(e) {
+            e.stopPropagation();
+            var card = btn.closest(".am-queue-card");
+            var qid = card && card.dataset.queueId;
+            if (!qid) return;
+            state.queue.delete(qid);
+            BR.persist();
+            card.remove();
+            var remaining = queuePreview.querySelectorAll(".am-queue-card").length;
+            var countMsg = node.querySelector("#queueCountMsg");
+            if (countMsg) countMsg.textContent = remaining > 0 ? remaining + ' release' + (remaining === 1 ? '' : 's') + ' queued.' : 'No releases queued yet — add them from the release detail sheet.';
+            var syncBtn = node.querySelector("#customSync");
+            if (syncBtn) syncBtn.disabled = remaining === 0;
+            if (remaining === 0) queuePreview.style.display = "none";
+          };
+        });
+      }
+
       var cached = window.BR._liveReleases || [];
       if (cached.length) {
-        queuePreview.innerHTML = buildPreviewHTML(cached);
+        renderQueueCards(cached);
       } else {
-        queuePreview.innerHTML = '<span style="color:var(--text-3);font-size:12px">Loading…</span>';
+        queuePreview.innerHTML = '<div style="grid-column:1/-1;padding:8px 0;color:var(--text-3);font-size:12px">Loading…</div>';
         window.API.getReleases().then(function(res) {
           var rels = (res && res.releases) || [];
           window.BR._liveReleases = rels;
-          queuePreview.innerHTML = buildPreviewHTML(rels);
-        }).catch(function() { queuePreview.innerHTML = buildPreviewHTML([]); });
+          renderQueueCards(rels);
+        }).catch(function() { renderQueueCards([]); });
       }
     }
 
