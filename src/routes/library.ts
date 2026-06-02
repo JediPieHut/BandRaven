@@ -6,7 +6,7 @@ import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases, releaseCatalog, libraryLabels } from "../db/schema.js";
 import { eq, and, desc, inArray, gte, isNotNull, sql } from "drizzle-orm";
-import { getPlan } from "../utils/plans.js";
+import { getPlan, releasesQueryLimit } from "../utils/plans.js";
 import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, searchDiscogsLabels, fetchBandcampBandDiscography, UA, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 
@@ -458,8 +458,7 @@ library.post("/library/artists/:id/sync", async (c) => {
 library.get("/library/releases", async (c) => {
   const userId = c.var.userId;
   const user = c.var.user as any;
-  const plan = getPlan(user.subscriptionStatus || "free");
-  const max = plan.maxReleasesShown || 200;
+  const max = releasesQueryLimit(user.subscriptionStatus || "free");
   // Honor the user's sync window (Settings › Library › Sync Window).
   const cutoffStr = cutoffString(clampMonths(c.req.query("months")));
   const result = await db.select().from(releases)

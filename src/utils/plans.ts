@@ -48,6 +48,12 @@ export interface PlanLimits {
   bulkExport: boolean;
 }
 
+/** Postgres LIMIT must be a finite integer — Infinity is truthy so avoid `||` fallbacks. */
+export function releasesQueryLimit(status: string): number {
+  const n = getPlan(status).maxReleasesShown;
+  return Number.isFinite(n) ? n : 200;
+}
+
 export function getPlanLimits(status: string): PlanLimits {
   const p = getPlan(status);
   const toNull = (v: number) => (v === Infinity ? null : v);

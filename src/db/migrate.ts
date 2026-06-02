@@ -143,6 +143,11 @@ export async function migrate() {
       );
       CREATE UNIQUE INDEX IF NOT EXISTS idx_passkeys_cred_id ON passkeys(credential_id);
       CREATE INDEX IF NOT EXISTS idx_passkeys_user ON passkeys(user_id);
+      -- passkeys may exist from an older partial create; IF NOT EXISTS on the table skips new columns
+      ALTER TABLE passkeys ADD COLUMN IF NOT EXISTS device_name TEXT;
+      ALTER TABLE passkeys ADD COLUMN IF NOT EXISTS aaguid TEXT;
+      ALTER TABLE passkeys ADD COLUMN IF NOT EXISTS transports TEXT;
+      ALTER TABLE passkeys ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ;
 
       -- Add columns that may be missing on older deployments (CREATE TABLE IF NOT EXISTS won't add them)
       ALTER TABLE releases ADD COLUMN IF NOT EXISTS am_embed_url TEXT;
