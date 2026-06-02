@@ -260,42 +260,34 @@
     render: function() {
       var newCt = liveReleases.filter(function(r) { return r.isNew && !state.dismissed.has(r.id); }).length;
       var tab = state.relTab || "artists";
-      return '<div class="wrap">' +
-        '<header class="rel-header">' +
-          '<div class="rel-header-left">' +
-            '<h1 class="rel-header-title">New <i>releases</i> <span class="rel-header-count" id="relCount">0</span></h1>' +
-            '<div class="rel-header-pills">' +
-              '<span class="pill' + (tab === "artists" ? ' active' : '') + '" data-rel-tab="artists">Artists</span>' +
-              '<span class="pill' + (tab === "labels" ? ' active' : '') + '" data-rel-tab="labels">Labels</span>' +
+      return '<header class="rel-header">' +
+          '<div class="rel-header-inner">' +
+            '<div class="rel-header-left">' +
+              '<h1 class="rel-header-title">New <i>releases</i> <span class="rel-header-count" id="relCount">0</span></h1>' +
+              '<div class="rel-header-pills">' +
+                '<span class="pill' + (tab === "artists" ? ' active' : '') + '" data-rel-tab="artists">Artists</span>' +
+                '<span class="pill' + (tab === "labels" ? ' active' : '') + '" data-rel-tab="labels">Labels</span>' +
+              '</div>' +
+              '<div class="rel-header-sep"></div>' +
+              '<div class="rel-header-search">' +
+                '<span>' + IC.search + '</span>' +
+                '<input class="input" id="relSearch" placeholder="Search catalog..." />' +
+              '</div>' +
             '</div>' +
-            '<div class="rel-header-sep"></div>' +
-            '<div class="rel-header-search">' +
-              '<span>' + IC.search + '</span>' +
-              '<input class="input" id="relSearch" placeholder="Search catalog..." />' +
+            '<div class="rel-header-right">' +
+              '<button class="btn btn-primary btn-sm" id="relSyncBtn">' +
+                '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
+                '<span class="sync-label">Check for new music</span>' +
+              '</button>' +
             '</div>' +
-          '</div>' +
-          '<div class="rel-header-right">' +
-            '<button class="btn btn-primary btn-sm" id="relSyncBtn">' +
-              '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
-              '<span class="sync-label">Check for new music</span>' +
-            '</button>' +
           '</div>' +
         '</header>' +
+        '<div class="wrap" style="padding-top:var(--s4)">' +
         '<div id="relArtistsView"' + (tab === "labels" ? ' style="display:none"' : '') + '>' +
           '<div id="syncPanel" style="display:none"></div>' +
           '<div id="relGrid">' + (state.relView === "loading" ? skeletonHTML() : gridHTML()) + '</div>' +
         '</div>' +
         '<div id="relLabelsView"' + (tab === "artists" ? ' style="display:none"' : '') + '>' +
-          '<div class="rel-toolbar" style="margin-bottom:var(--s5)">' +
-            '<div style="display:flex;align-items:center;gap:6px">' +
-              '<input class="input" id="relAddLabelInput" placeholder="Add label\u2026" style="width:160px;height:32px;font-size:12px;padding:0 8px" />' +
-              '<button class="btn btn-sm" id="relAddLabelBtn">' + IC.plus + ' Add</button>' +
-            '</div>' +
-            '<button class="btn btn-primary btn-sm" id="lblFetchAllBtn">' +
-              '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
-              '<span class="sync-label"> Fetch releases</span>' +
-            '</button>' +
-          '</div>' +
           '<div id="labelsGrid">' +
             '<div style="text-align:center;padding:48px;color:var(--text-4)">Loading labels\u2026</div>' +
           '</div>' +
@@ -317,55 +309,6 @@
         };
       });
       if (tab === "labels") loadLabels(node);
-
-      // Fetch releases for all followed labels
-      var lblFetchBtn = node.querySelector("#lblFetchAllBtn");
-      if (lblFetchBtn) lblFetchBtn.onclick = function() {
-        if (!liveLabels.length) { BR.toast("No labels", "Add labels in your Library first", ""); return; }
-        lblFetchBtn.disabled = true;
-        var label = lblFetchBtn.querySelector(".sync-label");
-        var total = liveLabels.length, done = 0, added = 0;
-        if (label) label.textContent = " 0 / " + total;
-        var queue = liveLabels.slice();
-        function next() {
-          if (!queue.length) {
-            lblFetchBtn.disabled = false;
-            if (label) label.textContent = " Fetch releases";
-            BR.toast("Labels synced", added + " release" + (added === 1 ? "" : "s") + " added", added > 0 ? "ok" : "");
-            return;
-          }
-          var lbl = queue.shift();
-          window.API.syncLabel(lbl.id, 12).then(function(res) {
-            added += res.added || 0;
-            done++;
-            if (label) label.textContent = " " + done + " / " + total;
-            next();
-          }).catch(function() { done++; if (label) label.textContent = " " + done + " / " + total; next(); });
-        }
-        next();
-      };
-
-      // Add label from toolbar
-      var addLabelInput = node.querySelector("#relAddLabelInput");
-      var addLabelBtn = node.querySelector("#relAddLabelBtn");
-      if (addLabelInput && addLabelBtn) {
-        addLabelBtn.onclick = function() {
-          var name = addLabelInput.value.trim();
-          if (!name) return;
-          addLabelBtn.disabled = true;
-          window.API.ingestLabels([name]).then(function(res) {
-            BR.toast("Added", name + " label added", res.added > 0 ? "ok" : "");
-            addLabelInput.value = "";
-            addLabelBtn.disabled = false;
-            loadLabels(node);
-            BR.renderRail();
-          }).catch(function() {
-            BR.toast("Error", "Could not add label", "err");
-            addLabelBtn.disabled = false;
-          });
-        };
-        addLabelInput.onkeydown = function(e) { if (e.key === "Enter") addLabelBtn.click(); };
-      }
 
       var total = liveReleases.length;
       var cnt = document.querySelector("#relCount"); if (cnt && total > 0) BR.countUp(cnt, total, { dur: 900 });
@@ -500,30 +443,36 @@
     if (!prog || prog.phase === "idle") { hidePanel(); return; }
     ensurePanel();
 
-    var pct = prog.total > 0 ? Math.round(Math.min(100, (prog.done / prog.total) * 100)) : 0;
+    var totalJobs = (prog.total || 0) + (prog.labelTotal || 0);
+    var doneJobs = (prog.done || 0) + (prog.labelDone || 0);
+    var pct = totalJobs > 0 ? Math.round(Math.min(100, (doneJobs / totalJobs) * 100)) : 0;
     if (prog.phase === "done") pct = 100;
 
     var eta = "";
-    if (prog.done > 1 && prog.total > prog.done) {
+    if (doneJobs > 1 && totalJobs > doneJobs) {
       var elapsed = Date.now() - startedAt;
-      var msPerArtist = elapsed / prog.done;
-      eta = fmtEta(msPerArtist * (prog.total - prog.done));
+      var msPerJob = elapsed / doneJobs;
+      eta = fmtEta(msPerJob * (totalJobs - doneJobs));
     }
 
     var statusLine = prog.phase === "done"
       ? "Done"
-      : prog.current
-        ? "Searching <strong>" + esc(prog.current) + "</strong>" + (prog.sources ? " &mdash; " + esc(prog.sources) : "")
-        : "Starting…";
+      : (prog.current || prog.labelCurrent)
+        ? "Searching <strong>" + esc(prog.current || prog.labelCurrent || "") + "</strong>" + (prog.sources ? " \u2014 " + esc(prog.sources) : "")
+        : "Starting\u2026";
+
+    var metaParts = [];
+    if (prog.total > 0) metaParts.push(prog.done + " of " + prog.total + " artists");
+    if (prog.labelTotal > 0) metaParts.push(prog.labelDone + " of " + prog.labelTotal + " labels");
+    if (prog.added > 0) metaParts.push(prog.added + " found");
+    if (eta) metaParts.push(eta);
 
     var metaLine = prog.phase === "done"
       ? (prog.added > 0
           ? prog.added + " new release" + (prog.added === 1 ? "" : "s") + " found"
           : "Up to date")
-      : prog.total > 0
-        ? (prog.done + " of " + prog.total + " artists")
-            + (prog.added > 0 ? " &middot; " + prog.added + " found" : "")
-            + (eta ? " &middot; " + eta : "")
+      : metaParts.length > 0
+        ? metaParts.join(" \u00b7 ")
         : "";
 
     var p = document.querySelector("#syncPanel");
@@ -775,6 +724,10 @@
           (rel.label ? '<button class="btn btn-sm btn-ghost" id="sheetFollowLabel">' + (IC.plus || "+") + ' Follow label</button>' : '') +
         '</div>' +
         actionHTML +
+        '<div id="sheetListen" style="display:none;margin-bottom:var(--s4);padding:var(--s3) var(--s4);background:var(--surface-2);border-radius:var(--r-md);border:1px solid var(--accent-line)">' +
+          '<span style="font-size:12px;color:var(--text-2);font-family:var(--mono)">Another release is playing \u2014 </span>' +
+          '<button class="btn btn-sm btn-primary" style="margin-left:8px">' + IC.play + ' Listen instead</button>' +
+        '</div>' +
         '<div class="sheet-links">' +
           (appleUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(appleUrl) + '" target="_blank">' + (IC.apple || "") + ' Apple Music</a>' : "") +
           (bandcampUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(bandcampUrl) + '" target="_blank">' + (IC.bandcamp || "") + ' Bandcamp</a>' : "") +
@@ -839,8 +792,26 @@
     // Route the embedded player into the persistent dock so it survives the card
     // being collapsed (the sheet's innerHTML is wiped on every open). If there's no
     // embed, just re-expand the dock when it's already showing this release.
-    if (playerHTML) BR.player.showEmbed(rel, playerHTML);
-    else BR.player.syncOpen(rel.id);
+    // Audio is only interrupted when you click play on a new release or pause the
+    // current one — browsing cards never cuts off playback.
+    var activePlayback = BR.player.cur && (BR.player.engaged || BR.player.playing);
+    var isCurrent = BR.player.cur && BR.player.cur.id === rel.id;
+    if (playerHTML) {
+      if (!activePlayback || isCurrent) {
+        BR.player.showEmbed(rel, playerHTML);
+      }
+      // If another release is already playing, show a "Listen instead" affordance
+      var listenBtn = document.getElementById("sheetListen");
+      if (listenBtn && activePlayback && !isCurrent) {
+        listenBtn.style.display = "";
+        listenBtn.onclick = function() {
+          BR.player.showEmbed(rel, playerHTML);
+          listenBtn.style.display = "none";
+        };
+      }
+    } else {
+      BR.player.syncOpen(rel.id);
+    }
 
     // Dismiss handler
     var dismissBtn = document.getElementById("sheetDismiss");

@@ -6,22 +6,25 @@ import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases, releaseCatalog, libraryLabels } from "../db/schema.js";
 import { eq, and, desc, inArray, gte, isNotNull } from "drizzle-orm";
-import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, UA, type ReleaseResult } from "../services/releaseSearch.js";
+import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, fetchBandcampBandDiscography, UA, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
 
 // ── In-memory sync progress (auto-cleared 90s after completion) ──────────────
 interface SyncProgress {
-  phase: "searching" | "artwork" | "done" | "idle";
-  total: number;       // total artists
-  done: number;        // artists completed
-  current: string;     // artist currently being searched
-  sources: string;     // "Bandcamp · Discogs" etc.
-  startedAt: number;
-  added: number;       // new releases found so far
-  artTotal: number;    // releases needing artwork
-  artDone: number;     // artwork resolved so far
+  phase: string;        // "idle" | "searching" | "processing" | "artwork" | "done"
+  total: number;        // total artists
+  done: number;         // artists processed so far
+  current: string;      // currently processing artist
+  sources: string;      // sources found per artist
+  startedAt: number;    // Date.now() when sync began
+  added: number;        // releases added so far
+  artTotal: number;     // releases needing artwork
+  artDone: number;      // artwork resolved so far
+  labelTotal: number;   // total labels
+  labelDone: number;    // labels processed so far
+  labelCurrent: string; // currently processing label
 }
 const syncProgress = new Map<string, SyncProgress>();
 
@@ -539,22 +542,129 @@ library.get("/library/releases/sync/progress", (c) => {
 library.post("/library/releases/sync", async (c) => {
   const userId = c.var.userId;
 
-  // Sync window (Settings › Library › Sync Window), in months. Accept from body
-  // or query; fall back to the default. Clamp to a sane 1–12 range.
   const body = await c.req.json().catch(() => ({} as any));
   const rawMonths = body?.months ?? c.req.query("months");
   const monthsBack = clampMonths(rawMonths);
 
-  // Sync all artists — use stored provider IDs for matched ones, name search for the rest
+  // Sync all artists
   const artists = await db.select().from(watchlistArtists)
     .where(eq(watchlistArtists.userId, userId));
 
-  const total = artists.length;
+  // Sync all labels
+  const labels = await db.select().from(libraryLabels)
+    .where(eq(libraryLabels.userId, userId));
+
+  const total = artists.length + labels.length;
   if (!total) return c.json({ ok: true, total: 0, added: 0 });
 
-  processReleases(userId, artists, monthsBack).catch(e => console.error("[sync] background error:", e));
+  // Track progress
+  setProgress(userId, { phase: "searching", total, done: 0, current: "", sources: "", added: 0, labelTotal: labels.length, labelDone: 0, labelCurrent: "" });
+
+  // Run artist sync in background
+  processReleases(userId, artists, monthsBack).catch(e => console.error("[sync] artist error:", e));
+
+  // Run label sync in background
+  if (labels.length > 0) {
+    processLabelSync(userId, labels, monthsBack).catch(e => console.error("[sync] label error:", e));
+  }
+
+  // If no labels, mark them as done immediately
+  if (!labels.length) {
+    setProgress(userId, { labelTotal: 0, labelDone: 0, labelCurrent: "" });
+  }
+
   return c.json({ ok: true, total, added: 0 });
 });
+
+/** Sync all labels in the background, updating shared progress. */
+async function processLabelSync(userId: string, labels: any[], monthsBack: number) {
+  for (let i = 0; i < labels.length; i++) {
+    const label = labels[i];
+    try {
+      setProgress(userId, { labelDone: i, labelCurrent: label.name });
+      const results = await searchBandcampLabelReleases(label.name, monthsBack);
+      // Bandcamp page search for label artwork + ID
+      let artId = label.matchedLinks?.bandcampArtistId;
+      let labelUrl = label.matchedLinks?.bandcampUrl;
+      if (!artId || !labelUrl) {
+        try {
+          const disc = await fetchBandcampBandDiscography(label.name);
+          if (disc) {
+            labelUrl = disc.bandRootUrl;
+            const urlMatch = disc.bandRootUrl?.match(/bandcamp\.com(?:\/([^/]+))?/) || null;
+            const bcId = urlMatch?.[1]?.replace(/^https?:\/\//, "").replace(/\.bandcamp\.com.*/, "") || null;
+            if (bcId && labelUrl) {
+              artId = bcId;
+              await db.update(libraryLabels).set({
+                matchedLinks: { ...(label.matchedLinks || {}), bandcampArtistId: bcId, bandcampUrl: labelUrl },
+              }).where(eq(libraryLabels.id, label.id));
+            }
+          }
+        } catch { /* non-fatal */ }
+      }
+      // Resolve label artwork
+      if (artId && !label.matchedArtwork) {
+        try {
+          const detailUrl = `https://bandcamp.com/api/mobile/24/band_details?band_id=${artId}`;
+          const detailRes = await fetch(detailUrl, { headers: { "User-Agent": UA } });
+          if (detailRes.ok) {
+            const detail = await detailRes.json() as any;
+            const artwork = detail.bio_image_id
+              ? `https://f4.bcbits.com/img/${detail.bio_image_id}_3.jpg`
+              : detail.band_art_id
+              ? `https://f4.bcbits.com/img/${detail.band_art_id}_3.jpg`
+              : null;
+            if (artwork) {
+              await db.update(libraryLabels).set({ matchedArtwork: artwork }).where(eq(libraryLabels.id, label.id));
+            }
+          }
+        } catch { /* non-fatal */ }
+      }
+      // Insert new releases
+      const existing = await db.select({ title: releases.title })
+        .from(releases)
+        .where(and(eq(releases.userId, userId), eq(releases.label, label.name)));
+      const existingKeys = new Set(existing.map(e => e.title.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "")));
+      let addedCount = 0;
+      for (const r of results) {
+        const key = r.title.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
+        if (existingKeys.has(key)) continue;
+        const links = r.deepLinks as Record<string, string>;
+        if (links.bandcamp && r.artistName === label.name) {
+          try {
+            const embed = await resolveBandcampEmbed(links.bandcamp);
+            if (embed.artistName && embed.artistName !== label.name) r.artistName = embed.artistName;
+            if (embed.albumId && !links.bc_album_id) links.bc_album_id = embed.albumId;
+          } catch { }
+        }
+        await db.insert(releases).values({
+          id: crypto.randomUUID(), userId,
+          artistName: r.artistName, title: r.title,
+          releaseDate: r.releaseDate || null, releaseType: r.releaseType,
+          source: r.source, coverUrl: r.coverUrl,
+          label: label.name, genre: r.genre,
+          deepLinks: links,
+          tracks: r.tracks, amEmbedUrl: r.amEmbedUrl,
+        });
+        existingKeys.add(key);
+        addedCount++;
+      }
+      // Atomically bump the added count
+      const cur = syncProgress.get(userId);
+      if (cur) setProgress(userId, { added: (cur.added || 0) + addedCount });
+    } catch { /* non-fatal per-label */ }
+    // Rate-limit between labels
+    await new Promise(r => setTimeout(r, 500));
+  }
+  setProgress(userId, { labelDone: labels.length, labelCurrent: "" });
+  // Check if artists are also done — if so, mark sync complete
+  const cur = syncProgress.get(userId);
+  const artistsDone = cur ? (cur.done || 0) >= (cur.total || 1) - (cur.labelTotal || 0) : true;
+  if (artistsDone) {
+    setProgress(userId, { phase: "done" });
+    setTimeout(() => syncProgress.delete(userId), 90_000);
+  }
+}
 
 /** Parse + clamp a months value to the supported 1–12 range. */
 function clampMonths(raw: unknown): number {
@@ -639,7 +749,7 @@ function normTitle(s: string): string {
 }
 
 async function processReleases(userId: string, artists: any[], monthsBack: number = DEFAULT_MONTHS_BACK) {
-  setProgress(userId, { phase: "searching", total: artists.length, done: 0, current: "", sources: "", startedAt: Date.now(), added: 0, artTotal: 0, artDone: 0 });
+  setProgress(userId, { phase: "searching", done: 0, current: "", sources: "", startedAt: Date.now(), added: 0, artTotal: 0, artDone: 0 });
   let addedCount = 0;
   const cutoffStr = cutoffString(monthsBack);
 
@@ -785,9 +895,16 @@ async function processReleases(userId: string, artists: any[], monthsBack: numbe
     await new Promise(r => setTimeout(r, 300));
   }
 
-  setProgress(userId, { phase: "done", done: artists.length, added: addedCount, current: "", sources: "" });
-  // Auto-clear after 90s so stale progress doesn't show on next visit
-  setTimeout(() => syncProgress.delete(userId), 90_000);
+  // Set phase to "done" only when both artists and labels have completed
+  const cur = syncProgress.get(userId);
+  const labelsDone = cur ? (cur.labelDone || 0) >= (cur.labelTotal || 0) : true;
+  if (labelsDone) {
+    setProgress(userId, { phase: "done", done: artists.length, added: addedCount, current: "", sources: "" });
+    setTimeout(() => syncProgress.delete(userId), 90_000);
+  } else {
+    // Labels still running — stay in "processing" but mark artists done
+    setProgress(userId, { done: artists.length, added: addedCount, current: "", sources: "" });
+  }
   console.log(`[sync] User ${userId}: added ${addedCount} releases from ${artists.length} matched artists`);
 }
 

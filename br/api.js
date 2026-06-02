@@ -192,4 +192,14 @@ window.API = {
       body: JSON.stringify({ avatar: dataUrl })
     }).then(function(r) { return r.json(); });
   },
+  getPreferences: function() {
+    return fetch("/me/preferences", { credentials: "same-origin" }).then(function(r) { return r.json(); });
+  },
+  savePreferences: function(prefs) {
+    return fetch("/me/preferences", {
+      method: "PATCH", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(prefs)
+    }).then(function(r) { return r.json(); });
+  },
 };

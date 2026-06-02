@@ -341,7 +341,7 @@ export async function searchBandcampBands(
  * the mobile API. Returns the band's root URL plus raw discography items on
  * success, null if the artist isn't found or the API fails.
  */
-async function fetchBandcampBandDiscography(
+export async function fetchBandcampBandDiscography(
   artistName: string
 ): Promise<{ bandRootUrl: string; bandName: string; items: any[] } | null> {
   const artistNorm = norm(artistName);

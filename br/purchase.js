@@ -65,7 +65,12 @@
       BR.countUp($("#plCount", node), filtered().length, { dur: 700 });
       bind(node);
       $("#plSearch", node).oninput = function(e) { state._plQ = e.target.value; rerender(node); };
-      $("#plOpenAll", node).onclick = function() { var n = filtered().length; BR.toast("Opening Bandcamp", n + " tab" + (n === 1 ? "" : "s") + " queued"); };
+      $("#plOpenAll", node).onclick = function() {
+        var items = filtered();
+        items.forEach(function(it) { if (it.bandcampUrl) window.open(it.bandcampUrl, "_blank"); });
+        var n = items.length;
+        BR.toast("Opening Bandcamp", n + " tab" + (n === 1 ? "" : "s") + " opened");
+      };
     },
   };
 
@@ -97,7 +102,7 @@
       $(".pl-bc", it).onclick = function(e) {
         e.stopPropagation();
         var p = state.purchase.find(function(x) { return x.id === it.dataset.id; });
-        BR.toast("Opening Bandcamp", p.artist + " — " + p.title);
+        if (p && p.bandcampUrl) window.open(p.bandcampUrl, "_blank");
       };
       $(".pl-del", it).onclick = function(e) {
         e.stopPropagation();
