@@ -169,11 +169,24 @@
             renderStat("Releases", n(u.releases), "") +
           '</div>' +
           '<div class="admin-controls">' +
-            '<label><span>Plan</span><select class="input" id="adminPlan"><option value="free">free</option><option value="beta">beta</option><option value="pro">pro</option></select></label>' +
-            '<label class="admin-check"><input type="checkbox" id="adminIsAdmin" /> <span>Admin flag</span></label>' +
-            '<button class="btn btn-sm btn-primary" id="adminSaveUser">Save</button>' +
-            '<button class="btn btn-sm" id="adminRevokeSessions">Revoke sessions</button>' +
-            '<button class="btn btn-sm btn-danger" id="adminWipeLibrary">Wipe library</button>' +
+            '<div class="admin-plan-row">' +
+              '<label><span>Plan override</span>' +
+                '<select class="input" id="adminPlan">' +
+                  '<option value="free">free</option>' +
+                  '<option value="beta">beta</option>' +
+                  '<option value="pro">pro — no billing required</option>' +
+                '</select>' +
+              '</label>' +
+              '<label class="admin-check"><input type="checkbox" id="adminIsAdmin" /> <span>Admin flag</span></label>' +
+            '</div>' +
+            '<div class="admin-control-row">' +
+              '<button class="btn btn-sm btn-primary" id="adminSaveUser">Save changes</button>' +
+              '<button class="btn btn-sm" id="adminRevokeSessions">Revoke sessions</button>' +
+            '</div>' +
+            '<div class="admin-danger-row">' +
+              '<button class="btn btn-sm btn-danger" id="adminWipeLibrary">Wipe library</button>' +
+              '<button class="btn btn-sm btn-danger" id="adminDeleteUser">Delete account</button>' +
+            '</div>' +
           '</div>' +
           '<div class="admin-detail-section"><p class="eyebrow">Sessions</p>' +
             (sessions.length ? sessions.map(function(s) {
@@ -221,6 +234,22 @@
           var view = $("#view > .view-enter");
           if (view) load(view);
         }).catch(function() { BR.toast("Wipe failed", "The server refused or failed the request", "err"); });
+      };
+      var del = $("#adminDeleteUser");
+      if (del) del.onclick = function() {
+        if (!confirm("Permanently delete " + (u.email || "this account") + "?\n\nThis removes the account, all their library data, and all sessions. This cannot be undone.")) return;
+        del.disabled = true; del.textContent = "Deleting…";
+        window.API.adminDeleteUser(id).then(function(r) {
+          if (!r.ok) throw new Error(r.error || "Delete failed");
+          BR.toast("Account deleted", u.email || "", "ok");
+          BR.closeSheet();
+          users = users.filter(function(usr) { return usr.id !== id; });
+          var view = $("#view > .view-enter");
+          if (view) load(view);
+        }).catch(function(e) {
+          del.disabled = false; del.textContent = "Delete account";
+          BR.toast("Delete failed", e && e.message ? e.message : "Server refused the request", "err");
+        });
       };
     }).catch(function() {
       BR.toast("Account unavailable", "", "err");

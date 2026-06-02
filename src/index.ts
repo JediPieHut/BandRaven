@@ -391,6 +391,18 @@ app.post("/admin/users/:id/wipe-library", async (c) => {
   return c.json({ ok: true });
 });
 
+app.delete("/admin/users/:id", async (c) => {
+  if (!requireAdmin(c)) return c.json({ error: "Forbidden" }, 403);
+  const userId = c.req.param("id");
+  if (String((c.var.user as any).id) === userId) return c.json({ error: "Cannot delete your own account from admin" }, 400);
+  const { db } = await import("./db/index.js");
+  const { users } = await import("./db/schema.js");
+  const { eq } = await import("drizzle-orm");
+  // All related rows (sessions, releases, artists, labels, oauth_states) cascade on delete
+  await db.delete(users).where(eq(users.id, userId));
+  return c.json({ ok: true });
+});
+
 // Service status
 app.get("/status", sessionMiddleware, async (c) => {
   const user = c.var.user as any;

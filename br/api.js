@@ -344,4 +344,8 @@ window.API = {
     return fetch("/admin/users/" + encodeURIComponent(id) + "/wipe-library", { method: "POST", credentials: "same-origin" })
       .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
   },
+  adminDeleteUser: function(id) {
+    return fetch("/admin/users/" + encodeURIComponent(id), { method: "DELETE", credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
+  },
 };

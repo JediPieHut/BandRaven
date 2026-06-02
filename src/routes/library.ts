@@ -1008,7 +1008,9 @@ library.post("/library/labels/:id/sync", async (c) => {
     .limit(1);
   if (!label) return c.json({ error: "Not found" }, 404);
   const rawMonths = c.req.query("months") || "12";
-  const monthsBack = clampMonths(rawMonths);
+  // Allow up to 120 months (10 years) for label deep-dives — standard artist sync stays capped at 12
+  const parsedMonths = parseInt(String(rawMonths), 10);
+  const monthsBack = Number.isFinite(parsedMonths) && parsedMonths >= 1 ? Math.min(parsedMonths, 120) : 12;
   const cutoffStr = cutoffString(monthsBack);
 
   // Fetch label artwork from Bandcamp if not already stored
