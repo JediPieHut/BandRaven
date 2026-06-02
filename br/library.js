@@ -152,12 +152,13 @@
         var f = u.files && u.files[0]; if (!f) return;
         var r = new FileReader();
         r.onload = function() {
-          var parsed = parseFileWithCounts(f.name, r.result);
+          var content = decodeFileContent(r.result);
+          var parsed = parseFileWithCounts(f.name, content);
           if (!parsed || !parsed.artists.length) { BR.toast("No artists found", "Could not parse any artists from this file", "err"); u.value = ""; return; }
           showImportModal(parsed, node, f.name);
           u.value = "";
         };
-        r.readAsText(f);
+        r.readAsArrayBuffer(f);
       };
 
       if (!state._libLoaded) loadFromAPI(node);
@@ -179,6 +180,20 @@
     }
   };
 
+
+  // Detect UTF-16 BOM and decode accordingly — Rekordbox exports UTF-16 LE
+  function decodeFileContent(arrayBuffer) {
+    var bytes = new Uint8Array(arrayBuffer);
+    var enc = "utf-8";
+    if (bytes[0] === 0xFF && bytes[1] === 0xFE) enc = "utf-16le";
+    else if (bytes[0] === 0xFE && bytes[1] === 0xFF) enc = "utf-16be";
+    return new TextDecoder(enc).decode(arrayBuffer);
+  }
+
+  // Parse a tab-separated line, stripping the BOM character if present on the first field
+  function parseTSVLine(line) {
+    return line.split("\t").map(function(c) { return c.replace(/^﻿/, "").trim(); });
+  }
 
   function parseCSVLine(line) {
     var cols = [], current = "", inQuote = false;
@@ -235,7 +250,27 @@
     var ext = name.split(".").pop().toLowerCase(), artists = [];
     if (ext === "xml") { var m; var re = /<TRACK[^>]*>([\s\S]*?)<\/TRACK>/gi; while ((m = re.exec(content)) !== null) { var am = /Artist=["']([^"']*)["']/i.exec(m[1]); if (am) artists.push(am[1].trim()); } }
     else if (ext === "m3u" || ext === "m3u8") { var lines = content.split(/\r?\n/); for (var i = 0; i < lines.length; i++) { var line = lines[i].trim(); if (line.startsWith("#EXTINF:")) { var c = line.indexOf(","); if (c >= 0) { var info = line.slice(c+1).trim(); var d = info.indexOf(" - "); if (d >= 0) artists.push(info.slice(0, d).trim()); } } } }
-    else { var lines = content.split(/\r?\n/); for (var i = 0; i < lines.length; i++) { var line = lines[i].trim(); if (!line || line.startsWith("#")) continue; var d = line.indexOf(" - "); artists.push(d >= 0 ? line.slice(0, d).trim() : line); } }
+    else {
+      var lines = content.split(/\r?\n/);
+      var firstLine = lines[0] || "";
+      if (firstLine.indexOf("\t") >= 0) {
+        var headers = parseTSVLine(firstLine).map(function(h) { return h.toLowerCase(); });
+        var artistCol = -1;
+        for (var i = 0; i < headers.length; i++) { if (headers[i] === "artist") { artistCol = i; break; } }
+        for (var i = 1; i < lines.length; i++) {
+          var line = lines[i]; if (!line.trim()) continue;
+          var cols = parseTSVLine(line);
+          var artist = artistCol >= 0 && artistCol < cols.length ? cols[artistCol] : "";
+          if (artist) artists.push(artist);
+        }
+      } else {
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i].trim(); if (!line || line.startsWith("#")) continue;
+          var d = line.indexOf(" - ");
+          artists.push(d >= 0 ? line.slice(0, d).trim() : line);
+        }
+      }
+    }
     var seen = {}, uniq = [];
     for (var i = 0; i < artists.length; i++) { var a = artists[i]; if (a && !seen[a.toLowerCase()]) { seen[a.toLowerCase()] = true; uniq.push(a); } }
     return uniq;
@@ -246,7 +281,35 @@
     var ext = name.split(".").pop().toLowerCase(), tracks = [];
     if (ext === "xml") { var m; var re = /<TRACK[^>]*>([\s\S]*?)<\/TRACK>/gi; while ((m = re.exec(content)) !== null) { var am = /Artist=["']([^"']*)["']/i.exec(m[1]); var tn = /Name=["']([^"']*)["']/i.exec(m[1]); if (am) tracks.push({ artist: am[1].trim(), title: (tn ? tn[1].trim() : "") }); } }
     else if (ext === "m3u" || ext === "m3u8") { var lines = content.split(/\r?\n/); for (var i = 0; i < lines.length; i++) { var line = lines[i].trim(); if (line.startsWith("#EXTINF:")) { var c = line.indexOf(","); if (c >= 0) { var info = line.slice(c+1).trim(); var d = info.indexOf(" - "); if (d >= 0) tracks.push({ artist: info.slice(0, d).trim(), title: info.slice(d+3).trim() }); else tracks.push({ artist: info, title: "" }); } } } }
-    else { var lines = content.split(/\r?\n/); for (var i = 0; i < lines.length; i++) { var line = lines[i].trim(); if (!line || line.startsWith("#")) continue; var d = line.indexOf(" - "); if (d >= 0) tracks.push({ artist: line.slice(0, d).trim(), title: line.slice(d+3).trim() }); else tracks.push({ artist: line, title: "" }); } }
+    else {
+      // Detect tab-separated format (Rekordbox .txt exports)
+      var lines = content.split(/\r?\n/);
+      var firstLine = lines[0] || "";
+      if (firstLine.indexOf("\t") >= 0) {
+        // TSV — find Artist and Track Title columns from header row
+        var headers = parseTSVLine(firstLine).map(function(h) { return h.toLowerCase(); });
+        var artistCol = -1, titleCol = -1;
+        for (var i = 0; i < headers.length; i++) {
+          if (headers[i] === "artist") artistCol = i;
+          if (headers[i] === "track title" || headers[i] === "title" || headers[i] === "name") titleCol = i;
+        }
+        for (var i = 1; i < lines.length; i++) {
+          var line = lines[i]; if (!line.trim()) continue;
+          var cols = parseTSVLine(line);
+          var artist = artistCol >= 0 && artistCol < cols.length ? cols[artistCol] : "";
+          var title  = titleCol  >= 0 && titleCol  < cols.length ? cols[titleCol]  : "";
+          if (artist) tracks.push({ artist: artist, title: title });
+        }
+      } else {
+        // Plain text — one entry per line or "Artist - Title" format
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i].trim(); if (!line || line.startsWith("#")) continue;
+          var d = line.indexOf(" - ");
+          if (d >= 0) tracks.push({ artist: line.slice(0, d).trim(), title: line.slice(d+3).trim() });
+          else tracks.push({ artist: line, title: "" });
+        }
+      }
+    }
     var counts = {};
     for (var i = 0; i < tracks.length; i++) {
       var a = tracks[i].artist; if (!a) continue;
