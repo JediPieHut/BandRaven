@@ -1,7 +1,10 @@
 /* BandRaven — icon set (inline SVG strings, 24x24, stroke=currentColor) */
 window.IC = (function () {
+  // width/height="1em" is a defensive default so an icon with no CSS sizing
+  // renders at text size instead of the browser's 300x150 replaced-element
+  // fallback. Any CSS width/height rule still overrides these attributes.
   const s = (p, extra = "") =>
-    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ${extra}>${p}</svg>`;
+    `<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ${extra}>${p}</svg>`;
   return {
     // nav
     releases: s('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.4"/>'),

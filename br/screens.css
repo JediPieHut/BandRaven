@@ -857,6 +857,62 @@
   background: var(--bg-elev);
 }
 .sheet-player-wrap iframe { width: 100%; border: 0; border-radius: var(--r-md); }
+/* Collapse the player area entirely when there is no embed to show
+   (no Bandcamp album id, no Apple Music embed) — avoids a large empty void. */
+.sheet-player-wrap:empty { display: none; min-height: 0; padding: 0; border-top: none; }
+
+/* ── tracklist ──────────────────────────────── */
+.tracklist {
+  margin-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+.track {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 4px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.3;
+}
+.track:last-child { border-bottom: none; }
+.track-n {
+  flex: 0 0 auto;
+  min-width: 20px;
+  color: var(--text-4);
+  font-variant-numeric: tabular-nums;
+}
+.track-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.track-dur {
+  flex: 0 0 auto;
+  color: var(--text-4);
+  font-variant-numeric: tabular-nums;
+}
+.track-play {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 99px;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: background 140ms var(--ease), color 140ms var(--ease);
+}
+.track-play svg { width: 18px; height: 18px; }
+.track-playable { cursor: pointer; }
+.track-playable:hover { color: var(--text); }
+.track-playable:hover .track-play { background: var(--surface-3); color: var(--text); }
+.track-playable.playing .track-name { color: var(--accent); }
+.track-playable.playing .track-play { background: var(--accent); color: #fff; }
 
 .sheet-footer { flex: 0 0 auto; padding: var(--s3) var(--s4) var(--s3); }
 .sheet-info-card {
