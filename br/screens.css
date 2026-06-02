@@ -378,6 +378,7 @@
               bottom 380ms var(--sheet), border-radius 320ms var(--ease);
 }
 #playerDock.show { transform: translateY(0); opacity: 1; pointer-events: auto; }
+#playerDock.sheet-hidden { transform: translateY(110%); opacity: 0; pointer-events: none; }
 #playerDock.expanded {
   right: 0; bottom: 0; width: 420px; max-width: 92vw;
   border-radius: 0; border-right: 0; border-bottom: 0;

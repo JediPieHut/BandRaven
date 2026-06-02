@@ -4,6 +4,15 @@
 
   var liveReleases = [];
   var sheetAudio = null; // module-scoped so playback survives sheet swaps
+  function normName(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim(); }
+  function refreshAddButton(node) {
+    var btn = node && node.querySelector("#relAddFromSearch");
+    var inp = node && node.querySelector("#relSearch");
+    if (!btn || !inp) return;
+    var tab = state.relTab || "artists";
+    btn.textContent = tab === "labels" ? "+ Add Label" : "+ Add Artist";
+    btn.style.display = inp.value.trim() ? "" : "none";
+  }
 
   /* ── artwork ─────────────────────────────────── */
   function artHTML(rel, cls) {
@@ -306,6 +315,7 @@
           if (av) av.style.display = t === "artists" ? "" : "none";
           if (lv) lv.style.display = t === "labels" ? "" : "none";
           if (t === "labels") loadLabels(node);
+          refreshAddButton(node);
         };
       });
       if (tab === "labels") loadLabels(node);
@@ -318,41 +328,21 @@
       if (search) search.oninput = function() {
         var q = search.value.toLowerCase();
         var addBtn = node.querySelector("#relAddFromSearch");
-        if (addBtn) addBtn.style.display = q ? "" : "none";
-        $(".rel-card", node).forEach(function(c) {
+        refreshAddButton(node);
+        $$(".rel-card", node).forEach(function(c) {
           var a = (c.querySelector(".a") || {}).textContent || "";
           c.style.display = (!q || a.toLowerCase().indexOf(q) >= 0) ? "" : "none";
         });
         // hide empty groups
-        $(".rel-group", node).forEach(function(g) {
-          var visible = $(".rel-card", g).some(function(c) { return c.style.display !== "none"; });
+        $$(".rel-group", node).forEach(function(g) {
+          var visible = $$(".rel-card", g).some(function(c) { return c.style.display !== "none"; });
           g.style.display = visible ? "" : "none";
         });
       };
 
       var addBtn = node.querySelector("#relAddFromSearch");
-      if (addBtn) addBtn.onclick = function() {
-        var inp = node.querySelector("#relSearch");
-        if (!inp) return;
-        var q = inp.value.trim();
-        if (!q) return;
-        addBtn.disabled = true;
-        addBtn.innerHTML = "\u2026";
-        window.API.ingestArtists([q]).then(function(res) {
-          if (res.error === "free_limit_reached") { handleLimitReached(); return; }
-          BR.toast("Added", q + " added" + (res.added > 0 ? "" : " (exists)"), res.added > 0 ? "ok" : "");
-          inp.value = "";
-          addBtn.style.display = "none";
-          addBtn.disabled = false;
-          addBtn.innerHTML = " + Add";
-          if (res.added > 0) window.API.syncArtists().catch(function() {});
-          BR.renderRail();
-        }).catch(function() {
-          BR.toast("Error", "Could not add " + q, "err");
-          addBtn.disabled = false;
-          addBtn.innerHTML = " + Add";
-        });
-      };
+      if (addBtn) addBtn.onclick = function() { addFromSearch(node, addBtn); };
+      refreshAddButton(node);
 
       bindGrid(node);
       var fab = $("#relSyncBtn", node);
@@ -362,6 +352,115 @@
       if (!liveReleases.length) loadReleases().then(function() { renderGrid(node); });
     },
   };
+
+  function handleLimitReached(btn) {
+    BR.toast("Upgrade to Pro", "Free accounts are limited to 10 artists + labels.", "warn");
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = " + Add";
+    }
+    if (window.API.startCheckout) {
+      window.API.startCheckout().then(function(res) {
+        if (res && res.url) window.location.href = res.url;
+      }).catch(function() {});
+    }
+  }
+
+  function captureEngagedSheetPlayer() {
+    if (!BR.player || !BR.player.engaged) return;
+    var iframe = document.querySelector("#sheetPlayerWrap iframe");
+    var embed = document.querySelector("#pdockEmbed");
+    if (!iframe || !embed || embed.contains(iframe)) return;
+    embed.innerHTML = "";
+    embed.appendChild(iframe);
+    BR.player.show();
+  }
+
+  function bindSheetPlayerEngagement(rel) {
+    var wrap = document.querySelector("#sheetPlayerWrap");
+    if (!wrap || !wrap.querySelector("iframe")) return;
+    var onBlur = function() {
+      setTimeout(function() {
+        if (!wrap.isConnected || !wrap.contains(document.activeElement)) return;
+        var embed = document.querySelector("#pdockEmbed");
+        if (embed && !embed.contains(document.activeElement)) embed.innerHTML = "";
+        if (BR.player._stopAudio) BR.player._stopAudio();
+        BR.player.cur = {
+          id: rel.id, kind: "embed",
+          artist: rel.artistName || rel.artist_name || "",
+          title: rel.title || "",
+          cover: rel.coverUrl || rel.cover_url || null,
+          track: "",
+        };
+        BR.player.engaged = true;
+        BR.player.playing = true;
+        BR.player.renderMeta();
+        BR.player.setPlaying(true);
+        BR.player.show();
+        window.removeEventListener("blur", onBlur);
+      }, 0);
+    };
+    window.addEventListener("blur", onBlur);
+  }
+
+  function addFromSearch(node, btn) {
+    var inp = node.querySelector("#relSearch");
+    if (!inp) return;
+    var q = inp.value.trim();
+    if (!q) return;
+    var addingLabel = (state.relTab || "artists") === "labels";
+    var existing = addingLabel ? state.libLabels : state.libArtists;
+    if (existing.some(function(i) { return normName(i.name) === normName(q); })) {
+      BR.toast("Duplicate", q + " is already in your library", "warn");
+      return;
+    }
+    btn.disabled = true;
+    btn.innerHTML = "\u2026";
+
+    if (addingLabel) {
+      window.API.ingestLabels([q]).then(function(res) {
+        if (res.error === "free_limit_reached") { handleLimitReached(btn); return; }
+        return window.API.getLabels().then(function(lr) {
+          if (lr.labels) {
+            state.libLabels = lr.labels.map(function(l) { return { id: l.id, name: l.name, status: l.matchStatus || "unmatched", matchedProvider: l.matchedProvider, matchedName: l.matchedName, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork }; });
+            liveLabels = state.libLabels.slice();
+            renderLabelsView(node);
+          }
+          var label = state.libLabels.find(function(l) { return normName(l.name) === normName(q); });
+          if (label && label.id && res.added > 0) window.API.syncLabel(label.id, (state._settings && state._settings.monthsBack) || 12).catch(function() {});
+          BR.toast("Added", q + (res.added > 0 ? " added" : " already exists"), res.added > 0 ? "ok" : "");
+          inp.value = "";
+          btn.disabled = false;
+          refreshAddButton(node);
+          BR.renderRail();
+        });
+      }).catch(function() {
+        BR.toast("Error", "Could not add " + q, "err");
+        btn.disabled = false;
+        refreshAddButton(node);
+      });
+      return;
+    }
+
+    window.API.ingestArtists([q]).then(function(res) {
+      if (res.error === "free_limit_reached") { handleLimitReached(btn); return; }
+      return window.API.getArtists().then(function(ar) {
+        if (ar.artists) {
+          state.libArtists = ar.artists.map(function(a) { return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates }; });
+        }
+        if (res.added > 0) window.API.syncArtists().catch(function() {});
+        BR.toast("Added", q + (res.added > 0 ? " added" : " already exists"), res.added > 0 ? "ok" : "");
+        inp.value = "";
+        btn.disabled = false;
+        refreshAddButton(node);
+        BR.renderRail();
+      });
+    }).catch(function() {
+      BR.toast("Error", "Could not add " + q, "err");
+      btn.disabled = false;
+      refreshAddButton(node);
+    });
+  }
 
   function renderGrid(node) {
     var scope = (node && node.isConnected) ? node : document;
@@ -633,10 +732,11 @@
            || liveLabelReleases.find(function(r) { return r.id === id; });
     if (!rel) return;
 
+    captureEngagedSheetPlayer();
     BR.player.openSheetId = id;
-    // Hide mini player while expanded card is open
+    // Hide mini player UI while the expanded card is open without destroying playback DOM.
     var pd = document.getElementById("playerDock");
-    if (pd) pd.style.display = "none";
+    if (pd) pd.classList.add("sheet-hidden");
 
     // Show sheet immediately with loading state
     BR.openSheet(sheetLoadingHTML(rel));
@@ -780,16 +880,7 @@
 
     // Set player dock metadata (mini-bar) without replacing the in-sheet player
     if (playerHTML && rel.id) {
-      BR.player.cur = {
-        id: rel.id, kind: "embed",
-        artist: rel.artistName || rel.artist_name || "",
-        title: rel.title || "",
-        cover: rel.coverUrl || rel.cover_url || null,
-        track: "",
-      };
-      BR.player.engaged = false; BR.player.playing = false;
-      BR.player.renderMeta();
-      BR.player.show();
+      bindSheetPlayerEngagement(rel);
     } else if (!playerHTML) {
       BR.player.syncOpen(rel.id);
     }
@@ -807,10 +898,15 @@
     var fa = document.getElementById("sheetFollowArtist");
     if (fa) fa.onclick = function() {
       var nm = rel.artistName || rel.artist_name || "";
-      var already = state.libArtists.some(function(a) { return a.name.toLowerCase() === nm.toLowerCase(); });
+      var already = state.libArtists.some(function(a) { return normName(a.name) === normName(nm); });
       if (already) { BR.toast("Already following", nm + " is in your library", ""); return; }
-      window.API.ingestArtists([nm]).then(function() {
-        state.libArtists.unshift({ name: nm, status: "unmatched", matchedLinks: {} });
+      window.API.ingestArtists([nm]).then(function(res) {
+        if (res.error === "free_limit_reached") { handleLimitReached(); return; }
+        if (res.added > 0) window.API.syncArtists().catch(function() {});
+        return window.API.getArtists().then(function(ar) {
+          if (ar.artists) state.libArtists = ar.artists.map(function(a) { return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates }; });
+        });
+      }).then(function() {
         BR.persist(); BR.renderRail();
         BR.toast("Following", nm + " added to your library", "ok");
       }).catch(function() { BR.toast("Error", "Could not follow artist", "err"); });
@@ -820,12 +916,19 @@
     var fl = document.getElementById("sheetFollowLabel");
     if (fl) fl.onclick = function() {
       var lbl = rel.label || "";
-      var already = state.libLabels.some(function(l) { return l.name.toLowerCase() === lbl.toLowerCase(); });
+      var already = state.libLabels.some(function(l) { return normName(l.name) === normName(lbl); });
       if (already) { BR.toast("Already following", lbl + " is in your library", ""); return; }
-      var lblEntry = { id: "lbl_" + Date.now().toString(36), name: lbl, status: "unmatched", matchedLinks: {} };
-      state.libLabels.unshift(lblEntry);
-      BR.persist(); BR.renderRail();
-      BR.toast("Following", lbl + " added to your library", "ok");
+      window.API.ingestLabels([lbl]).then(function(res) {
+        if (res.error === "free_limit_reached") { handleLimitReached(); return; }
+        return window.API.getLabels().then(function(lr) {
+          if (lr.labels) state.libLabels = lr.labels.map(function(l) { return { id: l.id, name: l.name, status: l.matchStatus || "unmatched", matchedProvider: l.matchedProvider, matchedName: l.matchedName, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork }; });
+          var label = state.libLabels.find(function(l) { return normName(l.name) === normName(lbl); });
+          if (label && label.id && res.added > 0) window.API.syncLabel(label.id, (state._settings && state._settings.monthsBack) || 12).catch(function() {});
+        });
+      }).then(function() {
+        BR.persist(); BR.renderRail();
+        BR.toast("Following", lbl + " added to your library", "ok");
+      }).catch(function() { BR.toast("Error", "Could not follow label", "err"); });
     };
 
     // Add to purchase list

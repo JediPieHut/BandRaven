@@ -14,12 +14,26 @@ window.API = {
       body: JSON.stringify({ emailOrUsername: emailOrUsername, password: password })
     }).then(function(r) { return r.json().then(function(data) { return { ok: r.ok, status: r.status, data: data }; }); });
   },
-  register: function(email, username, password, displayName) {
+  register: function(email, username, password, displayName, inviteCode) {
     return fetch("/auth/register", {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email, username: username, password: password, displayName: displayName })
+      body: JSON.stringify({ email: email, username: username, password: password, displayName: displayName, inviteCode: inviteCode })
     }).then(function(r) { return r.json().then(function(data) { return { ok: r.ok, status: r.status, data: data }; }); });
+  },
+  forgotPassword: function(email) {
+    return fetch("/auth/forgot-password", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: email })
+    }).then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
+  },
+  resetPassword: function(token, newPassword) {
+    return fetch("/auth/reset-password", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: token, newPassword: newPassword })
+    }).then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
   },
   logout: function() {
     return fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
@@ -142,8 +156,17 @@ window.API = {
       .then(function(r) { return r.json(); });
   },
   connectApple: function() {
-    // Redirect to the OAuth authorization endpoint
-    window.location.href = "/auth/apple/authorize";
+    return fetch("/status", { credentials: "same-origin" }).then(function(r) { return r.json(); }).then(function(status) {
+      if (!status.appleMusic) {
+        if (window.BR && window.BR.toast) window.BR.toast("Apple Music unavailable", "Server-side MusicKit OAuth is not configured.", "err");
+        return { ok: false, error: "not_configured" };
+      }
+      window.location.href = "/auth/apple/authorize";
+      return { ok: true };
+    }).catch(function() {
+      window.location.href = "/auth/apple/authorize";
+      return { ok: true };
+    });
   },
   get2FAStatus: function() {
     return fetch("/me/2fa", { credentials: "same-origin" }).then(function(r) { return r.json(); });
@@ -201,5 +224,27 @@ window.API = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(prefs)
     }).then(function(r) { return r.json(); });
+  },
+  getBilling: function() {
+    return fetch("/me/billing", { credentials: "same-origin" }).then(function(r) { return r.json(); });
+  },
+  redeemCode: function(code) {
+    return fetch("/me/billing/redeem", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: code })
+    }).then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
+  },
+  startCheckout: function() {
+    return fetch("/me/billing/checkout", { method: "POST", credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
+  openPortal: function() {
+    return fetch("/me/billing/portal", { method: "POST", credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
+  deleteAccount: function() {
+    return fetch("/me", { method: "DELETE", credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
   },
 };

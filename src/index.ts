@@ -326,6 +326,23 @@ function encodeBase32(bytes: Buffer): string {
   return output;
 }
 
+function decodeBase32(secret: string): Buffer {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0, value = 0;
+  const bytes: number[] = [];
+  for (const ch of secret.toUpperCase().replace(/=+$/g, "")) {
+    const idx = alphabet.indexOf(ch);
+    if (idx < 0) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(bytes);
+}
+
 // 2FA — setup
 app.post("/me/2fa/setup", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
@@ -344,10 +361,11 @@ app.post("/me/2fa/setup", sessionMiddleware, async (c) => {
 async function verifyTotp(secret: string, token: string): Promise<boolean> {
   const crypto = await import("node:crypto");
   const now = Math.floor(Date.now() / 30000);
+  const key = decodeBase32(secret);
   for (let i = -1; i <= 1; i++) {
     const buf = Buffer.alloc(8);
     buf.writeBigInt64BE(BigInt(now + i));
-    const hmac = crypto.createHmac("sha1", Buffer.from(secret, "utf-8")).update(buf).digest();
+    const hmac = crypto.createHmac("sha1", key).update(buf).digest();
     const offset = hmac[hmac.length - 1] & 0x0f;
     const code = ((hmac[offset] & 0x7f) << 24 | hmac[offset + 1] << 16 | hmac[offset + 2] << 8 | hmac[offset + 3]) % 1_000_000;
     if (String(code).padStart(6, "0") === token) return true;

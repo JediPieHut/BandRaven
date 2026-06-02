@@ -4,6 +4,9 @@
 
   var STATUS = { matched: ["ok", "Matched"], ambiguous: ["warn", "Resolve ›"], pending: ["warn", "Pending"], unmatched: ["err", "New"], matching: ["pending", "..."], not_found: ["err", "Not found"] };
   function prov(p) { return p === "apple_music" ? IC.apple : p === "spotify" ? IC.spotify : p === "discogs" ? IC.discogs : ""; }
+  function normName(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim(); }
+  function mapArtist(a) { return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates }; }
+  function mapLabel(l) { return { id: l.id, name: l.name, status: l.matchStatus || "unmatched", matchedProvider: l.matchedProvider, matchedName: l.matchedName, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork }; }
 
   function rowHTML(item, key) {
     var s = item.status || item.matchStatus || "unmatched";
@@ -64,7 +67,7 @@
             '<button class="btn btn-sm btn-primary" id="libSyncIdentities">' + IC.sync + ' Match identities</button>' +
             '<label class="btn btn-sm" style="cursor:pointer" title="Accepts .txt, .m3u8 and .xml playlists">' + IC.plus + ' Upload playlist<input type="file" id="libUpload" accept=".txt,.m3u,.m3u8,.xml" style="display:none" /></label>' +
           '</div>' +
-          '<label class="btn btn-sm" style="cursor:pointer;margin-left:4px" title="Import from Shazam history">' + IC.play + ' Import from Shazam history<input type="file" id="libShazamUpload" accept=".csv,.txt" style="display:none" /></label>' +
+          '<label class="btn btn-sm" style="cursor:pointer;margin-left:4px" title="Upload your Shazam export">' + IC.play + ' Import from Shazam history<input type="file" id="libShazamUpload" accept=".csv,.txt" style="display:none" /></label>' +
           '<span style="font-size:10.5px;font-family:var(--mono);letter-spacing:0.04em;color:var(--text-4);white-space:nowrap">.txt &middot; .m3u8 &middot; .xml</span>' +
           '<div id="libMatchProgress" style="display:none;flex:1;max-width:400px;min-width:200px">' +
             '<div style="display:flex;align-items:center;gap:10px">' +
@@ -80,13 +83,12 @@
             '<div style="display:flex;align-items:center;gap:6px">' +
             '<input class="input" id="libAddArtistInput" placeholder="Add artist" style="width:120px;height:28px;font-size:11px;padding:0 6px" />' +
             '<button class="btn btn-sm" id="libAddArtistBtn" style="font-size:14px;line-height:1;padding:0 6px">' + IC.plus + '</button>' +
-            '<button class="btn btn-sm btn-ghost" id="libSortArt" style="font-family:var(--mono);font-size:11px">' + (state._libSort === "za" ? "Z\u2192A" : "A\u2192Z") + '</button></div>'
+            '<button class="btn btn-sm btn-ghost" id="libSortArt" style="font-family:var(--mono);font-size:11px">' + (state._libSort === "za" ? "Z\u2192A" : "A\u2192Z") + '</button></div></div>' +
             colHTML(state.libArtists, "artist") + '</div>' +
-          '<div><div class="lib-col-head"><div><h2>Labels<span class="ct" id="libLblCt">' + state.libLabels.length + '</span></h2></div></div>' +
+          '<div><div class="lib-col-head"><div><h2>Labels<span class="ct" id="libLblCt">' + state.libLabels.length + '</span></h2></div>' +
             '<div style="display:flex;align-items:center;gap:6px">' +
             '<input class="input" id="libAddLabelInput" placeholder="Add label" style="width:120px;height:28px;font-size:11px;padding:0 6px" />' +
-            '<button class="btn btn-sm" id="libAddLabelBtn" style="font-size:14px;line-height:1;padding:0 6px">' + IC.plus + '</button></div>' +
-            '' + +
+            '<button class="btn btn-sm" id="libAddLabelBtn" style="font-size:14px;line-height:1;padding:0 6px">' + IC.plus + '</button></div></div>' +
             colHTML(state.libLabels, "label") + '</div>' +
         '</div></div>' +
       '<div class="bulkbar" id="bulkbar"><span class="ct"><span id="bulkCt">0</span> selected</span><span class="sep"></span>' +
@@ -258,8 +260,16 @@
 
 
   function ingestWithUpdate(names, node, onDone) {
-    if (!names.length) { if (onDone) onDone(); return; }
-    var newItems = names.map(function(n) { return { name: n, status: "unmatched", matchedLinks: {}, id: "tmp_" + Math.random().toString(36) }; });
+    var existing = new Set(state.libArtists.map(function(a) { return normName(a.name); }));
+    var seen = new Set();
+    names = names.filter(function(n) {
+      var key = normName(n);
+      if (!key || existing.has(key) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (!names.length) { BR.toast("Nothing new", "Those artists are already in your library", ""); if (onDone) onDone(); return; }
+    var newItems = names.map(function(n) { return { name: n, status: "unmatched", matchedLinks: {}, id: "tmp_" + Math.random().toString(36).slice(2) }; });
     state.libArtists = newItems.concat(state.libArtists);
     reRender(node);
     window.API.ingestArtists(names).then(function(res) {
@@ -270,6 +280,7 @@
         if (onDone) onDone();
         return;
       }
+      if (res.added) window.API.syncArtists().catch(function() {});
       loadFromAPI(node); BR.persist();
       BR.toast("Imported", names.length + " artists", "ok");
       if (onDone) onDone();
@@ -287,11 +298,14 @@
 
 
   function loadFromAPI(node) {
-    window.API.getArtists().then(function(res) {
-      if (res.artists) {
-        state.libArtists = res.artists.map(function(a) { return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates }; });
-        state._libLoaded = true; BR.persist(); reRender(node);
-      }
+    return Promise.all([
+      window.API.getArtists().catch(function() { return {}; }),
+      window.API.getLabels().catch(function() { return {}; })
+    ]).then(function(res) {
+      if (res[0].artists) state.libArtists = res[0].artists.map(mapArtist);
+      if (res[1].labels) state.libLabels = res[1].labels.map(mapLabel);
+      state._libLoaded = true; BR.persist(); reRender(node); BR.renderRail();
+      return { artists: state.libArtists, labels: state.libLabels };
     }).catch(function(){});
   }
 
@@ -303,6 +317,7 @@
     if (ll) ll.outerHTML = colHTML(state.libLabels, "label");
     bindRows(node); filterLists(node);
     var artCt = document.querySelector("#libArtCt"); if (artCt) artCt.textContent = state.libArtists.length;
+    var lblCt = document.querySelector("#libLblCt"); if (lblCt) lblCt.textContent = state.libLabels.length;
     var tot = document.querySelector("#libCount"); if (tot) tot.textContent = state.libArtists.length + state.libLabels.length;
   }
 
@@ -313,6 +328,7 @@
       r.closest(".lib-row-wrap").style.display = (!q || n.toLowerCase().indexOf(q) >= 0) ? "" : "none";
     });
     var artCt = document.querySelector("#libArtCt"); if (artCt) { var v = 0; $$(".lib-list[data-kind='artist'] .lib-row-wrap", node).forEach(function(w) { if (w.style.display !== "none") v++; }); artCt.textContent = (q ? v + "/" : "") + state.libArtists.length; }
+    var lblCt = document.querySelector("#libLblCt"); if (lblCt) { var lv = 0; $$(".lib-list[data-kind='label'] .lib-row-wrap", node).forEach(function(w) { if (w.style.display !== "none") lv++; }); lblCt.textContent = (q ? lv + "/" : "") + state.libLabels.length; }
   }
 
   function listFor(k) { return k === "artist" ? state.libArtists : state.libLabels; }
@@ -323,18 +339,21 @@
     if (ai && ab) {
       var addA = function() {
         var n = ai.value.trim();
-        if (!n || state.libArtists.some(function(i) { return i.name.toLowerCase() === n.toLowerCase(); })) {
+        if (!n || state.libArtists.some(function(i) { return normName(i.name) === normName(n); })) {
           if (n) BR.toast("Duplicate", n + " already in your library", "warn"); return;
         }
         ai.value = "";
+        state.libArtists.unshift({ name: n, status: "unmatched", matchedLinks: {}, id: "tmp_" + Math.random().toString(36).slice(2) });
+        reRender(node); BR.renderRail();
         window.API.ingestArtists([n]).then(function(res) {
           if (res.error === "free_limit_reached") {
             BR.toast("Upgrade to Pro", "Free limited to 10.", "warn");
             window.API.startCheckout().then(function(r) { if (r.url) window.location.href = r.url; });
+            loadFromAPI(node);
             return;
           }
           if (res.added) window.API.syncArtists().catch(function() {});
-          BR.toast("Artist added", n, "ok"); reRender(node); BR.renderRail();
+          BR.toast("Artist added", n, "ok"); loadFromAPI(node);
         }).catch(function() { BR.toast("Error", "Could not add " + n, "err"); });
       };
       ab.onclick = addA; ai.onkeydown = function(e) { if (e.key === "Enter") addA(); };
@@ -344,17 +363,24 @@
     if (li && lb) {
       var addL = function() {
         var n = li.value.trim();
-        if (!n || state.libLabels.some(function(i) { return i.name.toLowerCase() === n.toLowerCase(); })) {
+        if (!n || state.libLabels.some(function(i) { return normName(i.name) === normName(n); })) {
           if (n) BR.toast("Duplicate", n + " already", "warn"); return;
         }
         li.value = "";
+        state.libLabels.unshift({ name: n, status: "unmatched", matchedLinks: {}, id: "tmp_" + Math.random().toString(36).slice(2) });
+        reRender(node); BR.renderRail();
         window.API.ingestLabels([n]).then(function(res) {
           if (res.error === "free_limit_reached") {
             BR.toast("Upgrade to Pro", "Free limited to 10.", "warn");
             window.API.startCheckout().then(function(r) { if (r.url) window.location.href = r.url; });
+            loadFromAPI(node);
             return;
           }
-          BR.toast("Label added", n, "ok"); reRender(node); BR.renderRail();
+          BR.toast("Label added", n, "ok");
+          loadFromAPI(node).then(function(data) {
+            var label = data && data.labels && data.labels.find(function(l) { return normName(l.name) === normName(n); });
+            if (label && label.id) window.API.syncLabel(label.id, (state._settings && state._settings.monthsBack) || 12).catch(function() {});
+          });
         }).catch(function() { BR.toast("Error", "Could not add " + n, "err"); });
       };
       lb.onclick = addL; li.onkeydown = function(e) { if (e.key === "Enter") addL(); };
@@ -628,17 +654,21 @@ function bindRows(node) {
   function updateBulk() { var b = document.querySelector("#bulkbar"); if (!b) return; b.classList.toggle("show", state.selected.size > 0); var c = document.querySelector("#bulkCt"); if (c) c.textContent = state.selected.size; }
 
   function doDelete(node) {
-    var ids = [];
+    var artistIds = [], labelIds = [];
     $$(".lib-row.sel", node).forEach(function(row) {
       var id = row.dataset.id;
-      if (id) ids.push(id);
+      if (!id) return;
+      if ((row.dataset.key || "").indexOf("label:") === 0) labelIds.push(id);
+      else artistIds.push(id);
       // Also remove from local state arrays by matching ID
       state.libArtists = state.libArtists.filter(function(a) { return a.id !== id; });
       state.libLabels = state.libLabels.filter(function(l) { return l.id !== id; });
     });
-    if (ids.length) window.API.deleteArtists(ids);
-    state.selected.clear(); reRender(node); BR.persist();
-    BR.toast("Removed", ids.length + " item" + (ids.length === 1 ? "" : "s"), "ok");
+    if (artistIds.length) window.API.deleteArtists(artistIds).catch(function() {});
+    if (labelIds.length) window.API.deleteLabels(labelIds).catch(function() {});
+    state.selected.clear(); reRender(node); updateBulk(); BR.persist();
+    var total = artistIds.length + labelIds.length;
+    BR.toast("Removed", total + " item" + (total === 1 ? "" : "s"), "ok");
   }
 
   function showResolveDialog(artist, node) {
