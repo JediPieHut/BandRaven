@@ -400,8 +400,9 @@ app.post("/admin/users/:id/wipe-library", async (c) => {
   const userId = c.req.param("id");
   if (String(c.var.user.id) === userId) return c.json({ error: "Refusing to wipe your own library from admin" }, 400);
   const { db } = await import("./db/index.js");
-  const { releases, watchlistArtists, libraryLabels } = await import("./db/schema.js");
+  const { releases, watchlistArtists, libraryLabels, purchaseItems } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
+  await db.delete(purchaseItems).where(eq(purchaseItems.userId, userId));
   await db.delete(releases).where(eq(releases.userId, userId));
   await db.delete(watchlistArtists).where(eq(watchlistArtists.userId, userId));
   await db.delete(libraryLabels).where(eq(libraryLabels.userId, userId));
@@ -482,8 +483,9 @@ app.delete("/me", sessionMiddleware, async (c) => {
 app.delete("/me/data", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
   const { db } = await import("./db/index.js");
-  const { releases, watchlistArtists, libraryLabels } = await import("./db/schema.js");
+  const { releases, watchlistArtists, libraryLabels, purchaseItems } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
+  await db.delete(purchaseItems).where(eq(purchaseItems.userId, userId));
   await db.delete(releases).where(eq(releases.userId, userId));
   await db.delete(watchlistArtists).where(eq(watchlistArtists.userId, userId));
   await db.delete(libraryLabels).where(eq(libraryLabels.userId, userId));

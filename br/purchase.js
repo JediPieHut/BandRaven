@@ -62,6 +62,17 @@
       '</div>';
     },
     init: function(node) {
+      if (window.API && window.API.getPurchaseItems) {
+        window.API.getPurchaseItems().then(function(res) {
+          if (res && res.ok && Array.isArray(res.items)) {
+            state.purchase = res.items;
+            BR.persist();
+            BR.renderRail();
+            rerender(node);
+            BR.countUp($("#plCount", node), filtered().length, { dur: 200 });
+          }
+        }).catch(function() {});
+      }
       BR.countUp($("#plCount", node), filtered().length, { dur: 700 });
       bind(node);
       $("#plSearch", node).oninput = function(e) { state._plQ = e.target.value; rerender(node); };
@@ -130,5 +141,17 @@
     BR.toast("Deleted", item.artist + " — " + item.title, "");
     BR.countUp($("#plCount", node), filtered().length, { dur: 200 });
     BR.renderRail();
+    if (window.API && window.API.deletePurchaseItem) {
+      window.API.deletePurchaseItem(id).then(function(res) {
+        if (!res || !res.ok) throw new Error((res && res.error) || "delete_failed");
+      }).catch(function() {
+        state.purchase.push(item);
+        BR.persist();
+        rerender(node);
+        BR.countUp($("#plCount", node), filtered().length, { dur: 200 });
+        BR.renderRail();
+        BR.toast("Error", "Could not remove purchase item", "err");
+      });
+    }
   }
 })();

@@ -4,8 +4,8 @@ import { zValidator } from "@hono/zod-validator";
 import crypto from "node:crypto";
 import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
-import { watchlistArtists, releases, releaseCatalog, libraryLabels } from "../db/schema.js";
-import { eq, and, desc, inArray, gte, isNotNull, sql } from "drizzle-orm";
+import { watchlistArtists, releases, releaseCatalog, libraryLabels, purchaseItems } from "../db/schema.js";
+import { eq, and, or, desc, inArray, gte, isNotNull, sql } from "drizzle-orm";
 import type { InferSelectModel } from "drizzle-orm";
 
 type WatchlistArtistRow = InferSelectModel<typeof watchlistArtists>;
@@ -44,6 +44,24 @@ function setProgress(userId: string, patch: Partial<SyncProgress>) {
 
 function normalizedName(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+}
+
+function purchaseItemPayload(row: typeof purchaseItems.$inferSelect) {
+  return {
+    id: row.id,
+    releaseId: row.releaseId,
+    artist: row.artistName,
+    artistName: row.artistName,
+    title: row.title,
+    art: row.coverUrl || null,
+    coverUrl: row.coverUrl || null,
+    label: row.label || null,
+    genre: row.genre || null,
+    releaseDate: row.releaseDate || null,
+    bandcampUrl: row.bandcampUrl || null,
+    discogsUrl: row.discogsUrl || null,
+    lane: "buy",
+  };
 }
 
 function bestNamedMatch<T extends { name: string }>(name: string, items: T[]): T | null {
@@ -88,42 +106,46 @@ library.post("/library/artists/ingest", zValidator("json", ingestSchema), async 
   const { names } = c.req.valid("json");
   const rawNames = names.split(/[\n,]+/).map((s: string) => s.trim()).filter(Boolean);
 
-  const currentRes = await db.select({ count: sql<number>`count(*)`.as("count") })
-    .from(watchlistArtists)
-    .where(eq(watchlistArtists.userId, userId));
-  const current = Number(currentRes[0]?.count || 0);
-
-  let added = 0;
-  let limitHit = false;
-  for (const name of rawNames) {
-    const normalized = normalizedName(name);
-    if (!normalized) continue;
-
-    const [existing] = await db.select({ id: watchlistArtists.id })
+  const result = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`artists:${userId}`}))`);
+    const currentRes = await tx.select({ count: sql<number>`count(*)`.as("count") })
       .from(watchlistArtists)
-      .where(and(eq(watchlistArtists.userId, userId), eq(watchlistArtists.normalizedName, normalized)))
-      .limit(1);
+      .where(eq(watchlistArtists.userId, userId));
+    const current = Number(currentRes[0]?.count || 0);
 
-    if (existing) continue;
+    let added = 0;
+    let limitHit = false;
+    for (const name of rawNames) {
+      const normalized = normalizedName(name);
+      if (!normalized) continue;
 
-    if (plan.maxArtists !== Infinity && (current + added) >= plan.maxArtists) {
-      limitHit = true;
-      break;
+      const [existing] = await tx.select({ id: watchlistArtists.id })
+        .from(watchlistArtists)
+        .where(and(eq(watchlistArtists.userId, userId), eq(watchlistArtists.normalizedName, normalized)))
+        .limit(1);
+
+      if (existing) continue;
+
+      if (plan.maxArtists !== Infinity && (current + added) >= plan.maxArtists) {
+        limitHit = true;
+        break;
+      }
+
+      await tx.insert(watchlistArtists).values({
+        id: crypto.randomUUID(),
+        userId,
+        name,
+        normalizedName: normalized,
+      });
+      added++;
     }
+    return { added, limitHit };
+  });
 
-    await db.insert(watchlistArtists).values({
-      id: crypto.randomUUID(),
-      userId,
-      name,
-      normalizedName: normalized,
-    });
-    added++;
+  if (result.limitHit) {
+    return c.json({ ok: true, added: result.added, error: "artist_limit_reached", max: plan.maxArtists === Infinity ? null : plan.maxArtists }, 403);
   }
-
-  if (limitHit) {
-    return c.json({ ok: true, added, error: "artist_limit_reached", max: plan.maxArtists === Infinity ? null : plan.maxArtists }, 403);
-  }
-  return c.json({ ok: true, added });
+  return c.json({ ok: true, added: result.added });
 });
 
 /* ── GET /library/artists ────────────────────── */
@@ -486,6 +508,103 @@ library.get("/library/releases", async (c) => {
     .orderBy(desc(releases.releaseDate))
     .limit(max);
   return c.json({ releases: result });
+});
+
+/* ── Purchase list ──────────────────────────── */
+const purchaseItemSchema = z.object({
+  releaseId: z.string().min(1).optional(),
+  artist: z.string().min(1).max(500).optional(),
+  artistName: z.string().min(1).max(500).optional(),
+  title: z.string().min(1).max(500),
+  coverUrl: z.string().max(2000).nullable().optional(),
+  art: z.string().max(2000).nullable().optional(),
+  label: z.string().max(500).nullable().optional(),
+  genre: z.string().max(250).nullable().optional(),
+  releaseDate: z.string().max(64).nullable().optional(),
+  bandcampUrl: z.string().max(2000).nullable().optional(),
+  discogsUrl: z.string().max(2000).nullable().optional(),
+});
+
+library.get("/library/purchase", async (c) => {
+  const userId = c.var.userId;
+  const items = await db.select().from(purchaseItems)
+    .where(eq(purchaseItems.userId, userId))
+    .orderBy(desc(purchaseItems.createdAt));
+  return c.json({ items: items.map(purchaseItemPayload) });
+});
+
+library.post("/library/purchase", zValidator("json", purchaseItemSchema), async (c) => {
+  const userId = c.var.userId;
+  const user = c.var.user;
+  const plan = getPlan(user.subscriptionStatus || "free");
+  const body = c.req.valid("json");
+  const artistName = (body.artistName || body.artist || "").trim();
+  const title = body.title.trim();
+  const artistNormalized = normalizedName(artistName);
+  const titleNormalized = normalizedName(title);
+  if (!artistNormalized || !titleNormalized) return c.json({ error: "Invalid purchase item" }, 400);
+
+  try {
+    const item = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`purchase:${userId}`}))`);
+
+      const existingWhere = body.releaseId
+        ? or(
+            eq(purchaseItems.releaseId, body.releaseId),
+            and(eq(purchaseItems.artistNormalized, artistNormalized), eq(purchaseItems.titleNormalized, titleNormalized))
+          )
+        : and(eq(purchaseItems.artistNormalized, artistNormalized), eq(purchaseItems.titleNormalized, titleNormalized));
+
+      const [existing] = await tx.select().from(purchaseItems)
+        .where(and(eq(purchaseItems.userId, userId), existingWhere))
+        .limit(1);
+      if (existing) return existing;
+
+      const currentRes = await tx.select({ count: sql<number>`count(*)`.as("count") })
+        .from(purchaseItems)
+        .where(eq(purchaseItems.userId, userId));
+      const current = Number(currentRes[0]?.count || 0);
+      if (plan.maxPurchaseItems !== Infinity && current >= plan.maxPurchaseItems) {
+        throw new Error("purchase_limit_reached");
+      }
+
+      const [created] = await tx.insert(purchaseItems).values({
+        id: crypto.randomUUID(),
+        userId,
+        releaseId: body.releaseId || null,
+        artistName,
+        title,
+        artistNormalized,
+        titleNormalized,
+        coverUrl: body.coverUrl || body.art || null,
+        label: body.label || null,
+        genre: body.genre || null,
+        releaseDate: body.releaseDate || null,
+        bandcampUrl: body.bandcampUrl || null,
+        discogsUrl: body.discogsUrl || null,
+      }).returning();
+      return created;
+    });
+    return c.json({ ok: true, item: purchaseItemPayload(item) });
+  } catch (err) {
+    if (err instanceof Error && err.message === "purchase_limit_reached") {
+      return c.json({
+        ok: false,
+        error: "free_limit_reached",
+        kind: "purchase",
+        max: plan.maxPurchaseItems === Infinity ? null : plan.maxPurchaseItems,
+      }, 403);
+    }
+    throw err;
+  }
+});
+
+library.delete("/library/purchase/:id", async (c) => {
+  const userId = c.var.userId;
+  const id = c.req.param("id");
+  await db.delete(purchaseItems)
+    .where(and(eq(purchaseItems.userId, userId), eq(purchaseItems.id, id)));
+  return c.json({ ok: true });
 });
 
 /* ── GET /library/releases/:id (rich detail, lazy-resolves tracks + embed) ── */
@@ -873,7 +992,13 @@ async function processReleases(userId: string, artists: WatchlistArtistRow[], mo
       results = results.filter(r => withinWindow(r, cutoffStr));
 
       // Load existing titles for this artist to dedup in-memory (normalized)
-      const existing = await db.select({ title: releases.title })
+      const existing = await db.select({
+        id: releases.id,
+        title: releases.title,
+        deepLinks: releases.deepLinks,
+        source: releases.source,
+        coverUrl: releases.coverUrl,
+      })
         .from(releases)
         .where(and(eq(releases.userId, userId), eq(releases.artistId, artist.id)));
       const existingKeys = new Set(existing.map(e => normTitle(e.title)));
@@ -883,10 +1008,7 @@ async function processReleases(userId: string, artists: WatchlistArtistRow[], mo
         if (existingKeys.has(key)) {
           // Merge any new deep links into the existing release row, and
           // backfill the Bandcamp link for releases synced before this feature.
-          const [stored] = await db.select({ id: releases.id, deepLinks: releases.deepLinks })
-            .from(releases)
-            .where(and(eq(releases.userId, userId), eq(releases.artistId, artist.id), eq(releases.title, r.title)))
-            .limit(1);
+          const stored = existing.find(e => normTitle(e.title) === key);
           if (stored) {
             const storedLinks = (stored.deepLinks as Record<string, string>) || {};
             let merged = { ...storedLinks, ...(r.deepLinks as Record<string, string> || {}) };
@@ -897,7 +1019,19 @@ async function processReleases(userId: string, artists: WatchlistArtistRow[], mo
               } catch { /* non-fatal */ }
             }
             if (Object.keys(merged).length > 0) {
-              await db.update(releases).set({ deepLinks: merged }).where(eq(releases.id, stored.id));
+              const update: Record<string, unknown> = { deepLinks: merged };
+              if (merged.bandcamp) {
+                update.source = "bandcamp";
+                if (!merged.bc_album_id || !stored.coverUrl) {
+                  try {
+                    const embed = await resolveBandcampEmbed(merged.bandcamp);
+                    if (embed.albumId && !merged.bc_album_id) merged = { ...merged, bc_album_id: embed.albumId };
+                    if (embed.coverArt && !stored.coverUrl) update.coverUrl = embed.coverArt;
+                    update.deepLinks = merged;
+                  } catch { /* non-fatal */ }
+                }
+              }
+              await db.update(releases).set(update).where(eq(releases.id, stored.id));
             }
           }
           continue;
@@ -992,44 +1126,48 @@ library.post("/library/labels/ingest", zValidator("json", ingestLabelSchema), as
   const { names } = c.req.valid("json");
   const rawNames = names.split(/[\n,]+/).map((s: string) => s.trim()).filter(Boolean);
 
-  const currentRes = await db.select({ count: sql<number>`count(*)`.as("count") })
-    .from(libraryLabels)
-    .where(eq(libraryLabels.userId, userId));
-  const current = Number(currentRes[0]?.count || 0);
-
-  let added = 0;
-  let limitHit = false;
-  for (const name of rawNames) {
-    const normalized = normalizedName(name);
-    if (!normalized) continue;
-    const [existing] = await db.select({ id: libraryLabels.id })
+  const result = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`labels:${userId}`}))`);
+    const currentRes = await tx.select({ count: sql<number>`count(*)`.as("count") })
       .from(libraryLabels)
-      .where(and(eq(libraryLabels.userId, userId), eq(libraryLabels.normalizedName, normalized)))
-      .limit(1);
-    if (existing) continue;
+      .where(eq(libraryLabels.userId, userId));
+    const current = Number(currentRes[0]?.count || 0);
 
-    if (plan.maxLabels !== Infinity && (current + added) >= plan.maxLabels) {
-      limitHit = true;
-      break;
+    let added = 0;
+    let limitHit = false;
+    for (const name of rawNames) {
+      const normalized = normalizedName(name);
+      if (!normalized) continue;
+      const [existing] = await tx.select({ id: libraryLabels.id })
+        .from(libraryLabels)
+        .where(and(eq(libraryLabels.userId, userId), eq(libraryLabels.normalizedName, normalized)))
+        .limit(1);
+      if (existing) continue;
+
+      if (plan.maxLabels !== Infinity && (current + added) >= plan.maxLabels) {
+        limitHit = true;
+        break;
+      }
+
+      const match = await matchLabelIdentity(name);
+      await tx.insert(libraryLabels).values({
+        id: crypto.randomUUID(), userId, name, normalizedName: normalized,
+        matchStatus: String(match.matchStatus ?? "unmatched"),
+        matchedProvider: match.matchedProvider != null ? String(match.matchedProvider) : null,
+        matchedProviderId: match.matchedProviderId != null ? String(match.matchedProviderId) : null,
+        matchedName: match.matchedName != null ? String(match.matchedName) : null,
+        matchedArtwork: match.matchedArtwork != null ? String(match.matchedArtwork) : null,
+        matchedLinks: (match.matchedLinks as Record<string, string> | null) ?? null,
+      });
+      added++;
     }
+    return { added, limitHit };
+  });
 
-    const match = await matchLabelIdentity(name);
-    await db.insert(libraryLabels).values({
-      id: crypto.randomUUID(), userId, name, normalizedName: normalized,
-      matchStatus: String(match.matchStatus ?? "unmatched"),
-      matchedProvider: match.matchedProvider != null ? String(match.matchedProvider) : null,
-      matchedProviderId: match.matchedProviderId != null ? String(match.matchedProviderId) : null,
-      matchedName: match.matchedName != null ? String(match.matchedName) : null,
-      matchedArtwork: match.matchedArtwork != null ? String(match.matchedArtwork) : null,
-      matchedLinks: (match.matchedLinks as Record<string, string> | null) ?? null,
-    });
-    added++;
+  if (result.limitHit) {
+    return c.json({ ok: true, added: result.added, error: "label_limit_reached", max: plan.maxLabels === Infinity ? null : plan.maxLabels }, 403);
   }
-
-  if (limitHit) {
-    return c.json({ ok: true, added, error: "label_limit_reached", max: plan.maxLabels === Infinity ? null : plan.maxLabels }, 403);
-  }
-  return c.json({ ok: true, added });
+  return c.json({ ok: true, added: result.added });
 });
 
 /* ── GET /library/labels ─────────────────────── */

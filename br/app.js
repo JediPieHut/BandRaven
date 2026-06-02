@@ -411,7 +411,21 @@ window.BR = (function () {
     $("#onbScreen").classList.add("hidden");
     $("#appStage").classList.remove("hidden");
     renderRail();
+    loadPurchaseList();
     goTo("releases");
+  }
+
+  function loadPurchaseList() {
+    if (!window.API || !window.API.getPurchaseItems || !state.user) return Promise.resolve(null);
+    return window.API.getPurchaseItems().then(function(res) {
+      if (res && res.ok && Array.isArray(res.items)) {
+        state.purchase = res.items;
+        persist();
+        renderRail();
+        if (state.route === "purchase") goTo("purchase");
+      }
+      return res;
+    }).catch(function() { return null; });
   }
 
   function boot() {
@@ -550,6 +564,6 @@ window.BR = (function () {
   return {
     state, pages, NAV: BASE_NAV, getNavItems: getNavItems, boot, goTo, toast, openSheet, closeSheet, countUp, enterApp,
     persist, persistSettings, setAccent, prefersReduced, esc, $, $$, IC, DATA, vinylSVG, ravenMark, renderRail, player,
-    startCheckout: startCheckout, showUpgradeModal: showUpgradeModal,
+    startCheckout: startCheckout, showUpgradeModal: showUpgradeModal, loadPurchaseList: loadPurchaseList,
   };
 })();

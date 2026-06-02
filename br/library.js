@@ -66,6 +66,7 @@
           '<div style="display:flex;align-items:center;gap:8px">' +
             '<button class="btn btn-sm btn-primary" id="libSyncIdentities">' + IC.sync + ' Match identities</button>' +
             '<label class="btn btn-sm" style="cursor:pointer" title="Accepts .txt, .m3u8 and .xml playlists">' + IC.plus + ' Upload playlist<input type="file" id="libUpload" accept=".txt,.m3u,.m3u8,.xml" style="display:none" /></label>' +
+            '<button class="btn btn-sm" id="libExport">' + (IC.download || '↓') + ' Export</button>' +
           '</div>' +
           '<label class="btn btn-sm" style="cursor:pointer;margin-left:4px" title="Upload your Shazam export">' + IC.play + ' Import from Shazam history<input type="file" id="libShazamUpload" accept=".csv,.txt" style="display:none" /></label>' +
           '<span style="font-size:10.5px;font-family:var(--mono);letter-spacing:0.04em;color:var(--text-4);white-space:nowrap">.txt &middot; .m3u8 &middot; .xml</span>' +
@@ -87,7 +88,7 @@
             colHTML(state.libArtists, "artist") + '</div>' +
           '<div><div class="lib-col-head"><div><h2>Labels<span class="ct" id="libLblCt">' + state.libLabels.length + '</span></h2></div>' +
             '<div style="display:flex;align-items:center;gap:6px">' +
-            '<input class="input" id="libAddLabelInput" placeholder="Add label" style="width:120px;height:28px;font-size:11px;padding:0 6px" />' +
+            '<input class="input" id="libAddLabelInput" placeholder="Search / Add to catalog…" style="width:120px;height:28px;font-size:11px;padding:0 6px" />' +
             '<button class="btn btn-sm" id="libAddLabelBtn" style="font-size:14px;line-height:1;padding:0 6px">' + IC.plus + '</button></div></div>' +
             colHTML(state.libLabels, "label") + '</div>' +
         '</div></div>' +
@@ -103,6 +104,22 @@
 
       var s = $("#libSearch", node); if (s) s.oninput = function() { state._libQ = s.value; filterLists(node); };
       var sb = $("#libSortArt", node); if (sb) sb.onclick = function() { state._libSort = (state._libSort === "za") ? "az" : "za"; reRender(node); };
+      var exportBtn = $("#libExport", node);
+      if (exportBtn) exportBtn.onclick = function() {
+        var lines = ["ARTISTS"];
+        state.libArtists.forEach(function(a) { if (a && a.name) lines.push(a.name); });
+        lines.push("", "LABELS");
+        state.libLabels.forEach(function(l) { if (l && l.name) lines.push(l.name); });
+        var blob = new Blob([lines.join("\n") + "\n"], { type: "text/plain;charset=utf-8" });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = "bandraven-library.txt";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function() { URL.revokeObjectURL(url); }, 0);
+      };
 
       // Sync identities button
       var syncBtn = $("#libSyncIdentities", node);

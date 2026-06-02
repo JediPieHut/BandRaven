@@ -172,6 +172,21 @@ window.API = {
       body: JSON.stringify({ ids: ids })
     }).then(function(r) { return r.json(); });
   },
+  getPurchaseItems: function() {
+    return fetch("/library/purchase", { credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
+  },
+  addPurchaseItem: function(item) {
+    return fetch("/library/purchase", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(item)
+    }).then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
+  },
+  deletePurchaseItem: function(id) {
+    return fetch("/library/purchase/" + encodeURIComponent(id), { method: "DELETE", credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
+  },
   wipeLibrary: function() {
     return fetch("/me/data", { method: "DELETE", credentials: "same-origin" })
       .then(function(r) { return r.json(); });
@@ -240,17 +255,19 @@ window.API = {
     return fetch("/me/2fa", { credentials: "same-origin" }).then(function(r) { return r.json(); });
   },
   setup2FA: function() {
-    return fetch("/me/2fa/setup", { method: "POST", credentials: "same-origin" }).then(function(r) { return r.json(); });
+    return fetch("/me/2fa/setup", { method: "POST", credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
   },
   verify2FA: function(code) {
     return fetch("/me/2fa/verify", {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ code: code })
-    }).then(function(r) { return r.json(); });
+    }).then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
   },
   disable2FA: function() {
-    return fetch("/me/2fa/disable", { method: "POST", credentials: "same-origin" }).then(function(r) { return r.json(); });
+    return fetch("/me/2fa/disable", { method: "POST", credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
   },
   getPasskeys: function() {
     return fetch("/me/passkeys", { credentials: "same-origin" }).then(function(r) { return r.json(); });

@@ -123,6 +123,26 @@ export async function migrate() {
       CREATE INDEX IF NOT EXISTS idx_releases_user ON releases(user_id);
       CREATE INDEX IF NOT EXISTS idx_releases_artist ON releases(artist_id);
 
+      CREATE TABLE IF NOT EXISTS purchase_items (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        release_id TEXT REFERENCES releases(id) ON DELETE SET NULL,
+        artist_name TEXT NOT NULL,
+        title TEXT NOT NULL,
+        artist_normalized TEXT NOT NULL,
+        title_normalized TEXT NOT NULL,
+        cover_url TEXT,
+        label TEXT,
+        genre TEXT,
+        release_date TEXT,
+        bandcamp_url TEXT,
+        discogs_url TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_purchase_user_release ON purchase_items(user_id, release_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_purchase_user_title ON purchase_items(user_id, artist_normalized, title_normalized);
+      CREATE INDEX IF NOT EXISTS idx_purchase_user ON purchase_items(user_id);
+
       CREATE TABLE IF NOT EXISTS library_labels (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -192,6 +212,26 @@ export async function migrate() {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS apple_user_token TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS apple_user_token_expires TIMESTAMPTZ;
+
+      CREATE TABLE IF NOT EXISTS purchase_items (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        release_id TEXT REFERENCES releases(id) ON DELETE SET NULL,
+        artist_name TEXT NOT NULL,
+        title TEXT NOT NULL,
+        artist_normalized TEXT NOT NULL,
+        title_normalized TEXT NOT NULL,
+        cover_url TEXT,
+        label TEXT,
+        genre TEXT,
+        release_date TEXT,
+        bandcamp_url TEXT,
+        discogs_url TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_purchase_user_release ON purchase_items(user_id, release_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_purchase_user_title ON purchase_items(user_id, artist_normalized, title_normalized);
+      CREATE INDEX IF NOT EXISTS idx_purchase_user ON purchase_items(user_id);
 
       CREATE TABLE IF NOT EXISTS oauth_states (
         state TEXT PRIMARY KEY,

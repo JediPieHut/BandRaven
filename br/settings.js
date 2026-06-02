@@ -446,6 +446,11 @@
       if (!code.match(/^\d{6}$/)) { BR.toast("Invalid code", "Enter a 6-digit code", "err"); return; }
       verifyBtn.disabled = true; verifyBtn.textContent = "Verifying…";
       window.API.verify2FA(code).then(function(res) {
+        if (!res || !res.ok) {
+          verifyBtn.disabled = false; verifyBtn.textContent = "Verify";
+          BR.toast("Invalid code", (res && res.error) || "Check your authenticator app", "err");
+          return;
+        }
         state._2fa = res;
         var sec = node.querySelector('.set-section[data-sec="security"]');
         if (sec) { sec.innerHTML = securitySection(); bindSecurity(node); }
@@ -548,6 +553,11 @@
       if (!code.match(/^\d{6}$/)) { BR.toast("Invalid code", "Enter a 6-digit code", "err"); return; }
       verifyBtn.disabled = true; verifyBtn.textContent = "Verifying…";
       window.API.verify2FA(code).then(function(res) {
+        if (!res || !res.ok) {
+          verifyBtn.disabled = false; verifyBtn.textContent = "Verify";
+          BR.toast("Invalid code", (res && res.error) || "Check your authenticator app", "err");
+          return;
+        }
         state._2fa = { enabled: true };
         var sec = node.querySelector('.set-section[data-sec="security"]');
         if (sec) { sec.innerHTML = securitySection(); bindSecurity(node); }

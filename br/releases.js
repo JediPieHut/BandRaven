@@ -116,6 +116,13 @@
     '</div>';
   }
 
+  function monthMarkerHTML(k, count, isFirst) {
+    return '<div class="rel-month-marker' + (isFirst ? ' rel-month-marker-first' : '') + '" data-month-key="' + esc(k) + '" style="display:flex;flex-direction:column;justify-content:flex-end;align-self:end;padding:8px 6px 6px;gap:4px;min-height:54px">' +
+      '<span class="rel-month-label" style="font-size:10px;font-family:var(--mono);color:var(--text-4);text-transform:uppercase;letter-spacing:0.06em;white-space:nowrap">' + monthLabel(k) + '</span>' +
+      '<span class="rel-month-ct mono" style="font-size:10px;color:var(--text-4)">' + count + '</span>' +
+    '</div>';
+  }
+
   function gridHTML() {
     if (!liveReleases.length) return emptyHTML();
     var threeMonthsAgo = new Date();
@@ -288,7 +295,7 @@
     var keys = Object.keys(groups).sort(function(a, b) { return a < b ? 1 : a > b ? -1 : 0; });
     var releaseRows = '<div class="rel-grid">';
     keys.forEach(function(k, ki) {
-      releaseRows += monthSepHTML(k, groups[k].length, ki === 0);
+      releaseRows += monthMarkerHTML(k, groups[k].length, ki === 0);
       releaseRows += groups[k].map(function(r) { return cardHTML(r, i++); }).join("");
     });
     releaseRows += '</div>';
@@ -882,11 +889,15 @@
 
     // Player: embed only when we have a working Bandcamp or Apple Music embed
     var playerHTML = "";
+    var lazyBandcampPlayer = false;
     if (bcAlbumId) {
       playerHTML = '<iframe style="border:0;width:100%;height:340px;border-radius:8px" ' +
         'src="https://bandcamp.com/EmbeddedPlayer/album=' + esc(bcAlbumId) +
         '/size=large/bgcol=0d0d0f/linkcol=6366f1/tracklist=true/artwork=small/transparent=true/" ' +
         'seamless></iframe>';
+    } else if (bandcampUrl) {
+      lazyBandcampPlayer = true;
+      playerHTML = '<div class="sheet-player-loading" style="height:80px;display:flex;align-items:center;justify-content:center;color:var(--text-4);font-size:13px;border-radius:8px;background:var(--surface-2)">Loading Bandcamp player…</div>';
     } else if (rel.amEmbedUrl || rel.am_embed_url) {
       var embedUrl = rel.amEmbedUrl || rel.am_embed_url;
       playerHTML = '<iframe allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" ' +
@@ -986,6 +997,24 @@
     document.getElementById("sheetClose").onclick = BR.closeSheet;
     document.getElementById("scrim").onclick = BR.closeSheet;
 
+    if (lazyBandcampPlayer && rel.id && window.API && window.API.getRelease) {
+      setTimeout(function() {
+        window.API.getRelease(rel.id).then(function(res) {
+          var detail = (res && res.release) || res || {};
+          var detailLinks = detail.deepLinks || detail.deep_links || {};
+          var newBcId = detailLinks.bc_album_id || "";
+          if (!newBcId) return;
+          var wrap = document.querySelector("#sheetPlayerWrap");
+          if (!wrap) return;
+          wrap.innerHTML = '<iframe style="border:0;width:100%;height:340px;border-radius:8px" ' +
+            'src="https://bandcamp.com/EmbeddedPlayer/album=' + esc(newBcId) +
+            '/size=large/bgcol=0d0d0f/linkcol=6366f1/tracklist=true/artwork=small/transparent=true/" ' +
+            'seamless></iframe>';
+          bindSheetPlayerEngagement(detail);
+        }).catch(function() {});
+      }, 0);
+    }
+
     // Set player dock metadata (mini-bar) without replacing the in-sheet player
     if (playerHTML && rel.id) {
       BR.player.cur = {
@@ -1069,21 +1098,40 @@
         return;
       }
       var cv = DATA.cover ? DATA.cover((rel.artistName || rel.artist_name) + rel.title + (rel.id || "")) : { bg: "var(--surface-2)", motif: "" };
-      BR.state.purchase.push({
-        id: "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-        artist: rel.artistName || rel.artist_name || "",
+      purchaseBtn.disabled = true;
+      window.API.addPurchaseItem({
+        releaseId: rel.id || null,
+        artistName: rel.artistName || rel.artist_name || "",
         title: rel.title,
-        cover: cv,
-        art: rel.coverUrl || null,
-        lane: "buy",
+        coverUrl: rel.coverUrl || null,
+        label: rel.label || null,
+        genre: rel.genre || null,
+        releaseDate: rel.releaseDate || rel.release_date || null,
         bandcampUrl: links.bandcamp || null,
         discogsUrl: links.discogs || null,
+      }).then(function(res) {
+        purchaseBtn.disabled = false;
+        if (res && (res.error === "free_limit_reached" || res.error === "purchase_limit_reached")) {
+          BR.showUpgradeModal && BR.showUpgradeModal("purchase");
+          return;
+        }
+        if (!res || !res.ok || !res.item) {
+          BR.toast("Error", (res && res.error) || "Could not add to purchase list", "err");
+          return;
+        }
+        var item = res.item;
+        item.cover = cv;
+        if (!BR.state.purchase.some(function(p) { return p.id === item.id; })) BR.state.purchase.push(item);
+        BR.persist();
+        BR.toast("Purchase list", esc(rel.title) + " added", "ok");
+        purchaseBtn.classList.add("on");
+        var span = purchaseBtn.querySelector("span");
+        if (span) span.textContent = "In purchase list";
+        BR.renderRail();
+      }).catch(function() {
+        purchaseBtn.disabled = false;
+        BR.toast("Error", "Could not add to purchase list", "err");
       });
-      BR.persist();
-      BR.toast("Purchase list", esc(rel.title) + " added", "ok");
-      purchaseBtn.classList.add("on");
-      var span = purchaseBtn.querySelector("span");
-      if (span) span.textContent = "In purchase list";
     };
 
     // Add to playlist queue

@@ -161,7 +161,14 @@
         return ids.map(function(id) {
           var rel = rels.find(function(r) { return r.id === id; });
           if (!rel) {
-            return '<div class="am-queue-unknown"><span>' + esc(id) + '</span></div>';
+            return '<div class="am-queue-card am-queue-card-unknown" data-queue-id="' + esc(id) + '">' +
+              '<div class="am-queue-art am-queue-art-placeholder" style="background:var(--surface-3);border-radius:6px"></div>' +
+              '<div class="am-queue-cap">' +
+                '<div class="a" style="color:var(--text-4);font-style:italic">Release not found</div>' +
+                '<div class="d" style="color:var(--text-4);font-size:10px">ID: ' + esc(String(id).slice(0, 8)) + '…</div>' +
+              '</div>' +
+              '<button class="am-queue-remove" title="Remove from queue">' + (IC.x || '×') + '</button>' +
+            '</div>';
           }
           var artist = rel.artistName || rel.artist_name || "";
           var title = rel.title || "";
@@ -306,42 +313,59 @@
       importBtn.textContent = "Importing…";
       importResult.style.display = "none";
       window.API.importFromApplePlaylist(pid).then(function(res) {
-        importBtn.disabled = false;
-        importBtn.textContent = "Import to purchase list";
         if (res.matches && res.matches.length > 0) {
           var newItems = 0;
-          var sub = (state.user && state.user.subscriptionStatus) || (state._profile && state._profile.subscriptionStatus) || "free";
+          var skipped = 0;
+          var limitHit = false;
+          var chain = Promise.resolve();
           res.matches.forEach(function(rel) {
-            var already = state.purchase.some(function(p) { return p.artist === rel.artistName && p.title === rel.title; });
-            if (already) return;
-            if (sub === "free" && state.purchase.length >= 10) {
-              // stop further adds on free limit; show once
-              if (newItems === 0) { BR.showUpgradeModal && BR.showUpgradeModal("purchase"); }
-              return;
-            }
-            state.purchase.push({
-              id: "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-              artist: rel.artistName || "",
-              title: rel.title || "",
-              cover: { bg: "var(--surface-2)", motif: "" },
-              art: rel.coverUrl || null,
-              lane: "buy",
-              bandcampUrl: (rel.deepLinks && rel.deepLinks.bandcamp) || null,
-              discogsUrl: (rel.deepLinks && rel.deepLinks.discogs) || null,
+            chain = chain.then(function() {
+              var already = state.purchase.some(function(p) { return p.artist === rel.artistName && p.title === rel.title; });
+              if (already || limitHit) { skipped++; return null; }
+              return window.API.addPurchaseItem({
+                releaseId: rel.id || null,
+                artistName: rel.artistName || "",
+                title: rel.title || "",
+                coverUrl: rel.coverUrl || null,
+                label: rel.label || null,
+                releaseDate: rel.releaseDate || null,
+                bandcampUrl: (rel.deepLinks && rel.deepLinks.bandcamp) || null,
+                discogsUrl: (rel.deepLinks && rel.deepLinks.discogs) || null,
+              }).then(function(addRes) {
+                if (addRes && (addRes.error === "free_limit_reached" || addRes.error === "purchase_limit_reached")) {
+                  limitHit = true;
+                  skipped++;
+                  return null;
+                }
+                if (!addRes || !addRes.ok || !addRes.item) { skipped++; return null; }
+                var item = addRes.item;
+                item.cover = { bg: "var(--surface-2)", motif: "" };
+                state.purchase.push(item);
+                newItems++;
+                return item;
+              });
             });
-            newItems++;
           });
-          BR.persist();
-          BR.renderRail();
-          importResult.style.display = "";
-          var msg = newItems + " new release" + (newItems === 1 ? "" : "s") + " added to your purchase list";
-          if (res.matches.length > newItems) msg += " (" + (res.matches.length - newItems) + " already there)";
-          importResult.innerHTML = '<span class="chip ok" style="margin-top:8px"><span class="dot"></span>' + esc(msg) + '</span>';
-          BR.toast("Purchase list", msg, "ok");
+          return chain.then(function() {
+            importBtn.disabled = false;
+            importBtn.textContent = "Import to purchase list";
+            BR.persist();
+            BR.renderRail();
+            importResult.style.display = "";
+            if (limitHit) BR.showUpgradeModal && BR.showUpgradeModal("purchase");
+            var msg = newItems + " new release" + (newItems === 1 ? "" : "s") + " added to your purchase list";
+            if (res.matches.length > newItems) msg += " (" + (res.matches.length - newItems) + " skipped or already there)";
+            importResult.innerHTML = '<span class="chip ok" style="margin-top:8px"><span class="dot"></span>' + esc(msg) + '</span>';
+            BR.toast("Purchase list", msg, "ok");
+          });
         } else if (res.matches) {
+          importBtn.disabled = false;
+          importBtn.textContent = "Import to purchase list";
           importResult.style.display = "";
           importResult.innerHTML = '<span class="chip" style="margin-top:8px;color:var(--text-3)">No matching releases found in BandRaven for those tracks.</span>';
         } else {
+          importBtn.disabled = false;
+          importBtn.textContent = "Import to purchase list";
           importResult.style.display = "";
           importResult.innerHTML = '<span class="chip" style="margin-top:8px;color:var(--err)">' + esc(res.error || "Import failed") + '</span>';
         }

@@ -127,6 +127,28 @@ export const libraryLabels = pgTable("library_labels", {
   index("idx_lbl_user").on(t.userId),
 ]);
 
+/* ══ purchase_items ═══════════════════════════ */
+export const purchaseItems = pgTable("purchase_items", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  releaseId: text("release_id").references(() => releases.id, { onDelete: "set null" }),
+  artistName: text("artist_name").notNull(),
+  title: text("title").notNull(),
+  artistNormalized: text("artist_normalized").notNull(),
+  titleNormalized: text("title_normalized").notNull(),
+  coverUrl: text("cover_url"),
+  label: text("label"),
+  genre: text("genre"),
+  releaseDate: text("release_date"),
+  bandcampUrl: text("bandcamp_url"),
+  discogsUrl: text("discogs_url"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("idx_purchase_user_release").on(t.userId, t.releaseId),
+  uniqueIndex("idx_purchase_user_title").on(t.userId, t.artistNormalized, t.titleNormalized),
+  index("idx_purchase_user").on(t.userId),
+]);
+
 /* ══ oauth_states (Apple Music OAuth, survives restarts) ═══ */
 export const oauthStates = pgTable("oauth_states", {
   state: text("state").primaryKey(),
