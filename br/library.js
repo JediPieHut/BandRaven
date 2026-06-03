@@ -15,7 +15,7 @@
     var pIcon = item.matchedProvider || item.matched_provider || "";
     var links = item.matchedLinks || item.matched_links || {};
     return '<div class="lib-row-wrap">' +
-      '<div class="lib-row" data-key="' + key + '" data-id="' + esc(item.id || "") + '">' +
+      '<div class="lib-row" data-key="' + key + '" data-id="' + esc(item.id || "") + '" data-status="' + esc(s) + '">' +
         '<span class="lib-check">' + IC.check + '</span>' +
         '<span class="lib-name">' + esc(item.name) +
           (item.matchedName || item.matched_name ? ' <span style="color:var(--text-3);font-size:11px">\u2192 ' + esc(item.matchedName || item.matched_name) + '</span>' : "") +
@@ -47,54 +47,77 @@
   }
 
   function colHTML(items, kind) {
-    if (!items || !items.length) return '<div class="lib-list" data-kind="' + kind + '"><div style="padding:24px;text-align:center;color:var(--text-4);font-size:13px">' + (kind === "artist" ? "Upload a playlist to get started" : "No labels yet") + '</div></div>';
+    if (!items || !items.length) {
+      return '<div class="lib-list" data-kind="' + kind + '">' +
+        '<div class="lib-empty-state">' +
+          '<p class="lib-empty-title">' + (kind === "artist" ? "No artists yet" : "No labels yet") + '</p>' +
+          '<p class="lib-empty-sub">' + (kind === "artist" ? "Upload a playlist or add artists manually above" : "Add labels to track releases by catalog") + '</p>' +
+        '</div>' +
+      '</div>';
+    }
     var dir = state._libSort || "az";
     var s = items.slice().sort(function(a, b) { var na = (a.name||"").toLowerCase(), nb = (b.name||"").toLowerCase(); return na < nb ? (dir==="za"?1:-1) : na > nb ? (dir==="za"?-1:1) : 0; });
     return '<div class="lib-list" data-kind="' + kind + '">' + s.map(function(it, i) { return rowHTML(it, kind + ":" + i); }).join("") + '</div>';
   }
 
+  function needsAttention(item) {
+    var s = item && (item.status || item.matchStatus || "unmatched");
+    return s !== "matched";
+  }
+
   BR.pages.library = {
     render: function() {
       var q = state._libQ || "";
-      var total = state.libArtists.length + state.libLabels.length;
+      var artistTotal = state.libArtists.length;
+      var labelTotal = state.libLabels.length;
+      var matchedCount = state.libArtists.filter(function(a) { return (a.status || a.matchStatus) === "matched"; }).length;
+      var needsCt = state.libArtists.concat(state.libLabels).filter(needsAttention).length;
+      var needsActive = state._libNeedsAttention ? " is-active" : "";
       return '<div class="wrap">' +
         '<div class="page-head">' +
-          '<div><p class="eyebrow">Your radar</p><h1>The <i>library</i></h1><p><span class="count" id="libCount">' + total + '</span> artists tracked</p></div>' +
+          '<div><p class="eyebrow">Your radar</p><h1>The <i>library</i></h1><p><span class="count" id="libCount">' + artistTotal + '</span> artists tracked &middot; <span class="lib-stat-accent" id="libMatchedCount">' + matchedCount + ' matched</span> &middot; <span id="libLabelSummary">' + labelTotal + ' labels</span></p></div>' +
         '</div>' +
-        '<div style="display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;margin-bottom:var(--s4)">' +
-          '<div class="search" style="width:220px"><span>' + IC.search + '</span><input class="input" id="libSearch" placeholder="Search artists" value="' + esc(q) + '" /><kbd>/</kbd></div>' +
-          '<div style="display:flex;align-items:center;gap:8px">' +
-            '<button class="btn btn-sm btn-primary" id="libSyncIdentities">' + IC.sync + ' Match identities</button>' +
-            '<label class="btn btn-sm" style="cursor:pointer" title="Accepts .txt, .m3u8 and .xml playlists">' + IC.plus + ' Upload playlist<input type="file" id="libUpload" accept=".txt,.m3u,.m3u8,.xml" style="display:none" /></label>' +
-            '<button class="btn btn-sm" id="libExport">' + (IC.download || '↓') + ' Export</button>' +
+        '<div class="lib-toolbar">' +
+          '<div class="lib-toolbar-left">' +
+            '<div class="search lib-toolbar-search"><span>' + IC.search + '</span><input class="input" id="libSearch" placeholder="Search artists   /" value="' + esc(q) + '" /><kbd>/</kbd></div>' +
+            '<button class="btn btn-sm btn-ghost lib-attention-toggle' + needsActive + '" id="libUnmatchedToggle">' + (state._libNeedsAttention ? IC.check : IC.info) + '<span class="lib-attention-label">Needs attention (<span id="libNeedsCt">' + needsCt + '</span>)</span></button>' +
           '</div>' +
-          '<label class="btn btn-sm" style="cursor:pointer;margin-left:4px" title="Upload your Shazam export">' + IC.play + ' Import from Shazam history<input type="file" id="libShazamUpload" accept=".csv,.txt" style="display:none" /></label>' +
-          '<span style="font-size:10.5px;font-family:var(--mono);letter-spacing:0.04em;color:var(--text-4);white-space:nowrap">.txt &middot; .m3u8 &middot; .xml</span>' +
-          '<div id="libMatchProgress" style="display:none;flex:1;max-width:400px;min-width:200px">' +
-            '<div style="display:flex;align-items:center;gap:10px">' +
-              '<span id="libMatchText" style="font-size:12px;color:var(--text-3);white-space:nowrap;min-width:130px">Matching…</span>' +
-              '<div style="flex:1;height:3px;background:var(--surface-4);border-radius:2px;overflow:hidden">' +
-                '<div id="libMatchBar" style="height:100%;background:var(--accent);width:0%;transition:width 0.5s var(--ease);border-radius:2px"></div>' +
-              '</div>' +
+          '<div class="lib-toolbar-right">' +
+            '<div class="lib-progress" id="libImportProgress" style="display:none">' +
+              '<span class="lib-progress-text" id="libImportText">Importing…</span>' +
+              '<div class="lib-prog-track"><div id="libImportBar" class="lib-prog-fill"></div></div>' +
             '</div>' +
+            '<div class="lib-progress" id="libMatchProgress" style="display:none">' +
+              '<span class="lib-progress-text" id="libMatchText">Matching…</span>' +
+              '<div class="lib-prog-track"><div id="libMatchBar" class="lib-prog-fill lib-prog-fill-accent"></div></div>' +
+            '</div>' +
+            '<button class="btn btn-sm btn-primary" id="libSyncIdentities">' + IC.sync + ' Match identities</button>' +
+            '<div class="lib-upload-wrap">' +
+              '<label class="btn btn-sm lib-upload-btn" title="Accepts .txt, .m3u8 and .xml playlists">' + IC.plus + ' Upload playlist<input type="file" id="libUpload" accept=".txt,.m3u,.m3u8,.xml" style="display:none" /></label>' +
+              '<span class="lib-upload-hint">.txt .m3u8 .xml</span>' +
+            '</div>' +
+            '<button class="btn btn-sm btn-ghost" id="libExportBtn">' + (IC.download || '↓') + ' Export</button>' +
           '</div>' +
         '</div>' +
+        '<div class="bulkbar" id="bulkbar"><span class="ct"><span id="bulkCt">0</span> selected</span><span class="sep"></span>' +
+          '<button class="btn btn-sm btn-danger" id="bulkDel">' + IC.trash + ' Delete</button>' +
+          '<button class="btn btn-sm btn-ghost" id="bulkClear">Clear selection</button></div>' +
         '<div class="lib-split">' +
-          '<div><div class="lib-col-head"><div><h2>Artists<span class="ct" id="libArtCt">' + state.libArtists.length + '</span></h2></div>' +
-            '<div style="display:flex;align-items:center;gap:6px">' +
-            '<input class="input" id="libAddArtistInput" placeholder="Add artist" style="width:120px;height:28px;font-size:11px;padding:0 6px" />' +
-            '<button class="btn btn-sm" id="libAddArtistBtn" style="font-size:14px;line-height:1;padding:0 6px">' + IC.plus + '</button>' +
-            '<button class="btn btn-sm btn-ghost" id="libSortArt" style="font-family:var(--mono);font-size:11px">' + (state._libSort === "za" ? "Z\u2192A" : "A\u2192Z") + '</button></div></div>' +
+          '<div><div class="lib-col-head"><div class="lib-col-title"><h2>Artists</h2><span class="ct" id="libArtCt">' + artistTotal + '</span></div>' +
+            '<button class="btn btn-sm btn-ghost lib-sort-btn" id="libSortArt">' + (state._libSort === "za" ? "Z\u2192A" : "A\u2192Z") + '</button></div>' +
+            '<div class="lib-add" data-kind="artist">' +
+              '<button class="lib-add-btn" id="libAddArtistBtn" title="Add artist">' + IC.plus + '</button>' +
+              '<div class="lib-add-input"><input class="input" id="libAddArtistInput" placeholder="Add an artist — press Enter" /></div>' +
+            '</div>' +
             colHTML(state.libArtists, "artist") + '</div>' +
-          '<div><div class="lib-col-head"><div><h2>Labels<span class="ct" id="libLblCt">' + state.libLabels.length + '</span></h2></div>' +
-            '<div style="display:flex;align-items:center;gap:6px">' +
-            '<input class="input" id="libAddLabelInput" placeholder="Search / Add to catalog…" style="width:120px;height:28px;font-size:11px;padding:0 6px" />' +
-            '<button class="btn btn-sm" id="libAddLabelBtn" style="font-size:14px;line-height:1;padding:0 6px">' + IC.plus + '</button></div></div>' +
+          '<div><div class="lib-col-head"><div class="lib-col-title"><h2>Labels</h2><span class="ct" id="libLblCt">' + labelTotal + '</span></div></div>' +
+            '<div class="lib-add" data-kind="label">' +
+              '<button class="lib-add-btn" id="libAddLabelBtn" title="Add label">' + IC.plus + '</button>' +
+              '<div class="lib-add-input"><input class="input" id="libAddLabelInput" placeholder="Add a label — press Enter" /></div>' +
+            '</div>' +
             colHTML(state.libLabels, "label") + '</div>' +
-        '</div></div>' +
-      '<div class="bulkbar" id="bulkbar"><span class="ct"><span id="bulkCt">0</span> selected</span><span class="sep"></span>' +
-        '<button class="btn btn-sm btn-danger" id="bulkDel">' + IC.trash + ' Delete</button>' +
-        '<button class="btn btn-sm btn-ghost" id="bulkClear">Clear</button></div>';
+        '</div>' +
+      '</div>';
     },
     init: function(node) {
       state.selected.clear();
@@ -105,7 +128,15 @@
 
       var s = $("#libSearch", node); if (s) s.oninput = function() { state._libQ = s.value; filterLists(node); };
       var sb = $("#libSortArt", node); if (sb) sb.onclick = function() { state._libSort = (state._libSort === "za") ? "az" : "za"; reRender(node); };
-      var exportBtn = $("#libExport", node);
+      var unmatched = $("#libUnmatchedToggle", node);
+      if (unmatched) unmatched.onclick = function() {
+        state._libNeedsAttention = !state._libNeedsAttention;
+        unmatched.classList.toggle("is-active", !!state._libNeedsAttention);
+        unmatched.innerHTML = (state._libNeedsAttention ? IC.check : IC.info) + '<span class="lib-attention-label">Needs attention (<span id="libNeedsCt">' + state.libArtists.concat(state.libLabels).filter(needsAttention).length + '</span>)</span>';
+        filterLists(node);
+      };
+
+      var exportBtn = $("#libExportBtn", node) || $("#libExport", node);
       if (exportBtn) exportBtn.onclick = function() {
         var lines = ["ARTISTS"];
         state.libArtists.forEach(function(a) { if (a && a.name) lines.push(a.name); });
@@ -396,19 +427,32 @@
     var ll = scope.querySelector('.lib-list[data-kind="label"]') || document.querySelector('.lib-list[data-kind="label"]');
     if (ll) ll.outerHTML = colHTML(state.libLabels, "label");
     bindRows(node); filterLists(node);
-    var artCt = document.querySelector("#libArtCt"); if (artCt) artCt.textContent = state.libArtists.length;
-    var lblCt = document.querySelector("#libLblCt"); if (lblCt) lblCt.textContent = state.libLabels.length;
-    var tot = document.querySelector("#libCount"); if (tot) tot.textContent = state.libArtists.length + state.libLabels.length;
+    updateLibrarySummary();
+  }
+
+  function updateLibrarySummary() {
+    var matchedCount = state.libArtists.filter(function(a) { return (a.status || a.matchStatus) === "matched"; }).length;
+    var needsCt = state.libArtists.concat(state.libLabels).filter(needsAttention).length;
+    var tot = document.querySelector("#libCount"); if (tot) tot.textContent = state.libArtists.length;
+    var matched = document.querySelector("#libMatchedCount"); if (matched) matched.textContent = matchedCount + " matched";
+    var labels = document.querySelector("#libLabelSummary"); if (labels) labels.textContent = state.libLabels.length + " labels";
+    var needs = document.querySelector("#libNeedsCt"); if (needs) needs.textContent = needsCt;
+    var sort = document.querySelector("#libSortArt"); if (sort) sort.textContent = state._libSort === "za" ? "Z\u2192A" : "A\u2192Z";
   }
 
   function filterLists(node) {
     var q = (state._libQ || "").toLowerCase();
+    var attentionOnly = !!state._libNeedsAttention;
     $$(".lib-row", node).forEach(function(r) {
       var n = (r.querySelector(".lib-name") || {}).textContent || "";
-      r.closest(".lib-row-wrap").style.display = (!q || n.toLowerCase().indexOf(q) >= 0) ? "" : "none";
+      var matchesText = !q || n.toLowerCase().indexOf(q) >= 0;
+      var matchesAttention = !attentionOnly || r.dataset.status !== "matched";
+      r.closest(".lib-row-wrap").style.display = (matchesText && matchesAttention) ? "" : "none";
     });
-    var artCt = document.querySelector("#libArtCt"); if (artCt) { var v = 0; $$(".lib-list[data-kind='artist'] .lib-row-wrap", node).forEach(function(w) { if (w.style.display !== "none") v++; }); artCt.textContent = (q ? v + "/" : "") + state.libArtists.length; }
-    var lblCt = document.querySelector("#libLblCt"); if (lblCt) { var lv = 0; $$(".lib-list[data-kind='label'] .lib-row-wrap", node).forEach(function(w) { if (w.style.display !== "none") lv++; }); lblCt.textContent = (q ? lv + "/" : "") + state.libLabels.length; }
+    var filtered = q || attentionOnly;
+    var artCt = document.querySelector("#libArtCt"); if (artCt) { var v = 0; $$(".lib-list[data-kind='artist'] .lib-row-wrap", node).forEach(function(w) { if (w.style.display !== "none") v++; }); artCt.textContent = (filtered ? v + "/" : "") + state.libArtists.length; }
+    var lblCt = document.querySelector("#libLblCt"); if (lblCt) { var lv = 0; $$(".lib-list[data-kind='label'] .lib-row-wrap", node).forEach(function(w) { if (w.style.display !== "none") lv++; }); lblCt.textContent = (filtered ? lv + "/" : "") + state.libLabels.length; }
+    updateLibrarySummary();
   }
 
   function listFor(k) { return k === "artist" ? state.libArtists : state.libLabels; }
@@ -446,6 +490,10 @@
     var ai = node.querySelector("#libAddArtistInput");
     var ab = node.querySelector("#libAddArtistBtn");
     if (ai && ab) {
+      var openArtistAdd = function() {
+        var wrap = ai.closest(".lib-add");
+        if (wrap) wrap.classList.add("open");
+      };
       var addA = function() {
         var n = ai.value.trim();
         if (!n || state.libArtists.some(function(i) { return normName(i.name) === normName(n); })) {
@@ -464,11 +512,20 @@
           BR.toast("Artist added", n, "ok"); loadFromAPI(node);
         }).catch(function() { BR.toast("Error", "Could not add " + n, "err"); });
       };
-      ab.onclick = addA; ai.onkeydown = function(e) { if (e.key === "Enter") addA(); };
+      ab.onclick = function() {
+        if (!ai.value.trim()) { openArtistAdd(); setTimeout(function() { ai.focus(); }, 0); return; }
+        addA();
+      };
+      ai.onfocus = openArtistAdd;
+      ai.onkeydown = function(e) { if (e.key === "Enter") addA(); };
     }
     var li = node.querySelector("#libAddLabelInput");
     var lb = node.querySelector("#libAddLabelBtn");
     if (li && lb) {
+      var openLabelAdd = function() {
+        var wrap = li.closest(".lib-add");
+        if (wrap) wrap.classList.add("open");
+      };
       var addL = function() {
         var n = li.value.trim();
         if (!n || state.libLabels.some(function(i) { return normName(i.name) === normName(n); })) {
@@ -490,7 +547,12 @@
           });
         }).catch(function() { BR.toast("Error", "Could not add " + n, "err"); });
       };
-      lb.onclick = addL; li.onkeydown = function(e) { if (e.key === "Enter") addL(); };
+      lb.onclick = function() {
+        if (!li.value.trim()) { openLabelAdd(); setTimeout(function() { li.focus(); }, 0); return; }
+        addL();
+      };
+      li.onfocus = openLabelAdd;
+      li.onkeydown = function(e) { if (e.key === "Enter") addL(); };
     }
   } 
   function esc(str) { if (!str) return ""; return str.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
