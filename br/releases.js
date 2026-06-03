@@ -922,9 +922,12 @@
       '</button>' +
     '</div>';
 
-    // Tracklist
+    var hasBandcampMatch = !!(bandcampUrl || bcAlbumId);
+
+    // Tracklist previews are Apple/iTunes-backed; hide them when Bandcamp wins
+    // the player slot so the Bandcamp embed remains the only in-card player.
     var tracksHTML = "";
-    if (rel.tracks && rel.tracks.length) {
+    if (!hasBandcampMatch && rel.tracks && rel.tracks.length) {
       tracksHTML = '<div class="tracklist">' +
         rel.tracks.map(function(t, i) {
           var hasPreview = t.previewUrl;

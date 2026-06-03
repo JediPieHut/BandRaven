@@ -13,6 +13,7 @@ import type { HonoVariables } from "./types.js";
 import { migrate } from "./db/migrate.js";
 import { authRoutes } from "./routes/auth.js";
 import { libraryRoutes } from "./routes/library.js";
+import { eventsRoutes } from "./routes/events.js";
 import { sessionMiddleware } from "./middleware/session.js";
 import { checkRate } from "./utils/rateLimit.js";
 import { sendPasswordReset, sendWeeklyDigest } from "./utils/email.js";
@@ -206,8 +207,10 @@ app.get("/auth/apple/callback", async (c) => {
 // Protected routes
 app.use("/me/*", sessionMiddleware);
 app.use("/library/*", sessionMiddleware);
+app.use("/events/*", sessionMiddleware);
 app.use("/admin/*", sessionMiddleware);
 app.route("/", libraryRoutes);
+app.route("/", eventsRoutes);
 
 function requireAdmin(c: Context<{ Variables: HonoVariables }>): boolean {
   const user = c.var.user;
