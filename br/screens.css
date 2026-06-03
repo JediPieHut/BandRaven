@@ -656,9 +656,12 @@
 .rel-header-sep { width: 1px; height: 20px; background: var(--line-2); flex-shrink: 0; }
 .rel-header-search { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2); min-width: 0; }
 .rel-header-search svg { width: 16px; height: 16px; color: var(--text-3); flex-shrink: 0; }
-.rel-header-search input { background: transparent; border: none; outline: none; font-family: var(--mono); font-size: 12px; color: var(--text); width: 180px; }
+.rel-header-search input { background: transparent; border: none; outline: none; font-family: var(--mono); font-size: 12px; color: var(--text); width: 230px; }
 .rel-header-search input::placeholder { color: var(--text-4); }
 .rel-header-right { display: flex; align-items: center; gap: var(--s2); flex-shrink: 0; }
+.rel-add-from-search { display: inline-flex; align-items: center; gap: var(--s1); white-space: nowrap; font-size: 11px; }
+.rel-add-from-search svg { width: 14px; height: 14px; }
+.rel-add-from-search[hidden] { display: none; }
 @media (max-width: 660px) { .rel-header { flex-wrap: wrap; } .rel-header-left { flex-wrap: wrap; } }
 
 /* ── toolbar ────────────────────────────── */

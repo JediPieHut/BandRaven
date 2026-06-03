@@ -10,8 +10,8 @@
     var inp = node && node.querySelector("#relSearch");
     if (!btn || !inp) return;
     var tab = state.relTab || "artists";
-    btn.textContent = tab === "labels" ? "+ Add Label" : "+ Add Artist";
-    btn.style.display = inp.value.trim() ? "" : "none";
+    btn.innerHTML = IC.plus + '<span>' + (tab === "labels" ? "Add label to catalog" : "Add artist to catalog") + '</span>';
+    btn.hidden = !inp.value.trim();
   }
 
   /* ── artwork ─────────────────────────────────── */
@@ -330,10 +330,10 @@
               '<div class="rel-header-sep"></div>' +
               '<div class="rel-header-search">' +
                 '<span>' + IC.search + '</span>' +
-                '<input class="input" id="relSearch" placeholder="Search catalog..." />' +
+                '<input class="input" id="relSearch" placeholder="Search / Add to catalog..." aria-label="Search releases or add to catalog" />' +
               '</div>' +
             '</div>' +
-            '<div class="rel-header-right"><button class="btn btn-sm btn-ghost" id="relAddFromSearch" style="display:none;white-space:nowrap;font-size:11px"> + Add</button>' +
+            '<div class="rel-header-right"><button class="btn btn-sm btn-ghost rel-add-from-search" id="relAddFromSearch" hidden></button>' +
               '<button class="btn btn-primary btn-sm" id="relSyncBtn">' +
                 '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
                 '<span class="sync-label">Check for new music</span>' +
