@@ -32,6 +32,31 @@
       return btoa(str).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     }
 
+    function base64UrlToArrayBuffer(base64url) {
+      if (!base64url) return new ArrayBuffer(0);
+      var b64 = base64url.replace(/-/g, "+").replace(/_/g, "/");
+      while (b64.length % 4) b64 += "=";
+      var str = atob(b64);
+      var buf = new ArrayBuffer(str.length);
+      var view = new Uint8Array(buf);
+      for (var i = 0; i < str.length; i++) view[i] = str.charCodeAt(i);
+      return buf;
+    }
+
+    function prepareAuthenticationOptions(opts) {
+      var publicKey = Object.assign({}, opts);
+      publicKey.challenge = base64UrlToArrayBuffer(publicKey.challenge);
+      if (publicKey.allowCredentials) {
+        publicKey.allowCredentials = publicKey.allowCredentials.map(function(c) {
+          return Object.assign({}, c, {
+            id: base64UrlToArrayBuffer(c.id),
+            type: c.type || "public-key"
+          });
+        });
+      }
+      return publicKey;
+    }
+
     function draw() {
       if (forgotMode) { drawForgot(); return; }
       a.innerHTML = `
@@ -265,9 +290,11 @@
         pkBtn.disabled = true; pkBtn.textContent = "Waiting for passkey…";
         var errEl = $("#authErr");
         errEl.classList.remove("show");
+        var challenge = "";
         window.API.getPasskeyAuthOptions().then(function(opts) {
           if (!opts || !opts.challenge) throw new Error("bad options");
-          return navigator.credentials.get({ publicKey: opts });
+          challenge = opts.challenge;
+          return navigator.credentials.get({ publicKey: prepareAuthenticationOptions(opts) });
         }).then(function(assertion) {
           if (!assertion) throw new Error("no assertion");
           var payload = {
@@ -282,7 +309,7 @@
             type: assertion.type,
             clientExtensionResults: assertion.getClientExtensionResults ? assertion.getClientExtensionResults() : {}
           };
-          return window.API.verifyPasskey(payload, opts.challenge);
+          return window.API.verifyPasskey(payload, challenge);
         }).then(function(res) {
           if (res.ok) {
             requires2FA = false; pendingEmail = ""; pendingPass = "";

@@ -497,6 +497,25 @@
     return buf;
   }
 
+  function prepareRegistrationOptions(opts) {
+    var publicKey = Object.assign({}, opts);
+    publicKey.challenge = base64UrlToArrayBuffer(publicKey.challenge);
+    if (publicKey.user && typeof publicKey.user.id === 'string') {
+      publicKey.user = Object.assign({}, publicKey.user, {
+        id: base64UrlToArrayBuffer(publicKey.user.id)
+      });
+    }
+    if (publicKey.excludeCredentials) {
+      publicKey.excludeCredentials = publicKey.excludeCredentials.map(function(c) {
+        return Object.assign({}, c, {
+          id: base64UrlToArrayBuffer(c.id),
+          type: c.type || 'public-key'
+        });
+      });
+    }
+    return publicKey;
+  }
+
   function loadPasskeys(node) {
     window.API.getPasskeys().then(function(res) {
       state._passkeys = res.passkeys || [];
@@ -593,14 +612,7 @@
       addPkBtn.disabled = true; addPkBtn.textContent = 'Adding…';
       window.API.getPasskeyRegisterChallenge().then(function(opts) {
         if (!opts || !opts.challenge) throw new Error('bad challenge');
-        var publicKey = Object.assign({}, opts);
-        // ensure ArrayBuffers for the lib expectations in browser
-        if (publicKey.excludeCredentials) {
-          publicKey.excludeCredentials = publicKey.excludeCredentials.map(function(c) {
-            return { id: base64UrlToArrayBuffer(c.id), type: 'public-key', transports: c.transports };
-          });
-        }
-        return navigator.credentials.create({ publicKey: publicKey });
+        return navigator.credentials.create({ publicKey: prepareRegistrationOptions(opts) });
       }).then(function(cred) {
         if (!cred) throw new Error('no credential');
         var payload = {
