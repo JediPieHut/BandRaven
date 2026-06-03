@@ -710,7 +710,12 @@
         inp.value = "";
         btn.disabled = false;
         refreshAddButton(node);
-        if (res.added > 0) return syncMatchedArtist(q, node);
+        if (res.added > 0) {
+          return syncMatchedArtist(q, node).then(function(syncRes) {
+            if (syncRes && syncRes.matched) doSync(node);
+            return syncRes;
+          });
+        }
         BR.toast("Already in library", q, "");
         return null;
       });
