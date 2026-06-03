@@ -158,7 +158,7 @@
     var inp = node && node.querySelector("#relSearch");
     if (!btn || !inp) return;
     var tab = state.relTab || "artists";
-    btn.innerHTML = IC.plus + '<span>' + (tab === "labels" ? "Add label to library" : "Add artist to library") + '</span>';
+    btn.innerHTML = IC.plus + '<span>Add to Library</span>';
     btn.hidden = !inp.value.trim();
   }
 
@@ -253,7 +253,7 @@
   function emptyHTML() {
     return '<div class="rel-empty">' +
       '<div class="radar"><svg viewBox="0 0 180 180" fill="none"><circle cx="90" cy="90" r="78" stroke="var(--line-2)"/><circle cx="90" cy="90" r="52" stroke="var(--line)"/><circle cx="90" cy="90" r="26" stroke="var(--line)"/><line x1="90" y1="90" x2="90" y2="12" stroke="var(--line-2)"/><line x1="90" y1="90" x2="168" y2="90" stroke="var(--line-2)"/><g class="sweep"><path d="M90 90 L90 12 A78 78 0 0 1 158 52 Z" fill="url(#rg)"/></g><circle class="ping" cx="128" cy="58" r="2" fill="var(--accent)"/><defs><radialGradient id="rg" cx="90" cy="90" r="78" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="var(--accent)" stop-opacity="0.35"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></radialGradient></defs></svg></div>' +
-      '<h2>All quiet.</h2><p>Choose Artists or Labels above, type a name in the search bar, then click Add artist to library or Add label to library. After you add something to follow, use Check for new music.</p></div>';
+      '<h2>All quiet.</h2><p>Select the Artists or Labels tab, type a name in the search bar, and click Add to library. Once you\'ve added some, hit Check for new music to fetch their latest releases.</p></div>';
   }
 
   function monthSepHTML(k, count, isFirst) {
