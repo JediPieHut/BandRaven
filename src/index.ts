@@ -7,7 +7,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { serve } from "@hono/node-server";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import type { Context } from "hono";
 import type { HonoVariables } from "./types.js";
 import { migrate } from "./db/migrate.js";
@@ -1354,10 +1354,27 @@ app.post("/admin/digest", async (c) => {
 // Serve frontend SPA
 const publicDir = resolve(__dirname, "..");
 app.use("/br/*", serveStatic({ root: publicDir }));
+
+// Append a per-file version query to local br/*.js and br/*.css references so a
+// changed asset is always re-fetched by the browser (these are served with no
+// cache headers, so without this an updated file can be masked by a stale copy
+// cached from a previous visit). The query is the file's mtime — unchanged
+// files keep the same URL and stay cached.
+function versionAssets(html: string): string {
+  return html.replace(/(src|href)="(br\/[^"?]+\.(?:js|css))"/g, (match, attr, file) => {
+    try {
+      const v = Math.floor(statSync(resolve(publicDir, file)).mtimeMs);
+      return `${attr}="${file}?v=${v}"`;
+    } catch {
+      return match;
+    }
+  });
+}
+
 app.get("/app", (c) => c.redirect("/app.html"));
 app.get("/app.html", (c) => {
   const path = resolve(publicDir, "BandRaven.html");
-  const html = readFileSync(path, "utf-8");
+  const html = versionAssets(readFileSync(path, "utf-8"));
   return c.html(html);
 });
 app.get("/", (c) => {
