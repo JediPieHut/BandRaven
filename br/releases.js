@@ -591,6 +591,13 @@
           sep.style.display = hasVisible ? "" : "none";
         });
       };
+      if (search) search.onkeydown = function(e) {
+        if (e.key !== "Enter") return;
+        var addBtn = node.querySelector("#relAddFromSearch");
+        if (!addBtn || addBtn.disabled || !search.value.trim()) return;
+        e.preventDefault();
+        addFromSearch(node, addBtn);
+      };
 
       var addBtn = node.querySelector("#relAddFromSearch");
       if (addBtn) addBtn.onclick = function() { addFromSearch(node, addBtn); };
