@@ -5,12 +5,59 @@
   var liveReleases = [];
   var sheetAudio = null; // module-scoped so playback survives sheet swaps
   function normName(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim(); }
+  function normReleaseTitle(s) { return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, ""); }
+  function releaseLinks(rel) { return (rel && (rel.deepLinks || rel.deep_links)) || {}; }
+  function releaseDedupeKey(rel) {
+    var links = releaseLinks(rel);
+    if (links.bc_album_id) return "bc:" + links.bc_album_id;
+    if (links.bandcamp) return "bcurl:" + String(links.bandcamp).toLowerCase().split("?")[0].replace(/\/$/, "");
+    var artist = normName(rel.artistName || rel.artist_name || "");
+    var title = normReleaseTitle(rel.title || "");
+    var date = String(rel.releaseDate || rel.release_date || "").slice(0, 10);
+    if (artist && title) return "name:" + artist + ":" + title + ":" + date;
+    return "title:" + title + ":" + date;
+  }
+  function releaseMergeScore(rel) {
+    var links = releaseLinks(rel);
+    return (links.bandcamp ? 8 : 0) + (links.bc_album_id ? 3 : 0) + (rel.artistId || rel.artist_id ? 4 : 0) +
+      (rel.coverUrl || rel.cover_url ? 2 : 0) + (Array.isArray(rel.tracks) && rel.tracks.length ? 1 : 0) + (links.apple_music ? 1 : 0);
+  }
+  function mergeReleaseRows(a, b, labelName) {
+    var base = releaseMergeScore(b) > releaseMergeScore(a) ? b : a;
+    var other = base === a ? b : a;
+    var links = Object.assign({}, releaseLinks(other), releaseLinks(base));
+    var merged = Object.assign({}, other, base, {
+      artistId: base.artistId || base.artist_id || other.artistId || other.artist_id,
+      artistName: base.artistName || base.artist_name || other.artistName || other.artist_name,
+      releaseDate: base.releaseDate || base.release_date || other.releaseDate || other.release_date,
+      releaseType: base.releaseType || base.release_type || other.releaseType || other.release_type,
+      source: links.bandcamp ? "bandcamp" : (base.source || other.source),
+      coverUrl: base.coverUrl || base.cover_url || other.coverUrl || other.cover_url,
+      label: labelName || base.label || other.label,
+      genre: base.genre || other.genre,
+      deepLinks: links,
+      deep_links: links,
+      tracks: (Array.isArray(base.tracks) && base.tracks.length) ? base.tracks : other.tracks,
+      amEmbedUrl: base.amEmbedUrl || base.am_embed_url || other.amEmbedUrl || other.am_embed_url,
+      isNew: !!(base.isNew || base.is_new || other.isNew || other.is_new),
+    });
+    return merged;
+  }
+  function dedupeReleaseRows(rows, labelName) {
+    var byKey = new Map();
+    (rows || []).forEach(function(r) {
+      var key = releaseDedupeKey(r);
+      var existing = byKey.get(key);
+      byKey.set(key, existing ? mergeReleaseRows(existing, r, labelName) : Object.assign({}, r, { label: labelName || r.label }));
+    });
+    return Array.from(byKey.values());
+  }
   function refreshAddButton(node) {
     var btn = node && node.querySelector("#relAddFromSearch");
     var inp = node && node.querySelector("#relSearch");
     if (!btn || !inp) return;
     var tab = state.relTab || "artists";
-    btn.innerHTML = IC.plus + '<span>' + (tab === "labels" ? "Add label to catalog" : "Add artist to catalog") + '</span>';
+    btn.innerHTML = IC.plus + '<span>' + (tab === "labels" ? "Add label to library" : "Add artist to library") + '</span>';
     btn.hidden = !inp.value.trim();
   }
 
@@ -105,8 +152,7 @@
   function emptyHTML() {
     return '<div class="rel-empty">' +
       '<div class="radar"><svg viewBox="0 0 180 180" fill="none"><circle cx="90" cy="90" r="78" stroke="var(--line-2)"/><circle cx="90" cy="90" r="52" stroke="var(--line)"/><circle cx="90" cy="90" r="26" stroke="var(--line)"/><line x1="90" y1="90" x2="90" y2="12" stroke="var(--line-2)"/><line x1="90" y1="90" x2="168" y2="90" stroke="var(--line-2)"/><g class="sweep"><path d="M90 90 L90 12 A78 78 0 0 1 158 52 Z" fill="url(#rg)"/></g><circle class="ping" cx="128" cy="58" r="2" fill="var(--accent)"/><defs><radialGradient id="rg" cx="90" cy="90" r="78" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="var(--accent)" stop-opacity="0.35"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></radialGradient></defs></svg></div>' +
-      '<h2>All quiet.</h2><p>No releases found. Add artists to your library, match their identities, then hit sync.</p>' +
-      '<button class="btn btn-primary btn-lg" id="emptySync">Check for new music</button></div>';
+      '<h2>All quiet.</h2><p>Start by typing an artist or label in the search bar above, then choose Add artist to library or Add label to library. Once your library has something to follow, use Check for new music.</p></div>';
   }
 
   function monthSepHTML(k, count, isFirst) {
@@ -236,6 +282,7 @@
   function renderLabelReleases(label, labelReleases, node, fetchedMsg) {
     var grid = node.querySelector("#labelsGrid");
     if (!grid) return;
+    labelReleases = dedupeReleaseRows(labelReleases, label.name);
     liveLabelReleases = labelReleases;
 
     var filtered = labelReleases.filter(function(r) {

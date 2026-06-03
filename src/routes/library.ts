@@ -10,6 +10,7 @@ import type { InferSelectModel } from "drizzle-orm";
 
 type WatchlistArtistRow = InferSelectModel<typeof watchlistArtists>;
 type LibraryLabelRow = InferSelectModel<typeof libraryLabels>;
+type ReleaseRow = InferSelectModel<typeof releases>;
 import { getPlan, releasesQueryLimit } from "../utils/plans.js";
 import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, searchDiscogsLabels, fetchBandcampBandDiscography, UA, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
@@ -937,6 +938,69 @@ function normTitle(s: string): string {
   return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
 }
 
+function normalizeReleaseUrl(url: string): string {
+  return url.toLowerCase().split("?")[0]?.replace(/\/$/, "") || "";
+}
+
+function releaseDedupeKey(row: Pick<ReleaseRow, "artistName" | "title" | "releaseDate" | "deepLinks">): string {
+  const links = (row.deepLinks as Record<string, string>) || {};
+  if (links.bc_album_id) return `bc:${links.bc_album_id}`;
+  if (links.bandcamp) return `bcurl:${normalizeReleaseUrl(links.bandcamp)}`;
+  const artist = normalizedName(row.artistName || "");
+  const title = normTitle(row.title || "");
+  const date = (row.releaseDate || "").slice(0, 10);
+  if (artist && title) return `name:${artist}:${title}:${date}`;
+  return `title:${title}:${date}`;
+}
+
+function releaseMergeScore(row: ReleaseRow): number {
+  const links = (row.deepLinks as Record<string, string>) || {};
+  return (links.bandcamp ? 8 : 0)
+    + (links.bc_album_id ? 3 : 0)
+    + (row.artistId ? 4 : 0)
+    + (row.coverUrl ? 2 : 0)
+    + (Array.isArray(row.tracks) && row.tracks.length > 0 ? 1 : 0)
+    + (links.apple_music ? 1 : 0);
+}
+
+function mergeReleaseRows(a: ReleaseRow, b: ReleaseRow, labelName?: string): ReleaseRow {
+  const base = releaseMergeScore(b) > releaseMergeScore(a) ? b : a;
+  const other = base === a ? b : a;
+  const baseLinks = (base.deepLinks as Record<string, string>) || {};
+  const otherLinks = (other.deepLinks as Record<string, string>) || {};
+  const links = { ...otherLinks, ...baseLinks };
+  return {
+    ...base,
+    artistId: base.artistId || other.artistId,
+    artistName: base.artistName || other.artistName,
+    title: base.title || other.title,
+    releaseDate: base.releaseDate || other.releaseDate,
+    releaseType: base.releaseType || other.releaseType,
+    source: links.bandcamp ? "bandcamp" : base.source || other.source,
+    coverUrl: base.coverUrl || other.coverUrl,
+    label: labelName || base.label || other.label,
+    genre: base.genre || other.genre,
+    deepLinks: links,
+    tracks: (Array.isArray(base.tracks) && base.tracks.length > 0) ? base.tracks : other.tracks,
+    amEmbedUrl: base.amEmbedUrl || other.amEmbedUrl,
+    isNew: Boolean(base.isNew || other.isNew),
+  };
+}
+
+function dedupeReleaseRows(rows: ReleaseRow[], labelName?: string): ReleaseRow[] {
+  const byKey = new Map<string, ReleaseRow>();
+  for (const row of rows) {
+    const key = releaseDedupeKey(row);
+    const existing = byKey.get(key);
+    byKey.set(key, existing ? mergeReleaseRows(existing, row, labelName) : { ...row, label: labelName || row.label });
+  }
+  return Array.from(byKey.values()).sort((a, b) => {
+    const ad = a.releaseDate || "";
+    const bd = b.releaseDate || "";
+    return ad < bd ? 1 : ad > bd ? -1 : 0;
+  });
+}
+
 async function processReleases(userId: string, artists: WatchlistArtistRow[], monthsBack: number = DEFAULT_MONTHS_BACK) {
   setProgress(userId, { phase: "searching", done: 0, current: "", sources: "", startedAt: Date.now(), added: 0, artTotal: 0, artDone: 0 });
   let addedCount = 0;
@@ -1266,7 +1330,7 @@ library.get("/library/labels/:id/releases", async (c) => {
     .where(and(eq(releases.userId, userId), eq(releases.label, label.name), eq(releases.dismissed, false)))
     .orderBy(desc(releases.releaseDate))
     .limit(200);
-  return c.json({ releases: rows, label: label });
+  return c.json({ releases: dedupeReleaseRows(rows, label.name), label: label });
 });
 
 export { library as libraryRoutes };
