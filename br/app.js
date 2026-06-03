@@ -60,7 +60,7 @@ window.BR = (function () {
     },
     init: function(node) {
       var cta = node.querySelector("#upgradeCta");
-      if (cta) cta.onclick = function() { BR.startCheckout && BR.startCheckout(); };
+      if (cta) cta.onclick = function() { BR.startCheckout && BR.startCheckout(cta); };
     }
   };
 
@@ -533,13 +533,30 @@ window.BR = (function () {
   }
 
   /* ── shared checkout + upgrade modal (contextual for limits) ───────────── */
-  function startCheckout() {
+  function startCheckout(button) {
     if (!window.API || !window.API.startCheckout) return Promise.reject(new Error("checkout unavailable"));
+    var originalText = button ? button.textContent : "";
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Opening checkout...";
+    }
+    function resetButton() {
+      if (!button) return;
+      button.disabled = false;
+      button.textContent = originalText || "Subscribe - $6 / month";
+    }
     return window.API.startCheckout().then(function(res) {
       if (res && res.url) {
         window.location.href = res.url;
+        return res;
       }
+      resetButton();
+      BR.toast("Checkout unavailable", (res && res.error) || "Could not start checkout", "err");
       return res;
+    }).catch(function(err) {
+      resetButton();
+      BR.toast("Checkout unavailable", (err && err.message) || "Could not start checkout", "err");
+      return { ok: false, error: (err && err.message) || "Could not start checkout" };
     });
   }
 
@@ -563,7 +580,7 @@ window.BR = (function () {
     BR.openSheet(html);
     setTimeout(function() {
       var c = document.getElementById("upCta");
-      if (c) c.onclick = function() { BR.closeSheet(); BR.startCheckout && BR.startCheckout(); };
+      if (c) c.onclick = function() { BR.startCheckout && BR.startCheckout(c); };
       var l = document.getElementById("upToPage");
       if (l) l.onclick = function(e) { e.preventDefault(); BR.closeSheet(); BR.goTo("upgrade"); };
     }, 10);

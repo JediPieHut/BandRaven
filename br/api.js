@@ -360,7 +360,13 @@ window.API = {
   },
   startCheckout: function() {
     return fetch("/me/billing/checkout", { method: "POST", credentials: "same-origin" })
-      .then(function(r) { return r.json(); });
+      .then(function(r) {
+        return r.json().then(function(data) {
+          return Object.assign({ ok: r.ok, statusCode: r.status }, data);
+        }).catch(function() {
+          return { ok: r.ok, statusCode: r.status, error: r.ok ? "" : "Could not start checkout" };
+        });
+      });
   },
   openPortal: function() {
     return fetch("/me/billing/portal", { method: "POST", credentials: "same-origin" })
