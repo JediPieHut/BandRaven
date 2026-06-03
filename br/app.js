@@ -297,6 +297,9 @@ window.BR = (function () {
       var e = this.els(); if (!e.dock) return;
       this.expanded = !!(on && this.cur);
       e.dock.classList.toggle("expanded", this.expanded);
+      // Reserve space in the open release sheet so its (short, tracklist-free) content
+      // clears the bottom-pinned dock player. See .dock-expanded .sheet-footer in CSS.
+      document.body.classList.toggle("dock-expanded", this.expanded);
       this.updateToggle();
       var body = document.querySelector("#sheet .sheet-body");
       var self = this;
@@ -342,6 +345,7 @@ window.BR = (function () {
       this._clearRows();
       e.embed.innerHTML = "";
       e.dock.classList.remove("show", "expanded", "playing", "has-embed", "kind-embed", "kind-preview");
+      document.body.classList.remove("dock-expanded");
       e.dock.setAttribute("aria-hidden", "true");
       var body = document.querySelector("#sheet .sheet-body");
       if (body) body.style.paddingBottom = "";

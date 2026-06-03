@@ -730,56 +730,114 @@
     BR.showUpgradeModal && BR.showUpgradeModal(kind || "artist");
   }
 
-  function captureEngagedSheetPlayer() {
-    if (!BR.player) return;
-    var iframe = document.querySelector("#sheetPlayerWrap iframe");
-    var embed = document.querySelector("#pdockEmbed");
-    if (!iframe || !embed || embed.contains(iframe)) return;
-    var relId = BR.player.openSheetId || (BR.player.cur && BR.player.cur.id) || "";
-    if (!BR.player.cur || BR.player.cur.kind !== "embed") {
-      var current = liveReleases.find(function(r) { return r.id === relId; })
-             || liveLabelReleases.find(function(r) { return r.id === relId; });
-      if (current) {
-        BR.player.cur = {
-          id: current.id, kind: "embed",
-          artist: current.artistName || current.artist_name || "",
-          title: current.title || "",
-          cover: current.coverUrl || current.cover_url || null,
-          track: "",
-        };
-        BR.player.renderMeta();
-      }
-    }
-    embed.innerHTML = "";
-    embed.appendChild(iframe);
-    if (BR.player.engaged) BR.player.show();
+  /* ── persistent-dock player helpers ─────────────────────────────────────
+     The live Bandcamp/Apple <iframe> lives ONLY in the dock (#pdockEmbed),
+     created via BR.player.showEmbed and never reparented (reparenting reloads
+     an iframe and kills playback). Opening a card just reflects player state;
+     it never stops audio. Playback changes only on explicit user action. */
+
+  function bandcampEmbedHTML(bcId) {
+    return '<iframe style="border:0;width:100%;height:340px;border-radius:8px" ' +
+      'src="https://bandcamp.com/EmbeddedPlayer/album=' + esc(bcId) +
+      '/size=large/bgcol=0d0d0f/linkcol=6366f1/tracklist=true/artwork=small/transparent=true/" ' +
+      'seamless></iframe>';
   }
 
-  function bindSheetPlayerEngagement(rel) {
+  function appleEmbedHTML(embedUrl) {
+    return '<iframe allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" ' +
+      'frameborder="0" height="450" ' +
+      'style="width:100%;overflow:hidden;border-radius:10px" ' +
+      'sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation" ' +
+      'src="' + esc(embedUrl) + '"></iframe>';
+  }
+
+  // Reflect the current player in the dock for the open card, without changing playback.
+  // Expanded (pinned as the card footer) only when this very card is the active embed;
+  // otherwise the dock stays as the floating mini-bar, or hidden when nothing plays.
+  function syncDockForOpenCard(id) {
+    var pd = document.getElementById("playerDock");
+    if (!pd || !BR.player) return;
+    var cur = BR.player.cur;
+    if (!cur) { pd.classList.add("sheet-hidden"); return; }
+    pd.classList.remove("sheet-hidden");
+    BR.player.show();
+    BR.player.setExpanded(cur.kind === "embed" && cur.id === id);
+  }
+
+  function nowPlayingHint() {
+    return '<div class="sheet-now-playing">' + (IC.play || "") + ' Playing below</div>';
+  }
+
+  function setSheetPlayerWrap(html, compact) {
     var wrap = document.querySelector("#sheetPlayerWrap");
-    if (!wrap || !wrap.querySelector("iframe")) return;
-    var onBlur = function() {
-      setTimeout(function() {
-        if (!wrap.isConnected || !wrap.contains(document.activeElement)) return;
-        var embed = document.querySelector("#pdockEmbed");
-        if (embed && !embed.contains(document.activeElement)) embed.innerHTML = "";
-        if (BR.player._stopAudio) BR.player._stopAudio();
-        BR.player.cur = {
-          id: rel.id, kind: "embed",
-          artist: rel.artistName || rel.artist_name || "",
-          title: rel.title || "",
-          cover: rel.coverUrl || rel.cover_url || null,
-          track: "",
-        };
-        BR.player.engaged = true;
-        BR.player.playing = true;
-        BR.player.renderMeta();
-        BR.player.setPlaying(true);
-        BR.player.show();
-        window.removeEventListener("blur", onBlur);
-      }, 0);
+    if (!wrap) return null;
+    wrap.innerHTML = html || "";
+    wrap.classList.toggle("compact", !!compact);
+    return wrap;
+  }
+
+  // Load an embed into the dock as the result of an explicit user play (or idle auto-load).
+  function playEmbedInDock(rel, embedHTML, engaged) {
+    BR.player.showEmbed(rel, embedHTML);
+    if (engaged) BR.player.engaged = true;
+    BR.player.setExpanded(true);
+    setSheetPlayerWrap(nowPlayingHint(), true);
+  }
+
+  // Resolve a Bandcamp bc_album_id lazily, then load it into the dock. `engaged` marks
+  // an explicit user play; without it this is an idle auto-load that must not clobber
+  // anything that started playing in the meantime.
+  function resolveAndLoadEmbed(rel, engaged) {
+    if (!rel || !rel.id || !window.API || !window.API.getRelease) return;
+    if (engaged) setSheetPlayerWrap('<div class="sheet-player-loading">Loading player…</div>', true);
+    window.API.getRelease(rel.id).then(function(res) {
+      var detail = (res && res.release) || res || {};
+      var links = detail.deepLinks || detail.deep_links || {};
+      var bcId = links.bc_album_id || "";
+      if (!bcId) { if (!engaged) setSheetPlayerWrap("", true); return; }
+      if (BR.player.openSheetId !== rel.id) return;               // user moved on
+      if (!engaged && BR.player.cur && BR.player.cur.id !== rel.id) return; // idle: don't clobber
+      playEmbedInDock(detail.id ? detail : rel, bandcampEmbedHTML(bcId), engaged);
+    }).catch(function() {});
+  }
+
+  // Decide what the open card shows + how the dock reflects state. Never stops audio
+  // except the idle auto-load branch (nothing was playing).
+  function applyPlayerForOpenCard(rel, hasEmbed, embedHTML, lazyBandcamp) {
+    var cur = BR.player.cur;
+
+    // This card is already the active player → keep it; just show/pin the dock.
+    if (cur && cur.id === rel.id) {
+      syncDockForOpenCard(rel.id);
+      setSheetPlayerWrap(cur.kind === "embed" ? nowPlayingHint() : "", true);
+      return;
+    }
+
+    // No embed for this card → nothing in the wrap; previews (if any) play via the
+    // tracklist. Keep whatever else is playing visible as the mini-bar.
+    if (!hasEmbed) {
+      setSheetPlayerWrap("", false);
+      syncDockForOpenCard(rel.id);
+      return;
+    }
+
+    // Embed available and nothing is playing → auto-load it (no playback to interrupt).
+    if (!cur) {
+      if (lazyBandcamp) resolveAndLoadEmbed(rel, false);
+      else playEmbedInDock(rel, embedHTML, false);
+      return;
+    }
+
+    // Embed available but something ELSE is playing → offer a Play button; don't touch
+    // the dock so the current track keeps playing (shown as the mini-bar).
+    syncDockForOpenCard(rel.id);
+    setSheetPlayerWrap('<button class="sheet-play-cta" id="sheetPlayCta">' +
+      (IC.playFill || IC.play || "") + ' <span>Play</span></button>', true);
+    var cta = document.getElementById("sheetPlayCta");
+    if (cta) cta.onclick = function() {
+      if (lazyBandcamp) resolveAndLoadEmbed(rel, true);
+      else playEmbedInDock(rel, embedHTML, true);
     };
-    window.addEventListener("blur", onBlur);
   }
 
   function addFromSearch(node, btn) {
@@ -1125,11 +1183,9 @@
            || liveLabelReleases.find(function(r) { return r.id === id; });
     if (!rel) return;
 
-    captureEngagedSheetPlayer();
     BR.player.openSheetId = id;
-    // Hide mini player UI while the expanded card is open without destroying playback DOM.
-    var pd = document.getElementById("playerDock");
-    if (pd) pd.classList.add("sheet-hidden");
+    // Opening a card never touches playback — only reflect the current player's state.
+    syncDockForOpenCard(id);
 
     // Show sheet immediately with loading state
     BR.openSheet(sheetLoadingHTML(rel));
@@ -1178,24 +1234,23 @@
     var discogsUrl = links.discogs || "";
     var beatportUrl = links.beatport || "";
 
-    // Player: embed only when we have a working Bandcamp or Apple Music embed
-    var playerHTML = "";
+    // Player: the live embed <iframe> is NEVER created inside the sheet (the sheet's
+    // innerHTML is wiped on every openDetail, and moving a live iframe reloads it).
+    // We only build the embed HTML here and hand it to the persistent dock, which owns
+    // a single iframe born in #pdockEmbed and never reparented. See applyPlayerForOpenCard.
+    var embedHTML = "";
+    var hasEmbed = false;
     var lazyBandcampPlayer = false;
     if (bcAlbumId) {
-      playerHTML = '<iframe style="border:0;width:100%;height:340px;border-radius:8px" ' +
-        'src="https://bandcamp.com/EmbeddedPlayer/album=' + esc(bcAlbumId) +
-        '/size=large/bgcol=0d0d0f/linkcol=6366f1/tracklist=true/artwork=small/transparent=true/" ' +
-        'seamless></iframe>';
+      embedHTML = bandcampEmbedHTML(bcAlbumId);
+      hasEmbed = true;
     } else if (bandcampUrl) {
+      // bc_album_id not resolved yet — applyPlayerForOpenCard will lazily resolve it.
       lazyBandcampPlayer = true;
-      playerHTML = '<div class="sheet-player-loading" style="height:80px;display:flex;align-items:center;justify-content:center;color:var(--text-4);font-size:13px;border-radius:8px;background:var(--surface-2)">Loading Bandcamp player…</div>';
+      hasEmbed = true;
     } else if (rel.amEmbedUrl || rel.am_embed_url) {
-      var embedUrl = rel.amEmbedUrl || rel.am_embed_url;
-      playerHTML = '<iframe allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" ' +
-        'frameborder="0" height="450" ' +
-        'style="width:100%;overflow:hidden;border-radius:10px" ' +
-        'sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation" ' +
-        'src="' + esc(embedUrl) + '"></iframe>';
+      embedHTML = appleEmbedHTML(rel.amEmbedUrl || rel.am_embed_url);
+      hasEmbed = true;
     }
 
     var date = rel.releaseDate || rel.release_date || "";
@@ -1283,46 +1338,16 @@
         '</div>' +
         tracksHTML +
       '</div>' +
-      '<div class="sheet-player-wrap" id="sheetPlayerWrap">' +
-        (playerHTML ? playerHTML : '') +
-      '</div>';
+      '<div class="sheet-player-wrap" id="sheetPlayerWrap"></div>';
 
     sheet.innerHTML = html;
     document.getElementById("sheetClose").onclick = BR.closeSheet;
     document.getElementById("scrim").onclick = BR.closeSheet;
 
-    if (lazyBandcampPlayer && rel.id && window.API && window.API.getRelease) {
-      setTimeout(function() {
-        window.API.getRelease(rel.id).then(function(res) {
-          var detail = (res && res.release) || res || {};
-          var detailLinks = detail.deepLinks || detail.deep_links || {};
-          var newBcId = detailLinks.bc_album_id || "";
-          if (!newBcId) return;
-          var wrap = document.querySelector("#sheetPlayerWrap");
-          if (!wrap) return;
-          wrap.innerHTML = '<iframe style="border:0;width:100%;height:340px;border-radius:8px" ' +
-            'src="https://bandcamp.com/EmbeddedPlayer/album=' + esc(newBcId) +
-            '/size=large/bgcol=0d0d0f/linkcol=6366f1/tracklist=true/artwork=small/transparent=true/" ' +
-            'seamless></iframe>';
-          bindSheetPlayerEngagement(detail);
-        }).catch(function() {});
-      }, 0);
-    }
-
-    // Set player dock metadata (mini-bar) without replacing the in-sheet player
-    if (playerHTML && rel.id) {
-      BR.player.cur = {
-        id: rel.id, kind: "embed",
-        artist: rel.artistName || rel.artist_name || "",
-        title: rel.title || "",
-        cover: rel.coverUrl || rel.cover_url || null,
-        track: "",
-      };
-      BR.player.renderMeta();
-      bindSheetPlayerEngagement(rel);
-    } else if (!playerHTML) {
-      BR.player.syncOpen(rel.id);
-    }
+    // Reconcile the player for the freshly-opened card. This NEVER mutates playback
+    // except the idle auto-load case (nothing was playing) — opening a card cannot
+    // stop audio that is already playing in another card.
+    applyPlayerForOpenCard(rel, hasEmbed, embedHTML, lazyBandcampPlayer);
 
     
     // Eyebrow label → for now shows a toast; future: label page
