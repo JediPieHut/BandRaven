@@ -6,6 +6,10 @@
   var sheetAudio = null; // module-scoped so playback survives sheet swaps
   function normName(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim(); }
   function normReleaseTitle(s) { return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, ""); }
+  function activeMonthsBack() {
+    var n = parseInt((state._settings && state._settings.monthsBack) || 3, 10);
+    return (isFinite(n) && n > 0) ? Math.min(12, n) : 3;
+  }
   function releaseLinks(rel) { return (rel && (rel.deepLinks || rel.deep_links)) || {}; }
   function releaseDedupeKey(rel) {
     var links = releaseLinks(rel);
@@ -108,8 +112,55 @@
       poll();
     });
   }
+  function activeReleaseNode(node) {
+    if (node && node.isConnected && node.querySelector && node.querySelector("#relGrid")) return node;
+    var view = document.querySelector("#view");
+    if (view && view.querySelector("#relGrid")) return view;
+    return document;
+  }
+  function showArtistReleaseGrid(node) {
+    var scope = activeReleaseNode(node);
+    state.relTab = "artists";
+    $$(".pill[data-rel-tab]", scope).forEach(function(p) {
+      p.classList.toggle("active", p.dataset.relTab === "artists");
+    });
+    var av = scope.querySelector("#relArtistsView");
+    var lv = scope.querySelector("#relLabelsView");
+    if (av) av.style.display = "";
+    if (lv) lv.style.display = "none";
+    return scope;
+  }
+  function refreshArtistReleaseGrid(node, opts) {
+    opts = opts || {};
+    var attempts = 0;
+    var beforeCount = typeof opts.beforeCount === "number" ? opts.beforeCount : liveReleases.length;
+    var expectedAdded = opts.expectedAdded || 0;
+    return new Promise(function(resolve) {
+      function run() {
+        attempts++;
+        loadReleases().then(function() {
+          state.relView = "ready";
+          var scope = showArtistReleaseGrid(node);
+          renderGrid(scope);
+          if (expectedAdded > 0 && liveReleases.length <= beforeCount && attempts < 4) {
+            setTimeout(run, 700);
+            return;
+          }
+          resolve(liveReleases);
+        }).catch(function() {
+          if (attempts < 4) {
+            setTimeout(run, 700);
+            return;
+          }
+          resolve(liveReleases);
+        });
+      }
+      run();
+    });
+  }
   function syncMatchedArtist(name, node) {
     BR.toast("Matching artist", name, "");
+    var countBefore = liveReleases.length;
     return window.API.syncArtists().then(function() {
       return waitForArtistMatch(name);
     }).then(function(artist) {
@@ -118,10 +169,9 @@
         return { ok: false, matched: false };
       }
       BR.toast("Checking releases", artist.matchedName || artist.name, "");
-      return window.API.syncArtist(artist.id, (state._settings && state._settings.monthsBack) || 12).then(function(res) {
-        return loadReleases().then(function() {
-          renderGrid(node);
-          var added = (res && res.added) || 0;
+      return window.API.syncArtist(artist.id, activeMonthsBack()).then(function(res) {
+        var added = (res && res.added) || 0;
+        return refreshArtistReleaseGrid(node, { beforeCount: countBefore, expectedAdded: added }).then(function() {
           BR.toast("Music check complete", added > 0 ? added + " release" + (added === 1 ? "" : "s") + " added" : "No new releases found", added > 0 ? "ok" : "");
           return { ok: true, matched: true, added: added };
         });
@@ -351,7 +401,7 @@
         e.stopPropagation();
         var lid = syncBtn.dataset.id;
         syncBtn.disabled = true; syncBtn.textContent = "Fetching\u2026";
-        var months = (state._settings && state._settings.monthsBack) || 12;
+        var months = activeMonthsBack();
         window.API.syncLabel(lid, months).then(function(res) {
           BR.toast("Label sync", (res.added || 0) + " releases found", res.added > 0 ? "ok" : "");
           syncBtn.disabled = false; syncBtn.textContent = IC.sync + " Fetch releases";
