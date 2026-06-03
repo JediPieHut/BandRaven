@@ -117,9 +117,9 @@
   }
 
   function monthMarkerHTML(k, count, isFirst) {
-    return '<div class="rel-month-marker' + (isFirst ? ' rel-month-marker-first' : '') + '" data-month-key="' + esc(k) + '" style="display:flex;flex-direction:column;justify-content:flex-end;align-self:end;padding:8px 6px 6px;gap:4px;min-height:54px">' +
-      '<span class="rel-month-label" style="font-size:10px;font-family:var(--mono);color:var(--text-4);text-transform:uppercase;letter-spacing:0.06em;white-space:nowrap">' + monthLabel(k) + '</span>' +
-      '<span class="rel-month-ct mono" style="font-size:10px;color:var(--text-4)">' + count + '</span>' +
+    return '<div class="rel-month-marker' + (isFirst ? ' rel-month-marker-first' : '') + '" data-month-key="' + esc(k) + '">' +
+      '<span class="rel-month-label">' + monthLabel(k) + '</span>' +
+      '<span class="rel-month-ct mono">' + count + '</span>' +
     '</div>';
   }
 
