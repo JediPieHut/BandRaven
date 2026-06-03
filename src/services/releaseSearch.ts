@@ -443,6 +443,47 @@ function slugifyTitle(title: string): string {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
+/**
+ * Resolve the canonical Bandcamp URL for a discography item via the mobile
+ * tralbum_details API. Label discographies often contain releases that live on
+ * the *artist's* own Bandcamp page (a different band_id), so the URL cannot be
+ * built from the label subdomain + title slug — that yields a 404 link. The
+ * item's own `band_id` is required here, not the label's.
+ */
+async function resolveBandcampItemUrl(
+  bandId: number,
+  itemType: "album" | "track",
+  itemId: number
+): Promise<string | null> {
+  try {
+    const tralbumType = itemType === "track" ? "t" : "a";
+    const res = await fetch(
+      `https://bandcamp.com/api/mobile/24/tralbum_details?band_id=${bandId}&tralbum_type=${tralbumType}&tralbum_id=${itemId}`,
+      { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) }
+    );
+    if (!res.ok) return null;
+    const data = await res.json() as ApiRecord;
+    const url = str(data.bandcamp_url).split("?")[0];
+    return url.startsWith("http") ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Run async tasks with bounded concurrency, preserving input order. */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  async function worker(): Promise<void> {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 /** Search Bandcamp for band pages matching a name — used for artist URL autofill. */
 export async function searchBandcampBands(
   artistName: string
@@ -876,25 +917,41 @@ export async function searchBandcampLabelReleases(
     const detail = await detailRes.json() as { discography?: ApiRecord[] };
     const discography = detail.discography ?? [];
 
-    const releases: ReleaseResult[] = [];
-    for (const item of discography) {
-      if (!item.title) continue;
+    // Keep only items that fall within the sync window before doing the
+    // per-item URL resolution (one extra API call each), so allTime syncs
+    // don't fan out to hundreds of requests.
+    const inWindow = discography.filter((item) => {
+      if (!item.title) return false;
       const releaseDate = item.release_date
         ? new Date(str(item.release_date)).toISOString().slice(0, 10)
         : "";
-      if (cutoff && releaseDate && new Date(releaseDate) < cutoff) continue;
+      return !(cutoff && releaseDate && new Date(releaseDate) < cutoff);
+    });
+
+    const releases = await mapLimit(inWindow, 6, async (item) => {
+      const releaseDate = item.release_date
+        ? new Date(str(item.release_date)).toISOString().slice(0, 10)
+        : "";
       const coverUrl = item.art_id
         ? `https://f4.bcbits.com/img/a${item.art_id}_16.jpg`
         : null;
       const itemType = str(item.item_type) === "track" ? "track" : "album";
-      const itemUrl = labelUrl
+      const itemId = Number(item.item_id);
+      // The release's own band_id — NOT the label's — is needed to resolve the
+      // canonical URL, since many label releases live on the artist's page.
+      const itemBandId = Number(item.band_id) || bandId;
+      const resolvedUrl = itemId
+        ? await resolveBandcampItemUrl(itemBandId, itemType, itemId)
+        : null;
+      // Fallback only if the API lookup failed: approximate from the label slug.
+      const itemUrl = resolvedUrl ?? (labelUrl
         ? `${labelUrl.replace(/\/$/, "")}/${itemType}/${slugifyTitle(str(item.title))}`
-        : labelUrl;
+        : labelUrl);
       const deepLinks: Record<string, string> = {
         bandcamp: itemUrl,
         bc_album_id: String(item.item_id ?? ""),
       };
-      releases.push({
+      return {
         artistName: str(item.artist_name) || labelName,
         title: str(item.title),
         releaseDate,
@@ -902,8 +959,8 @@ export async function searchBandcampLabelReleases(
         source: "bandcamp",
         coverUrl, label: labelName, genre: null,
         deepLinks, tracks: [], amEmbedUrl: null,
-      });
-    }
+      } as ReleaseResult;
+    });
     return releases.sort((a, b) => {
       const ad = a.releaseDate || "";
       const bd = b.releaseDate || "";
