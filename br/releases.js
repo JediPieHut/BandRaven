@@ -156,9 +156,7 @@
   var liveLabels = [];
   var liveLabelReleases = [];
   var selectedLabelId = null;
-  // Tracks how many months have been synced per label (persists while the page session is active)
-  var labelSyncedMonths = {};
-  var LABEL_FETCH_STEP_MONTHS = 12;
+  var LABEL_FETCH_COUNT = 10;
 
   function loadLabels(node) {
     window.API.getLabels().then(function(res) {
@@ -240,23 +238,14 @@
     if (!grid) return;
     liveLabelReleases = labelReleases;
 
-    // Display window grows with each "Fetch More" click \u2014 starts at user setting or 3 months
-    var displayMonths = labelSyncedMonths[label.id] || (state._settings && state._settings.monthsBack) || 3;
-    var cutoff = new Date();
-    cutoff.setMonth(cutoff.getMonth() - displayMonths);
-    cutoff.setHours(0, 0, 0, 0);
-    var cutoffStr = cutoff.toISOString().slice(0, 10);
     var filtered = labelReleases.filter(function(r) {
-      if (r.dismissed) return false;
-      var d = r.releaseDate || r.release_date;
-      return d && typeof d === "string" && d.match(/^\d{4}-\d{2}-\d{2}$/) && d >= cutoffStr;
+      return !r.dismissed;
     });
 
-    var nextMonths = displayMonths + LABEL_FETCH_STEP_MONTHS;
     var fetchMoreBtn =
       '<div class="lbl-fetch-more" id="lblFetchMoreWrap">' +
         (fetchedMsg ? '<p class="lbl-fetch-msg">' + esc(fetchedMsg) + '</p>' : '') +
-        '<button class="btn btn-sm" id="lblFetchMore">' + IC.search + ' Fetch more &mdash; go back to ' + nextMonths + ' months</button>' +
+        '<button class="btn btn-sm" id="lblFetchMore">' + IC.search + ' Fetch ' + LABEL_FETCH_COUNT + ' more releases</button>' +
       '</div>';
 
     var labelHeader =
@@ -264,14 +253,13 @@
         '<button class="btn btn-sm btn-ghost" id="lblBack">\u2190 All labels</button>' +
         '<h2 style="font-size:20px;font-weight:600">' + esc(label.matchedName || label.name) + '</h2>' +
         '<span class="ct mono" style="color:var(--text-4)">' + filtered.length + ' release' + (filtered.length === 1 ? '' : 's') + '</span>' +
-        '<span class="lbl-window-chip mono">last ' + displayMonths + ' months</span>' +
       '</div>';
 
     if (!filtered.length) {
       grid.innerHTML = labelHeader +
         '<div style="text-align:center;padding:40px 20px;color:var(--text-4)">' +
-          '<p>No releases in the last ' + displayMonths + ' months.</p>' +
-          '<p style="font-size:12px;margin-top:6px;color:var(--text-4)">Try fetching further back to explore the label\u2019s catalog.</p>' +
+          '<p>No synced releases yet.</p>' +
+          '<p style="font-size:12px;margin-top:6px;color:var(--text-4)">Fetch more to explore the label\u2019s catalog.</p>' +
         '</div>' +
         fetchMoreBtn;
       var back = grid.querySelector("#lblBack");
@@ -302,25 +290,21 @@
     var btn = node.querySelector("#lblFetchMore");
     if (!btn) return;
     btn.onclick = function() {
-      var currentMonths = labelSyncedMonths[label.id] || (state._settings && state._settings.monthsBack) || 3;
-      var nextMonths = currentMonths + LABEL_FETCH_STEP_MONTHS;
-      labelSyncedMonths[label.id] = nextMonths;
       btn.disabled = true;
       btn.textContent = "Fetching\u2026";
       var wrap = node.querySelector("#lblFetchMoreWrap");
-      if (wrap) wrap.innerHTML = '<p class="lbl-fetch-msg" style="color:var(--text-3)">Searching for releases from ' + nextMonths + ' months back\u2026</p>';
-      window.API.syncLabel(label.id, nextMonths).then(function(res) {
+      if (wrap) wrap.innerHTML = '<p class="lbl-fetch-msg" style="color:var(--text-3)">Searching for the next ' + LABEL_FETCH_COUNT + ' releases\u2026</p>';
+      window.API.syncLabel(label.id, null, LABEL_FETCH_COUNT).then(function(res) {
         var added = res.added || 0;
         var msg = added > 0
-          ? added + ' new release' + (added === 1 ? '' : 's') + ' found going back to ' + nextMonths + ' months'
-          : 'No new releases in that window \u2014 going back to ' + nextMonths + ' months. Try fetching further.';
+          ? added + ' new release' + (added === 1 ? '' : 's') + ' loaded'
+          : 'No more unseen releases found for this label.';
         return window.API.getLabelReleases(label.id).then(function(lr) {
           liveLabelReleases = lr.releases || [];
           renderLabelReleases(label, liveLabelReleases, node, msg);
           if (added > 0) BR.toast(esc(label.matchedName || label.name), added + ' more release' + (added === 1 ? '' : 's') + ' loaded', 'ok');
         });
       }).catch(function() {
-        labelSyncedMonths[label.id] = currentMonths; // roll back on failure
         BR.toast('Error', 'Could not fetch more releases', 'err');
         // Re-render to restore the button
         window.API.getLabelReleases(label.id).then(function(lr) {

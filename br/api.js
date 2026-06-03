@@ -156,8 +156,10 @@ window.API = {
       body: JSON.stringify({ names: Array.isArray(names) ? names.join("\n") : names })
     }).then(function(r) { return r.json(); });
   },
-  syncLabel: function(id, months) {
-    return fetch("/library/labels/" + encodeURIComponent(id) + "/sync?months=" + (months || 12), {
+  syncLabel: function(id, months, count) {
+    var query = "?months=" + encodeURIComponent(months || 12);
+    if (count) query += "&count=" + encodeURIComponent(count);
+    return fetch("/library/labels/" + encodeURIComponent(id) + "/sync" + query, {
       method: "POST", credentials: "same-origin"
     }).then(function(r) { return r.json(); });
   },

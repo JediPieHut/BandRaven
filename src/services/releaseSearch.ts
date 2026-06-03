@@ -713,8 +713,12 @@ export function buildBeatportSearchUrl(artist: string, title: string): string {
 
 // ── Bandcamp — label releases (the most reliable source for label data) ──
 
-export async function searchBandcampLabelReleases(labelName: string, monthsBack = DEFAULT_MONTHS_BACK): Promise<ReleaseResult[]> {
-  const cutoff = cutoffDate(monthsBack);
+export async function searchBandcampLabelReleases(
+  labelName: string,
+  monthsBack = DEFAULT_MONTHS_BACK,
+  opts: { allTime?: boolean } = {}
+): Promise<ReleaseResult[]> {
+  const cutoff = opts.allTime ? null : cutoffDate(monthsBack);
   try {
     // Step 1: find the label's band_id via autocomplete
     const searchRes = await fetch(
@@ -752,7 +756,7 @@ export async function searchBandcampLabelReleases(labelName: string, monthsBack 
       const releaseDate = item.release_date
         ? new Date(str(item.release_date)).toISOString().slice(0, 10)
         : "";
-      if (releaseDate && new Date(releaseDate) < cutoff) continue;
+      if (cutoff && releaseDate && new Date(releaseDate) < cutoff) continue;
       const coverUrl = item.art_id
         ? `https://f4.bcbits.com/img/a${item.art_id}_16.jpg`
         : null;
@@ -770,7 +774,11 @@ export async function searchBandcampLabelReleases(labelName: string, monthsBack 
         deepLinks, tracks: [], amEmbedUrl: null,
       });
     }
-    return releases;
+    return releases.sort((a, b) => {
+      const ad = a.releaseDate || "";
+      const bd = b.releaseDate || "";
+      return ad < bd ? 1 : ad > bd ? -1 : 0;
+    });
   } catch {
     return [];
   }

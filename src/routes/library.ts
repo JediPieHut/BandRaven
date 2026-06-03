@@ -1202,7 +1202,9 @@ library.post("/library/labels/:id/sync", async (c) => {
   // Allow up to 120 months (10 years) for label deep-dives — standard artist sync stays capped at 12
   const parsedMonths = parseInt(String(rawMonths), 10);
   const monthsBack = Number.isFinite(parsedMonths) && parsedMonths >= 1 ? Math.min(parsedMonths, 120) : 12;
-  const cutoffStr = cutoffString(monthsBack);
+  const rawCount = c.req.query("count");
+  const parsedCount = parseInt(String(rawCount ?? ""), 10);
+  const targetCount = Number.isFinite(parsedCount) && parsedCount >= 1 ? Math.min(parsedCount, 50) : null;
 
   // Fetch label artwork from Bandcamp if not already stored
   if (!label.matchedArtwork) {
@@ -1216,7 +1218,7 @@ library.post("/library/labels/:id/sync", async (c) => {
     } catch { /* non-fatal */ }
   }
 
-  const results = await searchBandcampLabelReleases(label.name, monthsBack);
+  const results = await searchBandcampLabelReleases(label.name, monthsBack, { allTime: targetCount !== null });
   let addedCount = 0;
   const existing = await db.select({ title: releases.title })
     .from(releases)
@@ -1247,6 +1249,7 @@ library.post("/library/labels/:id/sync", async (c) => {
     });
     existingKeys.add(key);
     addedCount++;
+    if (targetCount !== null && addedCount >= targetCount) break;
   }
   return c.json({ ok: true, added: addedCount });
 });
