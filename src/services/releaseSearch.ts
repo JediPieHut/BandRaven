@@ -58,12 +58,16 @@ export interface ReleaseResult {
 function norm(s: string): string {
   return s.toLowerCase().normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
+    .replace(/[æǽ]/g, "ae")
+    .replace(/œ/g, "oe")
     .replace(/[^a-z0-9]/g, "");
 }
 
 function normWords(s: string): string[] {
   return s.toLowerCase().normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
+    .replace(/[æǽ]/g, "ae")
+    .replace(/œ/g, "oe")
     .replace(/&/g, " and ")
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
@@ -101,12 +105,28 @@ function stripAppleTitleSuffixWords(words: string[]): string[] {
   return out;
 }
 
+function releaseTitleVariants(title: string): string[] {
+  const variants = [title.trim()].filter(Boolean);
+  for (const part of title.split(/\s+[-–—]\s+/)) {
+    const trimmed = part.trim();
+    const words = normWords(trimmed);
+    const hasCatalogShape = /[a-z]/i.test(trimmed) && /\d/.test(trimmed);
+    if (trimmed && (words.length >= 2 || hasCatalogShape)) variants.push(trimmed);
+  }
+  return Array.from(new Set(variants));
+}
+
 function appleTitleMatches(queryTitle: string, appleTitle: string): boolean {
-  const q = normWords(queryTitle);
   const a = normWords(appleTitle);
-  if (!q.length || !a.length) return false;
-  if (q.join("") === a.join("")) return true;
-  return q.join("") === stripAppleTitleSuffixWords(a).join("");
+  if (!a.length) return false;
+  const appleKey = a.join("");
+  const appleWithoutSuffix = stripAppleTitleSuffixWords(a).join("");
+  return releaseTitleVariants(queryTitle).some((variant) => {
+    const q = normWords(variant);
+    if (!q.length) return false;
+    const qKey = q.join("");
+    return qKey === appleKey || qKey === appleWithoutSuffix;
+  });
 }
 
 function formatMs(ms: number): string {
@@ -249,11 +269,12 @@ export async function findAppleReleaseMatch(
   const labelNorm = norm(opts.labelName || "");
   const date = (opts.releaseDate || "").slice(0, 10);
   const storefronts = appleStorefronts();
-  const queries = [
-    `${artistName} ${title}`.trim(),
-    opts.labelName ? `${title} ${opts.labelName}`.trim() : "",
-    title.trim(),
-  ].filter(Boolean);
+  const titleVariants = releaseTitleVariants(title);
+  const queries = titleVariants.flatMap((titleVariant) => [
+    `${artistName} ${titleVariant}`.trim(),
+    opts.labelName ? `${titleVariant} ${opts.labelName}`.trim() : "",
+    titleVariant.trim(),
+  ]).filter(Boolean);
   const dedupedQueries = Array.from(new Set(queries));
   const seen = new Set<string>();
   const candidates: Array<{ score: number; result: ReleaseResult }> = [];
@@ -285,10 +306,9 @@ export async function findAppleReleaseMatch(
           else if (opts.labelName && nameMatchesLoose(opts.labelName, appleLabel)) score += 1;
           if (date && appleDate === date) score += 1;
 
-          candidates.push({
-            score,
-            result: mapAppleAlbum(a, appleArtist || artistName, sf),
-          });
+          const result = mapAppleAlbum(a, appleArtist || artistName, sf);
+          if (score >= 5) return result;
+          candidates.push({ score, result });
         }
       } catch { continue; }
     }
