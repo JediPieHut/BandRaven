@@ -1,0 +1,1367 @@
+{
+  "startedAt": "2026-06-03T21:49:03.563Z",
+  "finishedAt": "2026-06-03T21:49:53.235Z",
+  "fixturePath": "/Users/brooke/BandRaven/tests/fixtures/matching-benchmark.json",
+  "offline": false,
+  "representedGenres": [
+    "ambient",
+    "bass-weight club",
+    "breakbeat",
+    "breaks",
+    "deep house",
+    "downtempo",
+    "drum & bass",
+    "dub techno",
+    "dubstep",
+    "electro",
+    "experimental electronics",
+    "grime-adjacent",
+    "house",
+    "hybrid underground",
+    "idm",
+    "jungle",
+    "leftfield club",
+    "minimal",
+    "techno",
+    "uk bass"
+  ],
+  "counts": {
+    "pureCases": 9,
+    "windowCases": 3,
+    "development": 12,
+    "holdout": 10
+  },
+  "metrics": {
+    "development": {
+      "total": 12,
+      "passed": 12,
+      "failed": 0,
+      "top1Correctness": 1,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "abstentionRate": 0.16666666666666666,
+      "wrongEntityRate": 0,
+      "bandcampMatchAccuracy": 1,
+      "appleMatchAccuracy": 1,
+      "dualSourceCardAccuracy": 1,
+      "failureBuckets": {}
+    },
+    "holdout": {
+      "total": 10,
+      "passed": 10,
+      "failed": 0,
+      "top1Correctness": 1,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "abstentionRate": 0,
+      "wrongEntityRate": 0,
+      "bandcampMatchAccuracy": 1,
+      "appleMatchAccuracy": 1,
+      "dualSourceCardAccuracy": 1,
+      "failureBuckets": {}
+    },
+    "combined": {
+      "total": 22,
+      "passed": 22,
+      "failed": 0,
+      "top1Correctness": 1,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "falsePositives": 0,
+      "falseNegatives": 0,
+      "abstentionRate": 0.09090909090909091,
+      "wrongEntityRate": 0,
+      "bandcampMatchAccuracy": 1,
+      "appleMatchAccuracy": 1,
+      "dualSourceCardAccuracy": 1,
+      "failureBuckets": {}
+    }
+  },
+  "regressionCount": 0,
+  "results": {
+    "development": [
+      {
+        "id": "dev_search_all_stenny_dual_source",
+        "tier": "medium",
+        "genres": [
+          "techno",
+          "breakbeat",
+          "experimental electronics"
+        ],
+        "kind": "searchAllReleases",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "count": 1,
+          "matched": {
+            "artistName": "Stenny",
+            "title": "Sharp Fragments",
+            "releaseDate": "2025-11-06",
+            "source": "bandcamp",
+            "links": {
+              "bandcamp": true,
+              "apple_music": true,
+              "discogs": false,
+              "bc_album_id": "1767096786"
+            }
+          },
+          "sample": [
+            {
+              "artistName": "Stenny",
+              "title": "Sharp Fragments",
+              "releaseDate": "2025-11-06",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": true,
+                "discogs": false,
+                "bc_album_id": "1767096786"
+              }
+            }
+          ]
+        },
+        "expected": {
+          "titleContains": "Sharp Fragments",
+          "artistName": "Stenny",
+          "releaseDate": "2025-11-06",
+          "requiredLinks": [
+            "bandcamp",
+            "apple_music"
+          ],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "dev_search_all_surgeons_girl_repeated_ep",
+        "tier": "medium",
+        "genres": [
+          "ambient",
+          "techno"
+        ],
+        "kind": "searchAllReleases",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "count": 2,
+          "matched": {
+            "artistName": "Surgeons Girl",
+            "title": "A Moment To Machine EP - EP",
+            "releaseDate": "2026-02-13",
+            "source": "bandcamp",
+            "links": {
+              "bandcamp": true,
+              "apple_music": true,
+              "discogs": true,
+              "bc_album_id": "2580817647"
+            }
+          },
+          "sample": [
+            {
+              "artistName": "Surgeons Girl",
+              "title": "A Moment To Machine EP - EP",
+              "releaseDate": "2026-02-13",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": true,
+                "discogs": true,
+                "bc_album_id": "2580817647"
+              }
+            },
+            {
+              "artistName": "Surgeons Girl",
+              "title": "Silken Place - Single",
+              "releaseDate": "2026-01-29",
+              "source": "apple_music",
+              "links": {
+                "bandcamp": false,
+                "apple_music": true,
+                "discogs": false,
+                "bc_album_id": null
+              }
+            }
+          ]
+        },
+        "expected": {
+          "titleContains": "A Moment To Machine",
+          "artistName": "Surgeons Girl",
+          "releaseDate": "2026-02-13",
+          "requiredLinks": [
+            "bandcamp",
+            "apple_music"
+          ],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "dev_find_apple_pangaea_split_release_date_rank",
+        "tier": "brutal",
+        "genres": [
+          "uk bass",
+          "house",
+          "leftfield club"
+        ],
+        "kind": "findAppleReleaseMatch",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "artistName": "Pangaea",
+          "title": "Neuromance - Single",
+          "releaseDate": "2025-07-11",
+          "label": "Hessle Audio",
+          "links": {
+            "bandcamp": false,
+            "apple_music": true,
+            "discogs": false,
+            "bc_album_id": null
+          }
+        },
+        "expected": {
+          "titleContains": "Neuromance",
+          "releaseDate": "2025-07-11",
+          "labelContains": "Hessle Audio"
+        }
+      },
+      {
+        "id": "dev_label_timedance_no_future_preorders",
+        "tier": "medium",
+        "genres": [
+          "breaks",
+          "leftfield club",
+          "uk bass"
+        ],
+        "kind": "searchBandcampLabelReleases",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "count": 3,
+          "hasFuture": false,
+          "forbiddenHit": null,
+          "missingRequired": null,
+          "sample": [
+            {
+              "artistName": "SPECIAL REQUEST",
+              "title": "Uncanny Valley",
+              "releaseDate": "2026-04-24",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "3703762137"
+              }
+            },
+            {
+              "artistName": "Polygonia",
+              "title": "Ceaseless Motion",
+              "releaseDate": "2026-03-27",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "3673120378"
+              }
+            },
+            {
+              "artistName": "Various Artists",
+              "title": "TD10",
+              "releaseDate": "2025-10-10",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "1516538293"
+              }
+            }
+          ]
+        },
+        "expected": {
+          "forbiddenFuture": true,
+          "forbiddenTitles": [
+            "Full Body AXY"
+          ]
+        }
+      },
+      {
+        "id": "dev_find_bandcamp_tim_reaper_near_miss_abstain",
+        "tier": "brutal",
+        "genres": [
+          "jungle",
+          "drum & bass"
+        ],
+        "kind": "findBandcampRelease",
+        "passed": true,
+        "failureBucket": null,
+        "actual": null,
+        "expected": {
+          "shouldAbstain": true
+        }
+      },
+      {
+        "id": "dev_find_apple_laurel_halo_wrong_label_date_abstain",
+        "tier": "brutal",
+        "genres": [
+          "ambient",
+          "experimental electronics"
+        ],
+        "kind": "findAppleReleaseMatch",
+        "passed": true,
+        "failureBucket": null,
+        "actual": null,
+        "expected": {
+          "shouldAbstain": true
+        }
+      },
+      {
+        "id": "dev_search_all_laurel_halo_dual_source_soundtrack",
+        "tier": "medium",
+        "genres": [
+          "ambient",
+          "experimental electronics",
+          "downtempo"
+        ],
+        "kind": "searchAllReleases",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "count": 2,
+          "matched": {
+            "artistName": "Laurel Halo",
+            "title": "Midnight Zone (Original Soundtrack to the Film by Julian Charrière)",
+            "releaseDate": "2026-03-13",
+            "source": "bandcamp",
+            "links": {
+              "bandcamp": true,
+              "apple_music": true,
+              "discogs": true,
+              "bc_album_id": "1851093187"
+            }
+          },
+          "sample": [
+            {
+              "artistName": "Laurel Halo",
+              "title": "Midnight Zone (Original Soundtrack to the Film by Julian Charrière)",
+              "releaseDate": "2026-03-13",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": true,
+                "discogs": true,
+                "bc_album_id": "1851093187"
+              }
+            },
+            {
+              "artistName": "Laurel Halo",
+              "title": "Train",
+              "releaseDate": "2026-01-01",
+              "source": "discogs",
+              "links": {
+                "bandcamp": false,
+                "apple_music": false,
+                "discogs": true,
+                "bc_album_id": null
+              }
+            }
+          ]
+        },
+        "expected": {
+          "titleContains": "Midnight Zone",
+          "artistName": "Laurel Halo",
+          "releaseDate": "2026-03-13",
+          "requiredLinks": [
+            "bandcamp",
+            "apple_music"
+          ],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "dev_search_all_nia_archives_apple_only",
+        "tier": "medium",
+        "genres": [
+          "jungle",
+          "drum & bass"
+        ],
+        "kind": "searchAllReleases",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "count": 2,
+          "matched": {
+            "artistName": "Nia Archives",
+            "title": "Danger - Single",
+            "releaseDate": "2026-03-26",
+            "source": "apple_music",
+            "links": {
+              "bandcamp": false,
+              "apple_music": true,
+              "discogs": false,
+              "bc_album_id": null
+            }
+          },
+          "sample": [
+            {
+              "artistName": "Nia Archives",
+              "title": "Danger - Single",
+              "releaseDate": "2026-03-26",
+              "source": "apple_music",
+              "links": {
+                "bandcamp": false,
+                "apple_music": true,
+                "discogs": false,
+                "bc_album_id": null
+              }
+            },
+            {
+              "artistName": "Nia Archives & CLIPZ",
+              "title": "Maia Maia",
+              "releaseDate": "2025-09-19",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "4073420041"
+              }
+            }
+          ]
+        },
+        "expected": {
+          "titleContains": "Danger",
+          "artistName": "Nia Archives",
+          "releaseDate": "2026-03-26",
+          "requiredLinks": [
+            "apple_music"
+          ],
+          "forbiddenLinks": [
+            "bandcamp"
+          ],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "dev_label_hyperdub_dubstep_grime_adjacent",
+        "tier": "medium",
+        "genres": [
+          "dubstep",
+          "grime-adjacent",
+          "experimental electronics"
+        ],
+        "kind": "searchBandcampLabelReleases",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "count": 8,
+          "hasFuture": false,
+          "forbiddenHit": null,
+          "missingRequired": null,
+          "sample": [
+            {
+              "artistName": "Heavee",
+              "title": "Mainframe EP",
+              "releaseDate": "2026-05-29",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "3613289337"
+              }
+            },
+            {
+              "artistName": "Loraine James",
+              "title": "Detached From The Rest Of You",
+              "releaseDate": "2026-05-08",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "618140986"
+              }
+            },
+            {
+              "artistName": "Proc Fiskal",
+              "title": "Exchequer",
+              "releaseDate": "2026-02-07",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "2850464298"
+              }
+            },
+            {
+              "artistName": "Ikonika",
+              "title": "SAD",
+              "releaseDate": "2025-11-28",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "3268109546"
+              }
+            },
+            {
+              "artistName": "Nikki Nair, Foodman",
+              "title": "Nagoya EP",
+              "releaseDate": "2025-11-07",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "432299138"
+              }
+            },
+            {
+              "artistName": "Jessy Lanza",
+              "title": "Slapped By My Life",
+              "releaseDate": "2025-09-12",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "2738432695"
+              }
+            },
+            {
+              "artistName": "Burial",
+              "title": "Comafields / Imaginary Festival",
+              "releaseDate": "2025-08-01",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "1137974989"
+              }
+            },
+            {
+              "artistName": "dj haram",
+              "title": "Beside Myself",
+              "releaseDate": "2025-07-18",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "3448817433"
+              }
+            }
+          ]
+        },
+        "expected": {
+          "forbiddenFuture": true,
+          "requiredTitles": [
+            "Mainframe EP"
+          ]
+        }
+      },
+      {
+        "id": "dev_label_music_from_memory_downtempo",
+        "tier": "medium",
+        "genres": [
+          "downtempo",
+          "ambient",
+          "experimental electronics"
+        ],
+        "kind": "searchBandcampLabelReleases",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "count": 10,
+          "hasFuture": false,
+          "forbiddenHit": null,
+          "missingRequired": null,
+          "sample": [
+            {
+              "artistName": "Anthony Calonico",
+              "title": "Spacious Heart",
+              "releaseDate": "2026-05-21",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "583377806"
+              }
+            },
+            {
+              "artistName": "inrain",
+              "title": "Rise",
+              "releaseDate": "2026-04-23",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "2440087444"
+              }
+            },
+            {
+              "artistName": "SY3",
+              "title": "梦游 Sleepwalker",
+              "releaseDate": "2026-03-25",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "1011776331"
+              }
+            },
+            {
+              "artistName": "johnny sais quoi",
+              "title": "One Way To Say",
+              "releaseDate": "2026-02-17",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "2789789631"
+              }
+            },
+            {
+              "artistName": "Eternal Love",
+              "title": "Ritmomento EP",
+              "releaseDate": "2026-02-05",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "880469892"
+              }
+            },
+            {
+              "artistName": "Fabiano Do Nascimento & E Ruscha V",
+              "title": "Aquáticos",
+              "releaseDate": "2026-01-21",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "4112675075"
+              }
+            },
+            {
+              "artistName": "Courtney Bailey",
+              "title": "In Dream",
+              "releaseDate": "2025-10-30",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "357225242"
+              }
+            },
+            {
+              "artistName": "johnny sais quoi",
+              "title": "Love On Ice",
+              "releaseDate": "2025-09-18",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "3330134202"
+              }
+            }
+          ]
+        },
+        "expected": {
+          "forbiddenFuture": true,
+          "requiredTitles": [
+            "Spacious Heart"
+          ]
+        }
+      },
+      {
+        "id": "dev_search_all_purelink_dual_source_minimal_ambient",
+        "tier": "medium",
+        "genres": [
+          "minimal",
+          "ambient",
+          "dub techno"
+        ],
+        "kind": "searchAllReleases",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "count": 3,
+          "matched": {
+            "artistName": "Purelink",
+            "title": "Faith",
+            "releaseDate": "2025-06-06",
+            "source": "bandcamp",
+            "links": {
+              "bandcamp": true,
+              "apple_music": true,
+              "discogs": false,
+              "bc_album_id": "615346699"
+            }
+          },
+          "sample": [
+            {
+              "artistName": "Purelink",
+              "title": "Faith",
+              "releaseDate": "2025-06-06",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": true,
+                "discogs": false,
+                "bc_album_id": "615346699"
+              }
+            },
+            {
+              "artistName": "Purelink",
+              "title": "Barrons Hotel / Yellow Bones - Single",
+              "releaseDate": "2026-04-21",
+              "source": "apple_music",
+              "links": {
+                "bandcamp": false,
+                "apple_music": true,
+                "discogs": false,
+                "bc_album_id": null
+              }
+            },
+            {
+              "artistName": "Purelink",
+              "title": "Purelink - Live [KZU003]",
+              "releaseDate": "2025-12-12",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "2769826326"
+              }
+            }
+          ]
+        },
+        "expected": {
+          "titleContains": "Faith",
+          "artistName": "Purelink",
+          "releaseDate": "2025-06-06",
+          "requiredLinks": [
+            "bandcamp",
+            "apple_music"
+          ],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "dev_search_all_dmx_krew_electro_dual_source",
+        "tier": "medium",
+        "genres": [
+          "electro",
+          "idm"
+        ],
+        "kind": "searchAllReleases",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "count": 3,
+          "matched": {
+            "artistName": "DMX Krew",
+            "title": "No Way To Control It",
+            "releaseDate": "2026-03-09",
+            "source": "bandcamp",
+            "links": {
+              "bandcamp": true,
+              "apple_music": true,
+              "discogs": true,
+              "bc_album_id": "1881610822"
+            }
+          },
+          "sample": [
+            {
+              "artistName": "DMX Krew",
+              "title": "No Way To Control It",
+              "releaseDate": "2026-03-09",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": true,
+                "discogs": true,
+                "bc_album_id": "1881610822"
+              }
+            },
+            {
+              "artistName": "DMX Krew",
+              "title": "Bass In Your Face",
+              "releaseDate": "2026-01-01",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": true,
+                "bc_album_id": "1939488550"
+              }
+            },
+            {
+              "artistName": "DMX Krew",
+              "title": "Tree In Space",
+              "releaseDate": "2026-03-20",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "4155302489"
+              }
+            }
+          ]
+        },
+        "expected": {
+          "titleContains": "No Way To Control It",
+          "artistName": "DMX Krew",
+          "releaseDate": "2026-03-09",
+          "requiredLinks": [
+            "bandcamp",
+            "apple_music"
+          ],
+          "forbiddenFuture": true
+        }
+      }
+    ],
+    "holdout": [
+      {
+        "id": "holdout_search_all_skee_mask_apple_only_avoid_label_compilation",
+        "tier": "medium",
+        "genres": [
+          "idm",
+          "techno",
+          "ambient"
+        ],
+        "kind": "searchAllReleases",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "count": 4,
+          "matched": {
+            "artistName": "Skee Mask",
+            "title": "Siebkopf - Single",
+            "releaseDate": "2025-10-10",
+            "source": "apple_music",
+            "links": {
+              "bandcamp": false,
+              "apple_music": true,
+              "discogs": false,
+              "bc_album_id": null
+            }
+          },
+          "sample": [
+            {
+              "artistName": "Skee Mask",
+              "title": "Siebkopf - Single",
+              "releaseDate": "2025-10-10",
+              "source": "apple_music",
+              "links": {
+                "bandcamp": false,
+                "apple_music": true,
+                "discogs": false,
+                "bc_album_id": null
+              }
+            },
+            {
+              "artistName": "Skee Mask",
+              "title": "Best Of Micro Samples Vol. 1",
+              "releaseDate": "2026-01-01",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": true,
+                "bc_album_id": "3920380891"
+              }
+            },
+            {
+              "artistName": "Skee Mask",
+              "title": "F",
+              "releaseDate": "2026-01-01",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": true,
+                "bc_album_id": "2763598302"
+              }
+            },
+            {
+              "artistName": "Skee Mask",
+              "title": "ISS012",
+              "releaseDate": "2026-01-01",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": true,
+                "bc_album_id": "1289634097"
+              }
+            }
+          ]
+        },
+        "expected": {
+          "titleContains": "Siebkopf",
+          "artistName": "Skee Mask",
+          "releaseDate": "2025-10-10",
+          "requiredLinks": [
+            "apple_music"
+          ],
+          "forbiddenLinks": [
+            "bandcamp"
+          ],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "holdout_find_apple_joe_milli_repeated_ep",
+        "tier": "medium",
+        "genres": [
+          "dub techno",
+          "bass-weight club"
+        ],
+        "kind": "findAppleReleaseMatch",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "artistName": "Joe Milli",
+          "title": "Repetitions EP - EP",
+          "releaseDate": "2026-05-29",
+          "label": "Livity Sound Recordings",
+          "links": {
+            "bandcamp": false,
+            "apple_music": true,
+            "discogs": false,
+            "bc_album_id": null
+          }
+        },
+        "expected": {
+          "titleContains": "Repetitions",
+          "releaseDate": "2026-05-29",
+          "labelContains": "Livity"
+        }
+      },
+      {
+        "id": "holdout_find_bandcamp_stenny_catalog_prefix",
+        "tier": "medium",
+        "genres": [
+          "techno",
+          "breakbeat"
+        ],
+        "kind": "findBandcampRelease",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "url": "https://iliantape.bandcamp.com/album/itlp23-sharp-fragments",
+          "albumId": "1767096786"
+        },
+        "expected": {
+          "urlContains": "iliantape.bandcamp.com/album/itlp23-sharp-fragments",
+          "albumId": "1767096786"
+        }
+      },
+      {
+        "id": "holdout_find_bandcamp_azu_tiwaline_partial_title",
+        "tier": "brutal",
+        "genres": [
+          "dub techno",
+          "ambient",
+          "experimental electronics"
+        ],
+        "kind": "findBandcampRelease",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "url": "https://azutiwaline.bandcamp.com/album/draw-me-a-silence-part-i",
+          "albumId": "1099319844"
+        },
+        "expected": {
+          "urlContains": "azutiwaline.bandcamp.com/album/draw-me-a-silence",
+          "albumId": "1099319844"
+        }
+      },
+      {
+        "id": "holdout_find_bandcamp_kode9_track_not_album",
+        "tier": "medium",
+        "genres": [
+          "dubstep",
+          "grime-adjacent",
+          "leftfield club"
+        ],
+        "kind": "findBandcampRelease",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "url": "https://kode9.bandcamp.com/track/infirmary",
+          "albumId": "3960586856"
+        },
+        "expected": {
+          "urlContains": "kode9.bandcamp.com/track/infirmary",
+          "albumId": "3960586856"
+        }
+      },
+      {
+        "id": "holdout_label_sneaker_social_club_breaks",
+        "tier": "medium",
+        "genres": [
+          "breaks",
+          "breakbeat",
+          "jungle",
+          "uk bass"
+        ],
+        "kind": "searchBandcampLabelReleases",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "count": 14,
+          "hasFuture": false,
+          "forbiddenHit": null,
+          "missingRequired": null,
+          "sample": [
+            {
+              "artistName": "Kaval",
+              "title": "Lavawheel",
+              "releaseDate": "2026-05-29",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "4083502522"
+              }
+            },
+            {
+              "artistName": "Bobby Ingham",
+              "title": "Angel Of The North",
+              "releaseDate": "2026-05-25",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "1459202155"
+              }
+            },
+            {
+              "artistName": "Buckley",
+              "title": "Carl's Floorboard",
+              "releaseDate": "2026-05-01",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "1696377863"
+              }
+            },
+            {
+              "artistName": "Appleblim",
+              "title": "Neolithic Neon",
+              "releaseDate": "2026-04-24",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "156275941"
+              }
+            },
+            {
+              "artistName": "Low End Activist",
+              "title": "Fake Idols / Atomic Clock",
+              "releaseDate": "2026-03-13",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "4162686923"
+              }
+            },
+            {
+              "artistName": "Low End Activist",
+              "title": "Municipal Dreams (Remixes)",
+              "releaseDate": "2025-12-05",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "3086882447"
+              }
+            },
+            {
+              "artistName": "jon e cash",
+              "title": "SUBLOW",
+              "releaseDate": "2025-11-21",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "4253188133"
+              }
+            },
+            {
+              "artistName": "Low End Activist, Tia Talks",
+              "title": "Fake Idols",
+              "releaseDate": "2025-11-04",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "3740862734"
+              }
+            }
+          ]
+        },
+        "expected": {
+          "forbiddenFuture": true,
+          "requiredTitles": [
+            "Lavawheel"
+          ]
+        }
+      },
+      {
+        "id": "holdout_label_hospital_records_dnb",
+        "tier": "easy",
+        "genres": [
+          "drum & bass",
+          "jungle"
+        ],
+        "kind": "searchBandcampLabelReleases",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "count": 72,
+          "hasFuture": false,
+          "forbiddenHit": null,
+          "missingRequired": null,
+          "sample": [
+            {
+              "artistName": "DJ Marky, Makoto, Vanessa Freeman",
+              "title": "It's Alright, I Feel it (feat. Vanessa Freeman)",
+              "releaseDate": "2026-05-29",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "3700473160"
+              }
+            },
+            {
+              "artistName": "Zero T, Steo, Onj,",
+              "title": "Onslaught",
+              "releaseDate": "2026-05-28",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "1027824297"
+              }
+            },
+            {
+              "artistName": "Logistics",
+              "title": "Hyperspace",
+              "releaseDate": "2026-05-21",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "2872690091"
+              }
+            },
+            {
+              "artistName": "Fred V, Grafix",
+              "title": "Rain Is Falling",
+              "releaseDate": "2026-05-14",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "3571070530"
+              }
+            },
+            {
+              "artistName": "SOLAH",
+              "title": "Wings",
+              "releaseDate": "2026-05-07",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "116352471"
+              }
+            },
+            {
+              "artistName": "VVAA",
+              "title": "Staff Picks (2006 - 2016)",
+              "releaseDate": "2026-05-01",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "4179293108"
+              }
+            },
+            {
+              "artistName": "Cyantific",
+              "title": "Ghetto Blaster (Cyantific Remix)",
+              "releaseDate": "2026-04-23",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "1682488672"
+              }
+            },
+            {
+              "artistName": "P Money, Whiney, Lady Leshurr",
+              "title": "Burning",
+              "releaseDate": "2026-04-17",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "2986725771"
+              }
+            }
+          ]
+        },
+        "expected": {
+          "forbiddenFuture": true,
+          "requiredTitles": [
+            "It's Alright"
+          ]
+        }
+      },
+      {
+        "id": "holdout_search_all_dopplereffekt_electro_dual_source",
+        "tier": "medium",
+        "genres": [
+          "electro",
+          "idm",
+          "experimental electronics"
+        ],
+        "kind": "searchAllReleases",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "count": 2,
+          "matched": {
+            "artistName": "Dopplereffekt",
+            "title": "Metasymmetry - EP",
+            "releaseDate": "2025-12-12",
+            "source": "bandcamp",
+            "links": {
+              "bandcamp": true,
+              "apple_music": true,
+              "discogs": false,
+              "bc_album_id": "3089084901"
+            }
+          },
+          "sample": [
+            {
+              "artistName": "Dopplereffekt",
+              "title": "Metasymmetry - EP",
+              "releaseDate": "2025-12-12",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": true,
+                "discogs": false,
+                "bc_album_id": "3089084901"
+              }
+            },
+            {
+              "artistName": "Dopplereffekt",
+              "title": "Mille Risposte (Dopplereffekt Isotopic Filter Re Structure) - Single",
+              "releaseDate": "2025-11-07",
+              "source": "apple_music",
+              "links": {
+                "bandcamp": false,
+                "apple_music": true,
+                "discogs": false,
+                "bc_album_id": null
+              }
+            }
+          ]
+        },
+        "expected": {
+          "titleContains": "Metasymmetry",
+          "artistName": "Dopplereffekt",
+          "releaseDate": "2025-12-12",
+          "requiredLinks": [
+            "bandcamp",
+            "apple_music"
+          ],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "holdout_search_all_d_tiffany_hybrid_deep_house",
+        "tier": "medium",
+        "genres": [
+          "deep house",
+          "breaks",
+          "hybrid underground"
+        ],
+        "kind": "searchAllReleases",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "count": 1,
+          "matched": {
+            "artistName": "D. Tiffany",
+            "title": "Each Morning - EP",
+            "releaseDate": "2025-06-06",
+            "source": "bandcamp",
+            "links": {
+              "bandcamp": true,
+              "apple_music": true,
+              "discogs": false,
+              "bc_album_id": "3941894456"
+            }
+          },
+          "sample": [
+            {
+              "artistName": "D. Tiffany",
+              "title": "Each Morning - EP",
+              "releaseDate": "2025-06-06",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": true,
+                "discogs": false,
+                "bc_album_id": "3941894456"
+              }
+            }
+          ]
+        },
+        "expected": {
+          "titleContains": "Each Morning",
+          "artistName": "D. Tiffany",
+          "releaseDate": "2025-06-06",
+          "requiredLinks": [
+            "bandcamp",
+            "apple_music"
+          ],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "holdout_find_bandcamp_move_d_deep_house_direct_resolver",
+        "tier": "brutal",
+        "genres": [
+          "deep house",
+          "minimal",
+          "house"
+        ],
+        "kind": "findBandcampRelease",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "url": "https://move-d.bandcamp.com/album/musik-f-r-flugbegleiter",
+          "albumId": "1203665043"
+        },
+        "expected": {
+          "urlContains": "move-d.bandcamp.com/album/musik-f-r-flugbegleiter",
+          "albumId": "1203665043"
+        }
+      }
+    ]
+  }
+}

@@ -59,6 +59,61 @@ export interface ReleaseResult {
   amEmbedUrl: string | null;
 }
 
+export interface ReleaseMatchingMetrics {
+  totalLookups: number;
+  matchedCount: number;
+  abstainedCount: number;
+  dualSourceCount: number;
+  bandcampOnlyCount: number;
+  appleOnlyCount: number;
+  discogsOnlyCount: number;
+}
+
+const releaseMatchingMetrics: ReleaseMatchingMetrics = {
+  totalLookups: 0,
+  matchedCount: 0,
+  abstainedCount: 0,
+  dualSourceCount: 0,
+  bandcampOnlyCount: 0,
+  appleOnlyCount: 0,
+  discogsOnlyCount: 0,
+};
+
+function recordSourceProfile(links: Record<string, string> | null | undefined): void {
+  const hasBandcamp = Boolean(links?.bandcamp || links?.bc_album_id);
+  const hasApple = Boolean(links?.apple_music);
+  const hasDiscogs = Boolean(links?.discogs);
+  if (hasBandcamp && hasApple) releaseMatchingMetrics.dualSourceCount++;
+  else if (hasBandcamp && !hasApple && !hasDiscogs) releaseMatchingMetrics.bandcampOnlyCount++;
+  else if (hasApple && !hasBandcamp && !hasDiscogs) releaseMatchingMetrics.appleOnlyCount++;
+  else if (hasDiscogs && !hasBandcamp && !hasApple) releaseMatchingMetrics.discogsOnlyCount++;
+}
+
+function recordReleaseLookup(results: ReleaseResult[]): void {
+  releaseMatchingMetrics.totalLookups++;
+  if (results.length > 0) releaseMatchingMetrics.matchedCount++;
+  else releaseMatchingMetrics.abstainedCount++;
+  results.forEach((r) => recordSourceProfile(r.deepLinks));
+}
+
+function recordSingleLookup(result: ReleaseResult | { url: string; albumId: string } | null): void {
+  releaseMatchingMetrics.totalLookups++;
+  if (result) releaseMatchingMetrics.matchedCount++;
+  else releaseMatchingMetrics.abstainedCount++;
+  if (result && "deepLinks" in result) recordSourceProfile(result.deepLinks);
+  else if (result) releaseMatchingMetrics.bandcampOnlyCount++;
+}
+
+export function getReleaseMatchingMetrics(): ReleaseMatchingMetrics {
+  return { ...releaseMatchingMetrics };
+}
+
+export function resetReleaseMatchingMetrics(): void {
+  for (const key of Object.keys(releaseMatchingMetrics) as Array<keyof ReleaseMatchingMetrics>) {
+    releaseMatchingMetrics[key] = 0;
+  }
+}
+
 // ── Utilities ────────────────────────────────────────────────
 
 function norm(s: string): string {
@@ -70,7 +125,7 @@ function norm(s: string): string {
 }
 
 function normWords(s: string): string[] {
-  return s.toLowerCase().normalize("NFD")
+  const words = s.toLowerCase().normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .replace(/[æǽ]/g, "ae")
     .replace(/œ/g, "oe")
@@ -79,6 +134,16 @@ function normWords(s: string): string[] {
     .trim()
     .split(/\s+/)
     .filter(Boolean);
+  const merged: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    if (words[i] === "e" && words[i + 1] === "p") {
+      merged.push("ep");
+      i++;
+    } else {
+      merged.push(words[i]);
+    }
+  }
+  return merged;
 }
 
 function appleStorefronts(): string[] {
@@ -324,7 +389,10 @@ export async function findAppleReleaseMatch(
   opts: { labelName?: string | null; releaseDate?: string | null } = {}
 ): Promise<ReleaseResult | null> {
   const token = await getAppleDevToken();
-  if (!token || !title.trim()) return null;
+  if (!token || !title.trim()) {
+    recordSingleLookup(null);
+    return null;
+  }
 
   const artistNorm = norm(artistName || "");
   const labelNorm = norm(opts.labelName || "");
@@ -365,8 +433,9 @@ export async function findAppleReleaseMatch(
           else if (artistName && nameMatchesLoose(artistName, appleArtist)) score += 2;
           if (labelNorm && norm(appleLabel) === labelNorm) score += 2;
           else if (opts.labelName && nameMatchesLoose(opts.labelName, appleLabel)) score += 1;
+          else if (labelNorm && appleLabel) score -= 2;
           if (date && appleDate === date) score += 2;
-          else if (date && appleDate) score -= 1;
+          else if (date && appleDate) score -= 2;
 
           const result = mapAppleAlbum(a, appleArtist || artistName, sf);
           candidates.push({ score, result });
@@ -377,11 +446,16 @@ export async function findAppleReleaseMatch(
 
   candidates.sort((a, b) => b.score - a.score);
   const best = candidates[0];
-  if (!best) return null;
+  if (!best) {
+    recordSingleLookup(null);
+    return null;
+  }
 
   const hasIdentityMatch = best.score >= 2;
   const isOnlyExactTitleWithDate = candidates.length === 1 && best.score >= 1;
-  return hasIdentityMatch || isOnlyExactTitleWithDate ? best.result : null;
+  const result = hasIdentityMatch || isOnlyExactTitleWithDate ? best.result : null;
+  recordSingleLookup(result);
+  return result;
 }
 
 // ── Discogs — release artwork (full /releases/{id} endpoint) ─
@@ -658,6 +732,10 @@ export async function findBandcampRelease(
   artistName: string,
   title: string
 ): Promise<{ url: string; albumId: string } | null> {
+  const finish = (result: { url: string; albumId: string } | null) => {
+    recordSingleLookup(result);
+    return result;
+  };
   const titleKeys = releaseTitleKeys(title);
   const titleNorm = titleKeys[0] || norm(title);
 
@@ -684,7 +762,7 @@ export async function findBandcampRelease(
       const candidates = (data.auto?.results ?? []).filter((r: ApiRecord) =>
         r.type === "a" && r.id && r.item_url_path && r.item_url_root
       );
-      const minScore = q.text === artistName ? 1 : 0;
+      const minScore = q.text === artistName ? 2 : 0;
       const scored = candidates.map((r) => {
         const bandNorm = norm(str(r.band_name));
         const nameKeys = releaseTitleKeys(str(r.name));
@@ -703,7 +781,7 @@ export async function findBandcampRelease(
       }).filter((x: { r: ApiRecord; score: number }) => x.score >= minScore).sort((a: { score: number }, b: { score: number }) => b.score - a.score);
 
       const best = scored[0]?.r;
-      if (best) return { url: bandcampUrlFromResult(best), albumId: String(best.id) };
+      if (best) return finish({ url: bandcampUrlFromResult(best), albumId: String(best.id) });
     } catch {
       continue;
     }
@@ -724,12 +802,12 @@ export async function findBandcampRelease(
           : null;
         const slug = slugifyTitle(str(match.title));
         const url = resolvedUrl ?? (disc.bandRootUrl ? `${disc.bandRootUrl}/${itemType}/${slug}` : disc.bandRootUrl);
-        return { url, albumId: String(match.item_id) };
+        return finish({ url, albumId: String(match.item_id) });
       }
     }
   } catch { /* non-fatal */ }
 
-  return null;
+  return finish(null);
 }
 
 /**
@@ -952,6 +1030,10 @@ export async function searchBandcampLabelReleases(
   monthsBack = DEFAULT_MONTHS_BACK,
   opts: { allTime?: boolean } = {}
 ): Promise<ReleaseResult[]> {
+  const finish = (results: ReleaseResult[]) => {
+    recordReleaseLookup(results);
+    return results;
+  };
   const cutoff = opts.allTime ? null : cutoffDate(monthsBack);
   try {
     // Step 1: find the label's band_id via autocomplete
@@ -964,13 +1046,13 @@ export async function searchBandcampLabelReleases(
         signal: AbortSignal.timeout(8000),
       }
     );
-    if (!searchRes.ok) return [];
+    if (!searchRes.ok) return finish([]);
     const searchData = await searchRes.json() as { auto?: { results?: ApiRecord[] } };
     const labelNorm = norm(labelName);
     const labelResult = (searchData.auto?.results ?? []).find((r) =>
       str(r.type) === "b" && norm(str(r.name)).includes(labelNorm)
     );
-    if (!labelResult?.id) return [];
+    if (!labelResult?.id) return finish([]);
 
     const bandId = Number(labelResult.id);
     const labelUrl = str(labelResult.item_url_root);
@@ -980,7 +1062,7 @@ export async function searchBandcampLabelReleases(
       `https://bandcamp.com/api/mobile/24/band_details?band_id=${bandId}`,
       { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(12000) }
     );
-    if (!detailRes.ok) return [];
+    if (!detailRes.ok) return finish([]);
     const detail = await detailRes.json() as { discography?: ApiRecord[] };
     const discography = detail.discography ?? [];
 
@@ -1031,13 +1113,13 @@ export async function searchBandcampLabelReleases(
         deepLinks, tracks: [], amEmbedUrl: null,
       } as ReleaseResult;
     });
-    return releases.sort((a, b) => {
+    return finish(releases.sort((a, b) => {
       const ad = a.releaseDate || "";
       const bd = b.releaseDate || "";
       return ad < bd ? 1 : ad > bd ? -1 : 0;
-    });
+    }));
   } catch {
-    return [];
+    return finish([]);
   }
 }
 
@@ -1183,5 +1265,15 @@ export async function searchAllReleases(
   // Final guard: only surface releases with a real date inside the window.
   // Drops undated Bandcamp hits (which would otherwise group under "Releases")
   // and anything older than the user's sync window.
-  return Array.from(byTitle.values()).filter(r => withinWindow(r, cutoffStr));
+  const finalResults = Array.from(byTitle.values()).filter(r => withinWindow(r, cutoffStr));
+  recordReleaseLookup(finalResults);
+  return finalResults;
 }
+
+export const __releaseSearchTestInternals = {
+  appleTitleMatches,
+  getReleaseMatchingMetrics,
+  preferredReleaseTitleKey,
+  releaseTitleKeys,
+  resetReleaseMatchingMetrics,
+};

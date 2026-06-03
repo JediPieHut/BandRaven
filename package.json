@@ -10,7 +10,9 @@
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "lint": "eslint src/**/*.ts",
-    "lint:fix": "eslint src/**/*.ts --fix"
+    "lint:fix": "eslint src/**/*.ts --fix",
+    "test:release-search": "npm run build && node --test tests/releaseSearch.regression.test.mjs",
+    "benchmark:matching": "npm run build && node scripts/benchmark-matching.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.0",

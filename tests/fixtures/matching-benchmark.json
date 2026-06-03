@@ -1,0 +1,444 @@
+{
+  "schemaVersion": 1,
+  "meta": {
+    "name": "BandRaven release matching benchmark",
+    "createdFrom": "Seeded from the first self-learning pass on 2026-06-03.",
+    "principle": "A wrong card is worse than no card; prefer abstention over false positives.",
+    "notes": [
+      "pureCases are deterministic regression fixtures and should run in CI.",
+      "liveCases exercise external services and are benchmark inputs, not hermetic tests.",
+      "Add new failures here before changing matcher logic."
+    ]
+  },
+  "pureCases": [
+    {
+      "id": "title_catalog_prefix_stenny",
+      "tier": "medium",
+      "genres": ["techno", "breakbeat", "experimental electronics"],
+      "failureBucket": "catalog-number-prefix",
+      "inputTitle": "ITLP23 - Sharp Fragments",
+      "expectedPreferredKey": "sharpfragments",
+      "appleTitle": "Sharp Fragments",
+      "shouldAppleTitleMatch": true
+    },
+    {
+      "id": "title_repeated_ep_suffix_surgeons_girl",
+      "tier": "medium",
+      "genres": ["ambient", "techno"],
+      "failureBucket": "title-normalization-failure",
+      "inputTitle": "A Moment To Machine EP",
+      "expectedPreferredKey": "amomenttomachine",
+      "appleTitle": "A Moment To Machine EP - EP",
+      "shouldAppleTitleMatch": true
+    },
+    {
+      "id": "title_feature_parenthetical_pangaea",
+      "tier": "brutal",
+      "genres": ["uk bass", "leftfield club"],
+      "failureBucket": "featured-artist-mismatch",
+      "inputTitle": "Mania",
+      "expectedPreferredKey": "mania",
+      "appleTitle": "Manía (feat. Jazz Alonso) - Single",
+      "shouldAppleTitleMatch": true
+    },
+    {
+      "id": "title_slash_split_pangaea",
+      "tier": "brutal",
+      "genres": ["uk bass", "house", "leftfield club"],
+      "failureBucket": "split-release-title",
+      "inputTitle": "Manía / Neuromance",
+      "expectedPreferredKey": "mania",
+      "appleTitle": "Neuromance - Single",
+      "shouldAppleTitleMatch": true
+    },
+    {
+      "id": "title_single_suffix_yushh",
+      "tier": "medium",
+      "genres": ["breaks", "bass-weight club"],
+      "failureBucket": "title-normalization-failure",
+      "inputTitle": "Full Body AXY",
+      "expectedPreferredKey": "fullbodyaxy",
+      "appleTitle": "Full Body AXY - Single",
+      "shouldAppleTitleMatch": true
+    },
+    {
+      "id": "title_diacritic_plain_ascii_taino",
+      "tier": "easy",
+      "genres": ["leftfield club", "uk bass"],
+      "failureBucket": "punctuation-diacritic-variant",
+      "inputTitle": "Taino Gold",
+      "expectedPreferredKey": "tainogold",
+      "appleTitle": "Taíno Gold",
+      "shouldAppleTitleMatch": true
+    },
+    {
+      "id": "title_dotted_ep_suffix_deep_forest",
+      "tier": "brutal",
+      "genres": ["dub techno", "bass-weight club"],
+      "failureBucket": "title-normalization-failure",
+      "inputTitle": "Deep Forest E.P.",
+      "expectedPreferredKey": "deepforest",
+      "appleTitle": "Deep Forest EP - EP",
+      "shouldAppleTitleMatch": true
+    },
+    {
+      "id": "title_near_miss_stand_upright",
+      "tier": "brutal",
+      "genres": ["jungle", "drum & bass"],
+      "failureBucket": "over-eager-fuzzy-match",
+      "inputTitle": "Stand Upright",
+      "expectedPreferredKey": "standupright",
+      "appleTitle": "Stand Up / The Tranquility Track",
+      "shouldAppleTitleMatch": false
+    },
+    {
+      "id": "title_version_near_miss_pulse",
+      "tier": "brutal",
+      "genres": ["dub techno", "leftfield club"],
+      "failureBucket": "wrong-release-version",
+      "inputTitle": "Pulse Archive",
+      "expectedPreferredKey": "pulsearchive",
+      "appleTitle": "Pulse Remix EP",
+      "shouldAppleTitleMatch": false
+    }
+  ],
+  "windowCases": [
+    {
+      "id": "date_reject_future_release",
+      "releaseDate": "2999-01-01",
+      "cutoff": "2020-01-01",
+      "expectedWithinWindow": false
+    },
+    {
+      "id": "date_accept_current_window_release",
+      "releaseDate": "2026-02-13",
+      "cutoff": "2025-06-03",
+      "expectedWithinWindow": true
+    },
+    {
+      "id": "date_reject_undated_release",
+      "releaseDate": "",
+      "cutoff": "2025-06-03",
+      "expectedWithinWindow": false
+    }
+  ],
+  "liveCases": {
+    "development": [
+      {
+        "id": "dev_search_all_stenny_dual_source",
+        "kind": "searchAllReleases",
+        "entityType": "artist",
+        "artistName": "Stenny",
+        "monthsBack": 12,
+        "genres": ["techno", "breakbeat", "experimental electronics"],
+        "tier": "medium",
+        "expectedRelease": {
+          "titleContains": "Sharp Fragments",
+          "artistName": "Stenny",
+          "releaseDate": "2025-11-06",
+          "requiredLinks": ["bandcamp", "apple_music"],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "dev_search_all_surgeons_girl_repeated_ep",
+        "kind": "searchAllReleases",
+        "entityType": "artist",
+        "artistName": "Surgeons Girl",
+        "monthsBack": 12,
+        "genres": ["ambient", "techno"],
+        "tier": "medium",
+        "expectedRelease": {
+          "titleContains": "A Moment To Machine",
+          "artistName": "Surgeons Girl",
+          "releaseDate": "2026-02-13",
+          "requiredLinks": ["bandcamp", "apple_music"],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "dev_find_apple_pangaea_split_release_date_rank",
+        "kind": "findAppleReleaseMatch",
+        "artistName": "Pangaea",
+        "title": "Manía / Neuromance",
+        "labelName": "Hessle Audio",
+        "releaseDate": "2025-07-11",
+        "genres": ["uk bass", "house", "leftfield club"],
+        "tier": "brutal",
+        "expectedApple": {
+          "titleContains": "Neuromance",
+          "releaseDate": "2025-07-11",
+          "labelContains": "Hessle Audio"
+        }
+      },
+      {
+        "id": "dev_label_timedance_no_future_preorders",
+        "kind": "searchBandcampLabelReleases",
+        "entityType": "label",
+        "labelName": "Timedance",
+        "monthsBack": 12,
+        "genres": ["breaks", "leftfield club", "uk bass"],
+        "tier": "medium",
+        "expectedLabel": {
+          "forbiddenFuture": true,
+          "forbiddenTitles": ["Full Body AXY"]
+        }
+      },
+      {
+        "id": "dev_find_bandcamp_tim_reaper_near_miss_abstain",
+        "kind": "findBandcampRelease",
+        "artistName": "Tim Reaper",
+        "title": "Stand Upright",
+        "genres": ["jungle", "drum & bass"],
+        "tier": "brutal",
+        "expectedBandcamp": {
+          "shouldAbstain": true
+        }
+      },
+      {
+        "id": "dev_find_apple_laurel_halo_wrong_label_date_abstain",
+        "kind": "findAppleReleaseMatch",
+        "artistName": "Laurel Halo",
+        "title": "Octavia",
+        "labelName": "Awe",
+        "releaseDate": "2025-11-21",
+        "genres": ["ambient", "experimental electronics"],
+        "tier": "brutal",
+        "expectedApple": {
+          "shouldAbstain": true
+        }
+      },
+      {
+        "id": "dev_search_all_laurel_halo_dual_source_soundtrack",
+        "kind": "searchAllReleases",
+        "entityType": "artist",
+        "artistName": "Laurel Halo",
+        "monthsBack": 12,
+        "genres": ["ambient", "experimental electronics", "downtempo"],
+        "tier": "medium",
+        "expectedRelease": {
+          "titleContains": "Midnight Zone",
+          "artistName": "Laurel Halo",
+          "releaseDate": "2026-03-13",
+          "requiredLinks": ["bandcamp", "apple_music"],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "dev_search_all_nia_archives_apple_only",
+        "kind": "searchAllReleases",
+        "entityType": "artist",
+        "artistName": "Nia Archives",
+        "monthsBack": 12,
+        "genres": ["jungle", "drum & bass"],
+        "tier": "medium",
+        "expectedRelease": {
+          "titleContains": "Danger",
+          "artistName": "Nia Archives",
+          "releaseDate": "2026-03-26",
+          "requiredLinks": ["apple_music"],
+          "forbiddenLinks": ["bandcamp"],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "dev_label_hyperdub_dubstep_grime_adjacent",
+        "kind": "searchBandcampLabelReleases",
+        "entityType": "label",
+        "labelName": "Hyperdub",
+        "monthsBack": 12,
+        "genres": ["dubstep", "grime-adjacent", "experimental electronics"],
+        "tier": "medium",
+        "expectedLabel": {
+          "forbiddenFuture": true,
+          "requiredTitles": ["Mainframe EP"]
+        }
+      },
+      {
+        "id": "dev_label_music_from_memory_downtempo",
+        "kind": "searchBandcampLabelReleases",
+        "entityType": "label",
+        "labelName": "Music From Memory",
+        "monthsBack": 12,
+        "genres": ["downtempo", "ambient", "experimental electronics"],
+        "tier": "medium",
+        "expectedLabel": {
+          "forbiddenFuture": true,
+          "requiredTitles": ["Spacious Heart"]
+        }
+      },
+      {
+        "id": "dev_search_all_purelink_dual_source_minimal_ambient",
+        "kind": "searchAllReleases",
+        "entityType": "artist",
+        "artistName": "Purelink",
+        "monthsBack": 12,
+        "genres": ["minimal", "ambient", "dub techno"],
+        "tier": "medium",
+        "expectedRelease": {
+          "titleContains": "Faith",
+          "artistName": "Purelink",
+          "releaseDate": "2025-06-06",
+          "requiredLinks": ["bandcamp", "apple_music"],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "dev_search_all_dmx_krew_electro_dual_source",
+        "kind": "searchAllReleases",
+        "entityType": "artist",
+        "artistName": "DMX Krew",
+        "monthsBack": 12,
+        "genres": ["electro", "idm"],
+        "tier": "medium",
+        "expectedRelease": {
+          "titleContains": "No Way To Control It",
+          "artistName": "DMX Krew",
+          "releaseDate": "2026-03-09",
+          "requiredLinks": ["bandcamp", "apple_music"],
+          "forbiddenFuture": true
+        }
+      }
+    ],
+    "holdout": [
+      {
+        "id": "holdout_search_all_skee_mask_apple_only_avoid_label_compilation",
+        "kind": "searchAllReleases",
+        "entityType": "artist",
+        "artistName": "Skee Mask",
+        "monthsBack": 12,
+        "genres": ["idm", "techno", "ambient"],
+        "tier": "medium",
+        "expectedRelease": {
+          "titleContains": "Siebkopf",
+          "artistName": "Skee Mask",
+          "releaseDate": "2025-10-10",
+          "requiredLinks": ["apple_music"],
+          "forbiddenLinks": ["bandcamp"],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "holdout_find_apple_joe_milli_repeated_ep",
+        "kind": "findAppleReleaseMatch",
+        "artistName": "Joe Milli",
+        "title": "Repetitions EP",
+        "labelName": "Livity Sound",
+        "releaseDate": "2026-05-29",
+        "genres": ["dub techno", "bass-weight club"],
+        "tier": "medium",
+        "expectedApple": {
+          "titleContains": "Repetitions",
+          "releaseDate": "2026-05-29",
+          "labelContains": "Livity"
+        }
+      },
+      {
+        "id": "holdout_find_bandcamp_stenny_catalog_prefix",
+        "kind": "findBandcampRelease",
+        "artistName": "Stenny",
+        "title": "ITLP23 - Sharp Fragments",
+        "genres": ["techno", "breakbeat"],
+        "tier": "medium",
+        "expectedBandcamp": {
+          "urlContains": "iliantape.bandcamp.com/album/itlp23-sharp-fragments",
+          "albumId": "1767096786"
+        }
+      },
+      {
+        "id": "holdout_find_bandcamp_azu_tiwaline_partial_title",
+        "kind": "findBandcampRelease",
+        "artistName": "Azu Tiwaline",
+        "title": "Draw Me A Silence",
+        "genres": ["dub techno", "ambient", "experimental electronics"],
+        "tier": "brutal",
+        "expectedBandcamp": {
+          "urlContains": "azutiwaline.bandcamp.com/album/draw-me-a-silence",
+          "albumId": "1099319844"
+        }
+      },
+      {
+        "id": "holdout_find_bandcamp_kode9_track_not_album",
+        "kind": "findBandcampRelease",
+        "artistName": "Kode9",
+        "title": "Infirmary",
+        "genres": ["dubstep", "grime-adjacent", "leftfield club"],
+        "tier": "medium",
+        "expectedBandcamp": {
+          "urlContains": "kode9.bandcamp.com/track/infirmary",
+          "albumId": "3960586856"
+        }
+      },
+      {
+        "id": "holdout_label_sneaker_social_club_breaks",
+        "kind": "searchBandcampLabelReleases",
+        "entityType": "label",
+        "labelName": "Sneaker Social Club",
+        "monthsBack": 12,
+        "genres": ["breaks", "breakbeat", "jungle", "uk bass"],
+        "tier": "medium",
+        "expectedLabel": {
+          "forbiddenFuture": true,
+          "requiredTitles": ["Lavawheel"]
+        }
+      },
+      {
+        "id": "holdout_label_hospital_records_dnb",
+        "kind": "searchBandcampLabelReleases",
+        "entityType": "label",
+        "labelName": "Hospital Records",
+        "monthsBack": 12,
+        "genres": ["drum & bass", "jungle"],
+        "tier": "easy",
+        "expectedLabel": {
+          "forbiddenFuture": true,
+          "requiredTitles": ["It's Alright"]
+        }
+      },
+      {
+        "id": "holdout_search_all_dopplereffekt_electro_dual_source",
+        "kind": "searchAllReleases",
+        "entityType": "artist",
+        "artistName": "Dopplereffekt",
+        "monthsBack": 12,
+        "genres": ["electro", "idm", "experimental electronics"],
+        "tier": "medium",
+        "expectedRelease": {
+          "titleContains": "Metasymmetry",
+          "artistName": "Dopplereffekt",
+          "releaseDate": "2025-12-12",
+          "requiredLinks": ["bandcamp", "apple_music"],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "holdout_search_all_d_tiffany_hybrid_deep_house",
+        "kind": "searchAllReleases",
+        "entityType": "artist",
+        "artistName": "D. Tiffany",
+        "monthsBack": 12,
+        "genres": ["deep house", "breaks", "hybrid underground"],
+        "tier": "medium",
+        "expectedRelease": {
+          "titleContains": "Each Morning",
+          "artistName": "D. Tiffany",
+          "releaseDate": "2025-06-06",
+          "requiredLinks": ["bandcamp", "apple_music"],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "holdout_find_bandcamp_move_d_deep_house_direct_resolver",
+        "kind": "findBandcampRelease",
+        "artistName": "Move D",
+        "title": "Musik für Flugbegleiter",
+        "genres": ["deep house", "minimal", "house"],
+        "tier": "brutal",
+        "expectedBandcamp": {
+          "urlContains": "move-d.bandcamp.com/album/musik-f-r-flugbegleiter",
+          "albumId": "1203665043"
+        }
+      }
+    ]
+  }
+}
