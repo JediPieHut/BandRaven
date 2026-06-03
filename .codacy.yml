@@ -1,0 +1,22 @@
+---
+engines:
+  eslint:
+    enabled: true
+    exclude_paths:
+      - "br/**"        # vanilla JS frontend uses intentional var/global patterns
+      - "dist/**"
+      - "node_modules/**"
+  duplication:
+    enabled: true
+    exclude_paths:
+      - "br/**"
+      - "dist/**"
+  metrics:
+    enabled: true
+    exclude_paths:
+      - "dist/**"
+
+exclude_paths:
+  - "dist/**"
+  - "node_modules/**"
+  - "*.min.js"

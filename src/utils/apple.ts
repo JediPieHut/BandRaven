@@ -17,7 +17,7 @@ export function loadApplePrivateKey(): string | null {
     try {
       const decoded = Buffer.from(keyPem, "base64").toString("utf-8");
       if (decoded.includes("BEGIN PRIVATE KEY")) keyPem = decoded;
-    } catch (_) {}
+    } catch { /* non-fatal: key may already be decoded */ }
   }
   if (!keyPem.includes("BEGIN PRIVATE KEY")) return null;
   return keyPem;

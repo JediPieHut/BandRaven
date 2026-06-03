@@ -551,14 +551,14 @@ library.post("/library/artists/:id/sync", async (c) => {
         if (embed.artistName && r.artistName === artist.name) {
           r.artistName = embed.artistName;
         }
-      } catch {}
+      } catch { /* non-fatal */ }
     }
     // Backfill Bandcamp embed link if not already present
     if (!links.bandcamp) {
       try {
         const found = await findBandcampRelease(r.artistName, r.title);
         if (found) { links.bandcamp = found.url; links.bc_album_id = found.albumId; }
-      } catch {}
+      } catch { /* non-fatal */ }
     }
     await db.insert(releases).values({
       id: crypto.randomUUID(), userId, artistId: artist.id,
@@ -928,7 +928,7 @@ async function processLabelSync(userId: string, labels: LibraryLabelRow[], month
             const embed = await resolveBandcampEmbed(links.bandcamp);
             if (embed.artistName && embed.artistName !== label.name) r.artistName = embed.artistName;
             if (embed.albumId && !links.bc_album_id) links.bc_album_id = embed.albumId;
-          } catch { }
+          } catch { /* non-fatal */ }
         }
         await enrichLabelReleaseWithApple(r, label.name);
         if (existingKeys.has(key)) {
@@ -1513,7 +1513,7 @@ library.post("/library/labels/:id/sync", async (c) => {
           r.artistName = embed.artistName;
         }
         if (embed.albumId && !links.bc_album_id) links.bc_album_id = embed.albumId;
-      } catch {}
+      } catch { /* non-fatal */ }
     }
     await enrichLabelReleaseWithApple(r, label.name);
     if (existingKeys.has(key)) {
