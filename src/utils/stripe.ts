@@ -4,7 +4,11 @@ export const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
   : null;
 
-export const PRICE_ID = process.env.STRIPE_PRICE_ID || "";
+export const PRICE_ID =
+  process.env.STRIPE_PRICE_ID_MONTHLY ||
+  process.env.STRIPE_PRICE_ID ||
+  "";
+export const YEARLY_PRICE_ID = process.env.STRIPE_PRICE_ID_YEARLY || "";
 export const WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || "";
 
 /** Get or create a Stripe customer for a user. */

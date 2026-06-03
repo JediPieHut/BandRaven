@@ -19,7 +19,7 @@ import { sendPasswordReset, sendWeeklyDigest } from "./utils/email.js";
 import { generateSecret, verifyTotp } from "./utils/twoFactor.js";
 import { getPasskeyRP } from "./utils/webauthn.js";
 import { getPlan, getPlanLimits } from "./utils/plans.js";
-import { stripe, PRICE_ID, WEBHOOK_SECRET, getOrCreateCustomer } from "./utils/stripe.js";
+import { stripe, PRICE_ID, YEARLY_PRICE_ID, WEBHOOK_SECRET, getOrCreateCustomer } from "./utils/stripe.js";
 import { sql } from "drizzle-orm";
 import type { AuthenticatorTransportFuture, VerifiedRegistrationResponse } from "@simplewebauthn/server";
 
@@ -1157,11 +1157,25 @@ app.post("/auth/reset-password", async (c) => {
 
 // POST /me/billing/checkout — create a Stripe Checkout session
 app.post("/me/billing/checkout", sessionMiddleware, async (c) => {
-  const wantsRedirect = new URL(c.req.url).searchParams.get("redirect") === "1";
+  const checkoutUrl = new URL(c.req.url);
+  const wantsRedirect = checkoutUrl.searchParams.get("redirect") === "1";
   const checkoutErrorUrl = (message: string) => `/app.html?billing_error=${encodeURIComponent(message)}`;
-  if (!stripe || !PRICE_ID) {
-    if (wantsRedirect) return c.redirect(checkoutErrorUrl("Payments not configured"));
-    return c.json({ error: "Payments not configured" }, 503);
+  let checkoutPlan = checkoutUrl.searchParams.get("plan") === "yearly" ? "yearly" : "monthly";
+  const contentType = c.req.header("content-type") || "";
+  if (contentType.includes("application/json")) {
+    const body = await c.req.json().catch(() => ({})) as ApiRecord;
+    if (body.plan === "yearly") checkoutPlan = "yearly";
+    if (body.plan === "monthly") checkoutPlan = "monthly";
+  } else if (contentType.includes("application/x-www-form-urlencoded") || contentType.includes("multipart/form-data")) {
+    const body = await c.req.parseBody().catch(() => ({})) as ApiRecord;
+    if (body.plan === "yearly") checkoutPlan = "yearly";
+    if (body.plan === "monthly") checkoutPlan = "monthly";
+  }
+  const priceId = checkoutPlan === "yearly" ? YEARLY_PRICE_ID : PRICE_ID;
+  if (!stripe || !priceId) {
+    const message = checkoutPlan === "yearly" ? "Yearly payments not configured" : "Monthly payments not configured";
+    if (wantsRedirect) return c.redirect(checkoutErrorUrl(message));
+    return c.json({ error: message }, 503);
   }
   const user = c.var.user;
   const userId = c.var.userId;
@@ -1182,11 +1196,11 @@ app.post("/me/billing/checkout", sessionMiddleware, async (c) => {
     const session = await stripe.checkout.sessions.create({
       customer: customerId,
       mode: "subscription",
-      line_items: [{ price: PRICE_ID, quantity: 1 }],
+      line_items: [{ price: priceId, quantity: 1 }],
       success_url: `${baseUrl}/?subscribed=true`,
       cancel_url: `${baseUrl}/?subscribed=cancelled`,
       allow_promotion_codes: true,
-      metadata: { userId },
+      metadata: { userId, plan: checkoutPlan },
     });
 
     if (session.url) {

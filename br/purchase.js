@@ -5,6 +5,8 @@
   function itemHTML(it) {
     var cv = it.cover || {};
     var bg = cv.bg || "var(--surface-2)";
+    var queueId = it.releaseId || "";
+    var isQueued = !!(queueId && state.queue && state.queue.has(queueId));
     return `<div class="pl-item" data-id="${esc(it.id)}">
       <span class="pl-thumb"><span style="position:absolute;inset:0;background:${bg}"></span>${it.art ? `<img src="${it.art}" alt="" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s" onload="this.style.opacity=1" onerror="this.remove()" />` : ""}</span>
       <div class="pl-meta"><div class="pl-a">${esc(it.artist)}</div><div class="pl-t">${esc(it.title)}</div></div>
@@ -21,6 +23,7 @@
           <div class="pl-item-detail-title">${esc(it.title)}</div>
           <div class="pl-item-detail-desc">${esc(it.label || "")}${it.releaseDate ? ' · ' + esc(it.releaseDate) : ''}${it.genre ? ' · ' + esc(it.genre) : ''}</div>
           <div class="pl-item-detail-actions">
+            ${queueId ? '<button class="btn btn-sm pl-queue-detail' + (isQueued ? ' on' : '') + '" data-queue-id="' + esc(queueId) + '">' + (IC.queue || IC.plus) + ' <span>' + (isQueued ? 'In playlist queue' : 'Add to playlist') + '</span></button>' : ''}
             ${it.bandcampUrl ? '<a class="btn btn-sm" href="' + esc(it.bandcampUrl) + '" target="_blank">' + IC.bandcamp + ' Bandcamp</a>' : ''}
             ${it.discogsUrl ? '<a class="btn btn-sm" href="' + esc(it.discogsUrl) + '" target="_blank">' + IC.discogs + ' Discogs</a>' : ''}
             <button class="btn btn-sm btn-ghost pl-del-detail" data-id="${esc(it.id)}">Remove</button>
@@ -126,6 +129,34 @@
         removeItem(node, btn.dataset.id);
       };
     });
+    $$(".pl-queue-detail", node).forEach(function(btn) {
+      btn.onclick = function(e) {
+        e.stopPropagation();
+        toggleQueue(btn);
+      };
+    });
+  }
+
+  function toggleQueue(btn) {
+    var id = btn.dataset.queueId;
+    if (!id) return;
+    var item = state.purchase.find(function(x) { return String(x.releaseId || "") === String(id); });
+    var title = item ? item.title : "Release";
+    if (state.queue.has(id)) {
+      state.queue.delete(id);
+      BR.persist();
+      btn.classList.remove("on");
+      var s = btn.querySelector("span");
+      if (s) s.textContent = "Add to playlist";
+      BR.toast("Playlist queue", title + " removed", "");
+      return;
+    }
+    state.queue.add(id);
+    BR.persist();
+    btn.classList.add("on");
+    var s2 = btn.querySelector("span");
+    if (s2) s2.textContent = "In playlist queue";
+    BR.toast("Playlist queue", title + " added", "ok");
   }
 
   function removeItem(node, id) {

@@ -45,7 +45,7 @@ window.BR = (function () {
         '<div class="card" style="padding:20px;max-width:720px">' +
           '<p style="margin:0 0 12px">Free keeps the essentials for focused tracking. Pro removes every limit so you can follow the music that matters without compromise.</p>' +
           '<table style="width:100%;margin:12px 0 16px;font-size:13px;border-collapse:collapse">' +
-            '<tr style="border-bottom:1px solid var(--line)"><th style="text-align:left;padding:4px 6px"></th><th style="padding:4px 6px;text-align:center">Free</th><th style="padding:4px 6px;text-align:center;color:var(--accent)">Pro — $6/mo</th></tr>' +
+            '<tr style="border-bottom:1px solid var(--line)"><th style="text-align:left;padding:4px 6px"></th><th style="padding:4px 6px;text-align:center">Free</th><th style="padding:4px 6px;text-align:center;color:var(--accent)">Pro</th></tr>' +
             '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Artists tracked</td><td style="padding:4px 6px;text-align:center">10</td><td style="padding:4px 6px;text-align:center">Unlimited</td></tr>' +
             '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Labels tracked</td><td style="padding:4px 6px;text-align:center">2</td><td style="padding:4px 6px;text-align:center">Unlimited</td></tr>' +
             '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Purchase list items</td><td style="padding:4px 6px;text-align:center">10</td><td style="padding:4px 6px;text-align:center">Unlimited</td></tr>' +
@@ -54,7 +54,11 @@ window.BR = (function () {
             '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Apple Music playlist writes</td><td style="padding:4px 6px;text-align:center">—</td><td style="padding:4px 6px;text-align:center">✓</td></tr>' +
           '</table>' +
           '<form id="upgradeCheckoutForm" action="/me/billing/checkout?redirect=1" method="post" style="margin:0">' +
-            '<button class="btn btn-primary btn-lg" id="upgradeCta" type="submit" style="width:100%;max-width:320px">Subscribe — $6 / month</button>' +
+            '<div style="display:flex;gap:10px;flex-wrap:wrap;max-width:520px">' +
+              '<button class="btn btn-primary btn-lg" id="upgradeCta" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:220px">Monthly - €6 / month</button>' +
+              '<button class="btn btn-lg" id="upgradeYearlyCta" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:220px">Yearly - €60 / year</button>' +
+            '</div>' +
+            '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Yearly saves €12, about 17%.</p>' +
           '</form>' +
           '<p style="margin-top:16px;font-size:12px;color:var(--text-3)">BandRaven is built by one indie developer for the underground music scene. No VCs, no ads — just tools that respect crate diggers and DJs. Your support keeps the radar honest and running.</p>' +
         '</div>' +
@@ -65,7 +69,7 @@ window.BR = (function () {
       var form = node.querySelector("#upgradeCheckoutForm");
       if (form) form.onsubmit = function(e) {
         e.preventDefault();
-        if (BR.startCheckout) BR.startCheckout(cta);
+        if (BR.startCheckout) BR.startCheckout(e.submitter || cta);
       };
     }
   };
@@ -543,9 +547,20 @@ window.BR = (function () {
   }
 
   /* ── shared checkout + upgrade modal (contextual for limits) ───────────── */
+  function checkoutPlanFromButton(button) {
+    if (!button) return "monthly";
+    var plan = button.getAttribute("data-plan") || button.value || "";
+    if (!plan && button.form) {
+      var input = button.form.querySelector('input[name="plan"]');
+      if (input) plan = input.value;
+    }
+    return plan === "yearly" ? "yearly" : "monthly";
+  }
+
   function startCheckout(button) {
     if (!window.API || !window.API.startCheckout) return Promise.reject(new Error("checkout unavailable"));
     var originalText = button ? button.textContent : "";
+    var plan = checkoutPlanFromButton(button);
     if (button) {
       button.disabled = true;
       button.textContent = "Opening checkout...";
@@ -553,9 +568,9 @@ window.BR = (function () {
     function resetButton() {
       if (!button) return;
       button.disabled = false;
-      button.textContent = originalText || "Subscribe - $6 / month";
+      button.textContent = originalText || "Monthly - €6 / month";
     }
-    return window.API.startCheckout().then(function(res) {
+    return window.API.startCheckout(plan).then(function(res) {
       if (res && res.url) {
         window.location.href = res.url;
         return res;
@@ -577,7 +592,7 @@ window.BR = (function () {
       label: { t: "Label limit reached", m: "Free accounts can track up to 2 labels. Go Pro for unlimited." },
       purchase: { t: "Purchase list full", m: "Free plan allows up to 10 items in your purchase list." },
       releases: { t: "Feed truncated", m: "Free tier shows the 25 most recent releases. Upgrade for the complete feed." },
-      apple: { t: "Pro feature", m: "Writing to Apple Music playlists requires BandRaven Pro ($6/mo)." },
+      apple: { t: "Pro feature", m: "Writing to Apple Music playlists requires BandRaven Pro." },
       default: { t: "Go Pro", m: "Unlock unlimited tracking, auto-sync, and Apple writes." }
     };
     var msg = messages[context] || messages.default;
@@ -585,7 +600,11 @@ window.BR = (function () {
       '<div class="sheet-body">' +
         '<p style="margin:0 0 12px">' + esc(msg.m) + '</p>' +
         '<form id="upgradeSheetCheckoutForm" action="/me/billing/checkout?redirect=1" method="post" style="margin:12px 0">' +
-          '<button class="btn btn-primary" id="upCta" type="submit" style="width:100%">Go Pro — $6 / month</button>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+            '<button class="btn btn-primary" id="upCta" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:150px">Monthly - €6</button>' +
+            '<button class="btn" id="upYearlyCta" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:150px">Yearly - €60</button>' +
+          '</div>' +
+          '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Save about 17% yearly.</p>' +
         '</form>' +
         '<p style="font-size:12px;color:var(--text-3)">Or <a href="#" id="upToPage">view full comparison</a>. BandRaven is built by one indie developer for the underground music scene.</p>' +
       '</div>';
@@ -595,7 +614,7 @@ window.BR = (function () {
       var f = document.getElementById("upgradeSheetCheckoutForm");
       if (f) f.onsubmit = function(e) {
         e.preventDefault();
-        if (BR.startCheckout) BR.startCheckout(c);
+        if (BR.startCheckout) BR.startCheckout(e.submitter || c);
       };
       var l = document.getElementById("upToPage");
       if (l) l.onclick = function(e) { e.preventDefault(); BR.closeSheet(); BR.goTo("upgrade"); };

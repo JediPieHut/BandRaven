@@ -144,7 +144,7 @@
       '<div class="conn-card">' +
         '<div class="conn-logo" style="background:var(--accent-soft);color:var(--accent)">' + IC.card + '</div>' +
         '<div class="conn-meta">' +
-          '<div class="conn-name">' + (isBeta ? 'Beta Access — Free' : isPro ? 'BandRaven Pro · $6/mo' : 'Free tier') + '</div>' +
+          '<div class="conn-name">' + (isBeta ? 'Beta Access — Free' : isPro ? 'BandRaven Pro' : 'Free tier') + '</div>' +
           '<div class="conn-sub">' + (isBeta ? 'Full access during the beta. Thank you for testing!' : isPro ? 'Pro plan active — full access to BandRaven' : 'Subscribe to unlock full access') + '</div>' +
         '</div>' +
         (isPro
@@ -155,7 +155,11 @@
       (isFree
         ? '<div style="margin-top:20px">' +
             '<form id="settingsCheckoutForm" action="/me/billing/checkout?redirect=1" method="post" style="margin:0">' +
-              '<button class="btn btn-primary" id="subscribeBtn" type="submit" style="width:100%;max-width:320px">Subscribe — $6 / month</button>' +
+              '<div style="display:flex;gap:10px;flex-wrap:wrap;max-width:520px">' +
+                '<button class="btn btn-primary" id="subscribeBtn" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:220px">Monthly - €6 / month</button>' +
+                '<button class="btn" id="subscribeYearlyBtn" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:220px">Yearly - €60 / year</button>' +
+              '</div>' +
+              '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Yearly saves €12, about 17%.</p>' +
             '</form>' +
             '<div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--line)">' +
               '<div style="font-size:13px;font-weight:500;margin-bottom:8px">Have a discount code?</div>' +
@@ -177,6 +181,51 @@
             '</div>'
           : '')) +
     '</div>';
+  }
+
+  function downloadLibraryExport(artists, labels) {
+    var lines = ["ARTISTS"];
+    (artists || []).forEach(function(a) {
+      var name = a && (a.name || a.artistName);
+      if (name) lines.push(name);
+    });
+    lines.push("", "LABELS");
+    (labels || []).forEach(function(l) {
+      var name = l && (l.name || l.labelName);
+      if (name) lines.push(name);
+    });
+    var blob = new Blob([lines.join("\n") + "\n"], { type: "text/plain;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement("a");
+    link.href = url;
+    link.download = "bandraven-library.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function() { URL.revokeObjectURL(url); }, 0);
+  }
+
+  function bindLibraryExport(node) {
+    var btn = node.querySelector("#settingsLibraryExportBtn");
+    if (!btn) return;
+    btn.onclick = function() {
+      btn.disabled = true;
+      btn.textContent = "Exporting...";
+      Promise.all([
+        window.API.getArtists().catch(function() { return { artists: state.libArtists || [] }; }),
+        window.API.getLabels().catch(function() { return { labels: state.libLabels || [] }; })
+      ]).then(function(res) {
+        var artists = res[0].artists || state.libArtists || [];
+        var labels = res[1].labels || state.libLabels || [];
+        downloadLibraryExport(artists, labels);
+        BR.toast("Library exported", "Your artist and label list was downloaded.", "ok");
+      }).catch(function() {
+        BR.toast("Export failed", "Could not export your library data.", "err");
+      }).finally(function() {
+        btn.disabled = false;
+        btn.innerHTML = (IC.download || "↓") + " Export library data";
+      });
+    };
   }
 
   const SECTIONS = {
@@ -225,6 +274,10 @@
           '<button class="btn btn-sm btn-primary" id="applyMonths" style="margin-left:8px">Apply</button>' +
         '</div></div>' +
         row("weekly", "Weekly digest", "Sunday round-up email") +
+        '<div class="set-row" style="border-bottom:none"><div class="set-row-meta">' +
+          '<div class="t">Export library data</div>' +
+          '<div class="d">Download your tracked artists and labels as a text file</div>' +
+        '</div><button class="btn btn-sm btn-ghost" id="settingsLibraryExportBtn">' + (IC.download || "↓") + ' Export library data</button></div>' +
       '</div>';
     },
     notifications: function() {
@@ -268,6 +321,7 @@
       bindToggles(node);
       bindDanger(node);
       bindPasswordChange(node);
+      bindLibraryExport(node);
 
       // Load server-side preferences and merge into toggles
       window.API.getPreferences().then(function(prefs) {
@@ -337,6 +391,7 @@
       bindSecurity(node);
       bindBilling(node);
       bindProfile(node);
+      bindLibraryExport(node);
 
       var signOutBtn = node.querySelector("#signOutBtn");
       if (signOutBtn) signOutBtn.onclick = function() {
@@ -717,7 +772,7 @@
     var checkoutForm = node.querySelector("#settingsCheckoutForm");
     if (checkoutForm) checkoutForm.onsubmit = function(e) {
       e.preventDefault();
-      if (BR.startCheckout) BR.startCheckout(subBtn);
+      if (BR.startCheckout) BR.startCheckout(e.submitter || subBtn);
     };
 
     var portalBtn = node.querySelector("#manageSubBtn");

@@ -96,7 +96,6 @@
               '<label class="btn btn-sm lib-upload-btn" title="Accepts .txt, .m3u8 and .xml playlists">' + IC.plus + ' Upload playlist<input type="file" id="libUpload" accept=".txt,.m3u,.m3u8,.xml" style="display:none" /></label>' +
               '<span class="lib-upload-hint">.txt .m3u8 .xml</span>' +
             '</div>' +
-            '<button class="btn btn-sm btn-ghost" id="libExportBtn">' + (IC.download || '↓') + ' Export</button>' +
           '</div>' +
         '</div>' +
         '<div class="bulkbar" id="bulkbar"><span class="ct"><span id="bulkCt">0</span> selected</span><span class="sep"></span>' +
@@ -134,23 +133,6 @@
         unmatched.classList.toggle("is-active", !!state._libNeedsAttention);
         unmatched.innerHTML = (state._libNeedsAttention ? IC.check : IC.info) + '<span class="lib-attention-label">Needs attention (<span id="libNeedsCt">' + state.libArtists.concat(state.libLabels).filter(needsAttention).length + '</span>)</span>';
         filterLists(node);
-      };
-
-      var exportBtn = $("#libExportBtn", node) || $("#libExport", node);
-      if (exportBtn) exportBtn.onclick = function() {
-        var lines = ["ARTISTS"];
-        state.libArtists.forEach(function(a) { if (a && a.name) lines.push(a.name); });
-        lines.push("", "LABELS");
-        state.libLabels.forEach(function(l) { if (l && l.name) lines.push(l.name); });
-        var blob = new Blob([lines.join("\n") + "\n"], { type: "text/plain;charset=utf-8" });
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement("a");
-        a.href = url;
-        a.download = "bandraven-library.txt";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(function() { URL.revokeObjectURL(url); }, 0);
       };
 
       // Sync identities button

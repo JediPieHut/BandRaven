@@ -358,8 +358,12 @@ window.API = {
       body: JSON.stringify({ code: code })
     }).then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
   },
-  startCheckout: function() {
-    return fetch("/me/billing/checkout", { method: "POST", credentials: "same-origin" })
+  startCheckout: function(plan) {
+    return fetch("/me/billing/checkout", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plan: plan || "monthly" })
+    })
       .then(function(r) {
         return r.json().then(function(data) {
           return Object.assign({ ok: r.ok, statusCode: r.status }, data);
