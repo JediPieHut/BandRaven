@@ -400,17 +400,108 @@
       if (syncBtn) syncBtn.onclick = function(e) {
         e.stopPropagation();
         var lid = syncBtn.dataset.id;
-        syncBtn.disabled = true; syncBtn.textContent = "Fetching\u2026";
+        syncBtn.disabled = true;
+        renderLabelFetchButton(syncBtn, {
+          phase: "searching",
+          status: "Starting label fetch",
+          current: l.name || l.matchedName || "",
+          total: 0,
+          done: 0,
+          added: 0,
+          startedAt: Date.now(),
+        });
+        var stopProgress = startLabelProgressPoll(lid, function(prog) {
+          renderLabelFetchButton(syncBtn, prog);
+        });
         var months = activeMonthsBack();
         window.API.syncLabel(lid, months).then(function(res) {
           BR.toast("Label sync", (res.added || 0) + " releases found", res.added > 0 ? "ok" : "");
-          syncBtn.disabled = false; syncBtn.textContent = IC.sync + " Fetch releases";
+          if (stopProgress) stopProgress();
+          syncBtn.disabled = false;
+          syncBtn.classList.remove("lbl-sync-progress");
+          syncBtn.innerHTML = IC.sync + " Fetch releases";
         }).catch(function() {
           BR.toast("Error", "Label sync failed", "err");
-          syncBtn.disabled = false; syncBtn.textContent = IC.sync + " Fetch releases";
+          if (stopProgress) stopProgress();
+          syncBtn.disabled = false;
+          syncBtn.classList.remove("lbl-sync-progress");
+          syncBtn.innerHTML = IC.sync + " Fetch releases";
         });
       };
     });
+  }
+
+  function formatLabelFetchStatus(prog) {
+    if (!prog || prog.phase === "idle") {
+      return { main: "Starting fetch", meta: "ETA calculating" };
+    }
+    if (prog.phase === "done") {
+      return {
+        main: "Fetch complete",
+        meta: (prog.added || 0) + " release" + ((prog.added || 0) === 1 ? "" : "s") + " found",
+      };
+    }
+    if (prog.phase === "error") {
+      return { main: "Fetch failed", meta: "Try again" };
+    }
+
+    var done = prog.done || 0;
+    var total = prog.total || 0;
+    var eta = "";
+    if (done > 0 && total > done && prog.startedAt) {
+      var elapsed = Date.now() - prog.startedAt;
+      eta = fmtEta((elapsed / done) * (total - done));
+    }
+    var meta = [];
+    if (total > 0) meta.push(done + "/" + total + " checked");
+    if (prog.added > 0) meta.push(prog.added + " found");
+    meta.push(eta || "ETA calculating");
+    return {
+      main: prog.status || "Fetching label releases",
+      meta: (prog.current ? prog.current + " · " : "") + meta.join(" · "),
+    };
+  }
+
+  function renderLabelFetchButton(btn, prog) {
+    if (!btn) return;
+    var status = formatLabelFetchStatus(prog);
+    btn.classList.add("lbl-sync-progress");
+    btn.innerHTML =
+      '<span class="lbl-sync-main">' + IC.sync + ' ' + esc(status.main) + '</span>' +
+      '<span class="lbl-sync-meta">' + esc(status.meta) + '</span>';
+  }
+
+  function renderLabelFetchMoreStatus(wrap, prog) {
+    if (!wrap) return;
+    var status = formatLabelFetchStatus(prog);
+    wrap.innerHTML =
+      '<div class="lbl-fetch-status">' +
+        '<div class="lbl-fetch-status-main">' + esc(status.main) + '</div>' +
+        '<div class="lbl-fetch-status-meta">' + esc(status.meta) + '</div>' +
+      '</div>';
+  }
+
+  function startLabelProgressPoll(labelId, render, done) {
+    var stopped = false;
+    var interval = null;
+    function stop() {
+      stopped = true;
+      if (interval) clearInterval(interval);
+    }
+    function poll() {
+      if (stopped || !window.API.getLabelSyncProgress) return;
+      window.API.getLabelSyncProgress(labelId).then(function(prog) {
+        if (stopped) return;
+        render(prog || {});
+        if (prog && (prog.phase === "done" || prog.phase === "error")) {
+          stop();
+          if (done) done(prog);
+        }
+      }).catch(function() {});
+    }
+    poll();
+    interval = setInterval(poll, 1000);
+    return stop;
   }
 
   function openLabelDetail(labelId, node) {
@@ -489,10 +580,21 @@
     if (!btn) return;
     btn.onclick = function() {
       btn.disabled = true;
-      btn.textContent = "Fetching\u2026";
       var wrap = node.querySelector("#lblFetchMoreWrap");
-      if (wrap) wrap.innerHTML = '<p class="lbl-fetch-msg" style="color:var(--text-3)">Searching for the next ' + LABEL_FETCH_COUNT + ' releases\u2026</p>';
+      renderLabelFetchMoreStatus(wrap, {
+        phase: "searching",
+        status: "Starting label fetch",
+        current: label.matchedName || label.name || "",
+        total: 0,
+        done: 0,
+        added: 0,
+        startedAt: Date.now(),
+      });
+      var stopProgress = startLabelProgressPoll(label.id, function(prog) {
+        renderLabelFetchMoreStatus(wrap, prog);
+      });
       window.API.syncLabel(label.id, null, LABEL_FETCH_COUNT).then(function(res) {
+        if (stopProgress) stopProgress();
         var added = res.added || 0;
         var msg = added > 0
           ? added + ' new release' + (added === 1 ? '' : 's') + ' loaded'
@@ -503,6 +605,7 @@
           if (added > 0) BR.toast(esc(label.matchedName || label.name), added + ' more release' + (added === 1 ? '' : 's') + ' loaded', 'ok');
         });
       }).catch(function() {
+        if (stopProgress) stopProgress();
         BR.toast('Error', 'Could not fetch more releases', 'err');
         // Re-render to restore the button
         window.API.getLabelReleases(label.id).then(function(lr) {

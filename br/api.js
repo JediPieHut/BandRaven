@@ -168,6 +168,10 @@ window.API = {
       method: "POST", credentials: "same-origin"
     }).then(function(r) { return r.json(); });
   },
+  getLabelSyncProgress: function(id) {
+    return fetch("/library/labels/" + encodeURIComponent(id) + "/sync/progress", { credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
   getLabelReleases: function(id) {
     return fetch("/library/labels/" + encodeURIComponent(id) + "/releases", { credentials: "same-origin" })
       .then(function(r) { return r.json(); });

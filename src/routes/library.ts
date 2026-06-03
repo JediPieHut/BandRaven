@@ -34,6 +34,18 @@ interface SyncProgress {
   labelCurrent: string; // currently processing label
 }
 const syncProgress = new Map<string, SyncProgress>();
+interface LabelSyncProgress {
+  phase: "idle" | "searching" | "matching" | "saving" | "done" | "error";
+  labelId: string;
+  labelName: string;
+  status: string;
+  current: string;
+  total: number;
+  done: number;
+  added: number;
+  startedAt: number;
+}
+const labelSyncProgress = new Map<string, LabelSyncProgress>();
 
 function setProgress(userId: string, patch: Partial<SyncProgress>) {
   const existing = syncProgress.get(userId) || {
@@ -41,6 +53,26 @@ function setProgress(userId: string, patch: Partial<SyncProgress>) {
     startedAt: Date.now(), added: 0, artTotal: 0, artDone: 0,
   };
   syncProgress.set(userId, { ...existing, ...patch } as SyncProgress);
+}
+
+function labelProgressKey(userId: string, labelId: string): string {
+  return `${userId}:${labelId}`;
+}
+
+function setLabelProgress(userId: string, labelId: string, patch: Partial<LabelSyncProgress>) {
+  const key = labelProgressKey(userId, labelId);
+  const existing = labelSyncProgress.get(key) || {
+    phase: "idle",
+    labelId,
+    labelName: "",
+    status: "",
+    current: "",
+    total: 0,
+    done: 0,
+    added: 0,
+    startedAt: Date.now(),
+  };
+  labelSyncProgress.set(key, { ...existing, ...patch, labelId } as LabelSyncProgress);
 }
 
 function normalizedName(s: string): string {
@@ -1370,6 +1402,13 @@ library.delete("/library/labels", zValidator("json", deleteLabelSchema), async (
   return c.json({ ok: true });
 });
 
+/* ── GET /library/labels/:id/sync/progress ───── */
+library.get("/library/labels/:id/sync/progress", (c) => {
+  const userId = c.var.userId;
+  const labelId = c.req.param("id");
+  return c.json(labelSyncProgress.get(labelProgressKey(userId, labelId)) || { phase: "idle" });
+});
+
 /* ── POST /library/labels/:id/sync ────────────── */
 library.post("/library/labels/:id/sync", async (c) => {
   const userId = c.var.userId;
@@ -1378,6 +1417,16 @@ library.post("/library/labels/:id/sync", async (c) => {
     .where(and(eq(libraryLabels.id, labelId), eq(libraryLabels.userId, userId)))
     .limit(1);
   if (!label) return c.json({ error: "Not found" }, 404);
+  setLabelProgress(userId, labelId, {
+    phase: "searching",
+    labelName: label.name,
+    status: "Starting label fetch",
+    current: label.name,
+    total: 0,
+    done: 0,
+    added: 0,
+    startedAt: Date.now(),
+  });
   const rawMonths = c.req.query("months") || "12";
   // Allow up to 120 months (10 years) for label deep-dives — standard artist sync stays capped at 12
   const parsedMonths = parseInt(String(rawMonths), 10);
@@ -1389,6 +1438,11 @@ library.post("/library/labels/:id/sync", async (c) => {
   // Fetch label artwork from Bandcamp if not already stored
   if (!label.matchedArtwork) {
     try {
+      setLabelProgress(userId, labelId, {
+        phase: "searching",
+        status: "Finding label artwork",
+        current: label.name,
+      });
       const bands = await searchBandcampBands(label.name);
       const artwork = bands.find(b => b.imageUrl)?.imageUrl || null;
       if (artwork) {
@@ -1398,8 +1452,21 @@ library.post("/library/labels/:id/sync", async (c) => {
     } catch { /* non-fatal */ }
   }
 
+  setLabelProgress(userId, labelId, {
+    phase: "searching",
+    status: targetCount !== null ? `Searching Bandcamp for the next ${targetCount}` : "Searching Bandcamp catalog",
+    current: label.name,
+  });
   const results = await searchBandcampLabelReleases(label.name, monthsBack, { allTime: targetCount !== null });
   let addedCount = 0;
+  const progressTotal = results.length;
+  setLabelProgress(userId, labelId, {
+    phase: "matching",
+    status: "Checking existing releases",
+    total: progressTotal,
+    done: 0,
+    current: results[0] ? `${results[0].artistName} - ${results[0].title}` : label.name,
+  });
   const existing = await db.select({
     id: releases.id,
     title: releases.title,
@@ -1412,9 +1479,18 @@ library.post("/library/labels/:id/sync", async (c) => {
     .from(releases)
     .where(and(eq(releases.userId, userId), eq(releases.label, label.name)));
   const existingKeys = new Set(existing.map(e => normTitle(e.title)));
+  let processedCount = 0;
   for (const r of results) {
     const key = normTitle(r.title);
     const links = r.deepLinks as Record<string, string>;
+    const currentName = `${r.artistName} - ${r.title}`;
+    setLabelProgress(userId, labelId, {
+      phase: "matching",
+      status: "Matching Apple Music and Bandcamp",
+      current: currentName,
+      done: Math.min(processedCount, progressTotal),
+      added: addedCount,
+    });
     // Resolve credited artist name from Bandcamp album page
     if (links.bandcamp && r.artistName === label.name) {
       try {
@@ -1429,11 +1505,23 @@ library.post("/library/labels/:id/sync", async (c) => {
     if (existingKeys.has(key)) {
       const stored = existing.find(e => normTitle(e.title) === key);
       if (stored) {
+        setLabelProgress(userId, labelId, {
+          phase: "saving",
+          status: "Updating existing release",
+          current: currentName,
+        });
         const update = labelReleaseUpdateFromResult(stored, r);
         if (update) await db.update(releases).set(update).where(eq(releases.id, stored.id));
       }
+      processedCount++;
+      setLabelProgress(userId, labelId, { done: Math.min(processedCount, progressTotal), added: addedCount });
       continue;
     }
+    setLabelProgress(userId, labelId, {
+      phase: "saving",
+      status: "Saving new release",
+      current: currentName,
+    });
     await db.insert(releases).values({
       id: crypto.randomUUID(), userId,
       artistName: r.artistName, title: r.title,
@@ -1445,8 +1533,19 @@ library.post("/library/labels/:id/sync", async (c) => {
     });
     existingKeys.add(key);
     addedCount++;
+    processedCount++;
+    setLabelProgress(userId, labelId, { done: Math.min(processedCount, progressTotal), added: addedCount });
     if (targetCount !== null && addedCount >= targetCount) break;
   }
+  setLabelProgress(userId, labelId, {
+    phase: "done",
+    status: "Fetch complete",
+    current: "",
+    total: progressTotal,
+    done: progressTotal,
+    added: addedCount,
+  });
+  setTimeout(() => labelSyncProgress.delete(labelProgressKey(userId, labelId)), 90_000);
   return c.json({ ok: true, added: addedCount });
 });
 

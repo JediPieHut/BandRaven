@@ -793,7 +793,47 @@
 .lbl-card { cursor: pointer; }
 .lbl-card:hover { border-color: var(--accent-line); }
 .lbl-card .rel-cap { text-align: center; }
-.lbl-card .lbl-sync-btn { font-size: 11px; height: 28px; }
+.lbl-card .lbl-sync-btn { font-size: 11px; min-height: 28px; }
+.lbl-card .lbl-sync-btn.lbl-sync-progress {
+  width: 100%;
+  height: auto;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  white-space: normal;
+  line-height: 1.25;
+}
+.lbl-card .lbl-sync-btn.lbl-sync-progress:disabled {
+  opacity: 1;
+}
+.lbl-sync-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s1);
+  max-width: 100%;
+  color: var(--text);
+}
+.lbl-sync-main svg {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  animation: spin 1s linear infinite;
+}
+.lbl-sync-meta {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  line-height: 1.25;
+}
 
 @media (max-width: 880px) {
   .lbl-release-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1624,3 +1664,19 @@
 .lbl-window-chip { font-size: 10px; color: var(--text-4); background: var(--surface-2); border: 1px solid var(--line); border-radius: 99px; padding: 2px 8px; }
 .lbl-fetch-more { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 32px 20px 16px; border-top: 1px solid var(--line); margin-top: 8px; }
 .lbl-fetch-msg { font-size: 12px; color: var(--text-3); text-align: center; max-width: 380px; }
+.lbl-fetch-status {
+  width: min(100%, 420px);
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  text-align: center;
+}
+.lbl-fetch-status-main { font-size: 13px; font-weight: 550; color: var(--text); }
+.lbl-fetch-status-meta { font-family: var(--mono); font-size: 11px; color: var(--text-3); overflow-wrap: anywhere; }
+
+@media (prefers-reduced-motion: reduce) {
+  .lbl-sync-main svg { animation: none; }
+}
