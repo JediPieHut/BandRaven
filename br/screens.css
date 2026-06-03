@@ -793,8 +793,9 @@
 .lbl-card { cursor: pointer; }
 .lbl-card:hover { border-color: var(--accent-line); }
 .lbl-card .rel-cap { text-align: center; }
-.lbl-card .lbl-sync-btn { font-size: 11px; min-height: 28px; }
-.lbl-card .lbl-sync-btn.lbl-sync-progress {
+.lbl-sync-btn { font-size: 11px; min-height: 28px; }
+.lbl-refresh-btn { margin-left: auto; }
+.lbl-sync-btn.lbl-sync-progress {
   width: 100%;
   height: auto;
   min-height: 48px;
@@ -806,7 +807,7 @@
   white-space: normal;
   line-height: 1.25;
 }
-.lbl-card .lbl-sync-btn.lbl-sync-progress:disabled {
+.lbl-sync-btn.lbl-sync-progress:disabled {
   opacity: 1;
 }
 .lbl-sync-main {

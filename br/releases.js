@@ -379,9 +379,6 @@
         '</div>' +
         '<div class="rel-cap" style="padding:12px">' +
           '<div class="a" style="text-align:center">' + esc(l.matchedName || l.name) + '</div>' +
-          '<div style="display:flex;justify-content:center;gap:6px;margin-top:8px">' +
-            '<button class="btn btn-sm lbl-sync-btn" data-id="' + esc(l.id) + '">' + IC.sync + ' Fetch releases</button>' +
-          '</div>' +
         '</div>' +
       '</div>';
     });
@@ -390,43 +387,10 @@
     animateCards(labelsGrid);
 
     $$(".lbl-card", labelsGrid).forEach(function(card) {
-      card.onclick = function(e) {
-        if (e.target.closest(".lbl-sync-btn")) return;
+      card.onclick = function() {
         var lid = card.dataset.labelId;
         if (!lid) return;
         openLabelDetail(lid, node);
-      };
-      var syncBtn = card.querySelector(".lbl-sync-btn");
-      if (syncBtn) syncBtn.onclick = function(e) {
-        e.stopPropagation();
-        var lid = syncBtn.dataset.id;
-        syncBtn.disabled = true;
-        renderLabelFetchButton(syncBtn, {
-          phase: "searching",
-          status: "Starting label fetch",
-          current: l.name || l.matchedName || "",
-          total: 0,
-          done: 0,
-          added: 0,
-          startedAt: Date.now(),
-        });
-        var stopProgress = startLabelProgressPoll(lid, function(prog) {
-          renderLabelFetchButton(syncBtn, prog);
-        });
-        var months = activeMonthsBack();
-        window.API.syncLabel(lid, months).then(function(res) {
-          BR.toast("Label sync", (res.added || 0) + " releases found", res.added > 0 ? "ok" : "");
-          if (stopProgress) stopProgress();
-          syncBtn.disabled = false;
-          syncBtn.classList.remove("lbl-sync-progress");
-          syncBtn.innerHTML = IC.sync + " Fetch releases";
-        }).catch(function() {
-          BR.toast("Error", "Label sync failed", "err");
-          if (stopProgress) stopProgress();
-          syncBtn.disabled = false;
-          syncBtn.classList.remove("lbl-sync-progress");
-          syncBtn.innerHTML = IC.sync + " Fetch releases";
-        });
       };
     });
   }
@@ -542,6 +506,7 @@
         '<button class="btn btn-sm btn-ghost" id="lblBack">\u2190 All labels</button>' +
         '<h2 style="font-size:20px;font-weight:600">' + esc(label.matchedName || label.name) + '</h2>' +
         '<span class="ct mono" style="color:var(--text-4)">' + filtered.length + ' release' + (filtered.length === 1 ? '' : 's') + '</span>' +
+        '<button class="btn btn-sm lbl-sync-btn lbl-refresh-btn" id="lblRefresh" data-id="' + esc(label.id) + '">' + IC.sync + ' Refresh</button>' +
       '</div>';
 
     if (!filtered.length) {
@@ -554,6 +519,7 @@
       var back = grid.querySelector("#lblBack");
       if (back) back.onclick = function() { renderLabelsView(node); };
       bindFetchMore(label, node);
+      bindLabelRefresh(label, node);
       return;
     }
 
@@ -573,6 +539,47 @@
     var back = grid.querySelector("#lblBack");
     if (back) back.onclick = function() { renderLabelsView(node); };
     bindFetchMore(label, node);
+    bindLabelRefresh(label, node);
+  }
+
+  function bindLabelRefresh(label, node) {
+    var btn = node.querySelector("#lblRefresh");
+    if (!btn) return;
+    btn.onclick = function(e) {
+      e.stopPropagation();
+      btn.disabled = true;
+      renderLabelFetchButton(btn, {
+        phase: "searching",
+        status: "Starting refresh",
+        current: label.matchedName || label.name || "",
+        total: 0,
+        done: 0,
+        added: 0,
+        startedAt: Date.now(),
+      });
+      var stopProgress = startLabelProgressPoll(label.id, function(prog) {
+        renderLabelFetchButton(btn, prog);
+      });
+      var months = activeMonthsBack();
+      window.API.syncLabel(label.id, months).then(function(res) {
+        if (stopProgress) stopProgress();
+        var added = res.added || 0;
+        return window.API.getLabelReleases(label.id).then(function(lr) {
+          liveLabelReleases = lr.releases || [];
+          renderLabelReleases(label, liveLabelReleases, node);
+          BR.toast(esc(label.matchedName || label.name),
+            added > 0 ? added + ' release' + (added === 1 ? '' : 's') + ' added' : 'No new releases',
+            added > 0 ? 'ok' : '');
+        });
+      }).catch(function() {
+        if (stopProgress) stopProgress();
+        BR.toast('Error', 'Refresh failed', 'err');
+        // Re-render to restore the button to its idle state
+        window.API.getLabelReleases(label.id).then(function(lr) {
+          renderLabelReleases(label, lr.releases || [], node);
+        }).catch(function() {});
+      });
+    };
   }
 
   function bindFetchMore(label, node) {
