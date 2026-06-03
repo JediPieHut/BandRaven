@@ -154,7 +154,9 @@
       (appliedCode ? '<div style="margin-top:10px;font-size:12px;color:var(--text-3)">Applied code: <span class="mono" style="color:var(--text)">' + esc(appliedCode) + '</span></div>' : '') +
       (isFree
         ? '<div style="margin-top:20px">' +
-            '<button class="btn btn-primary" id="subscribeBtn" style="width:100%;max-width:320px">Subscribe — $6 / month</button>' +
+            '<form id="settingsCheckoutForm" action="/me/billing/checkout?redirect=1" method="post" style="margin:0">' +
+              '<button class="btn btn-primary" id="subscribeBtn" type="submit" style="width:100%;max-width:320px">Subscribe — $6 / month</button>' +
+            '</form>' +
             '<div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--line)">' +
               '<div style="font-size:13px;font-weight:500;margin-bottom:8px">Have a discount code?</div>' +
               '<div style="display:flex;gap:8px;max-width:320px">' +
@@ -712,7 +714,9 @@
 
   function bindBilling(node) {
     var subBtn = node.querySelector("#subscribeBtn");
-    if (subBtn) subBtn.onclick = function() {
+    var checkoutForm = node.querySelector("#settingsCheckoutForm");
+    if (checkoutForm) checkoutForm.onsubmit = function(e) {
+      e.preventDefault();
       if (BR.startCheckout) BR.startCheckout(subBtn);
     };
 

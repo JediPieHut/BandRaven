@@ -53,14 +53,20 @@ window.BR = (function () {
             '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Auto-sync</td><td style="padding:4px 6px;text-align:center">—</td><td style="padding:4px 6px;text-align:center">✓</td></tr>' +
             '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Apple Music playlist writes</td><td style="padding:4px 6px;text-align:center">—</td><td style="padding:4px 6px;text-align:center">✓</td></tr>' +
           '</table>' +
-          '<button class="btn btn-primary btn-lg" id="upgradeCta" style="width:100%;max-width:320px">Subscribe — $6 / month</button>' +
+          '<form id="upgradeCheckoutForm" action="/me/billing/checkout?redirect=1" method="post" style="margin:0">' +
+            '<button class="btn btn-primary btn-lg" id="upgradeCta" type="submit" style="width:100%;max-width:320px">Subscribe — $6 / month</button>' +
+          '</form>' +
           '<p style="margin-top:16px;font-size:12px;color:var(--text-3)">BandRaven is built by one indie developer for the underground music scene. No VCs, no ads — just tools that respect crate diggers and DJs. Your support keeps the radar honest and running.</p>' +
         '</div>' +
       '</div>';
     },
     init: function(node) {
       var cta = node.querySelector("#upgradeCta");
-      if (cta) cta.onclick = function() { BR.startCheckout && BR.startCheckout(cta); };
+      var form = node.querySelector("#upgradeCheckoutForm");
+      if (form) form.onsubmit = function(e) {
+        e.preventDefault();
+        if (BR.startCheckout) BR.startCheckout(cta);
+      };
     }
   };
 
@@ -470,6 +476,10 @@ window.BR = (function () {
             });
           } else if (params.get("subscribed") === "cancelled") {
             history.replaceState({}, "", "/");
+          } else if (params.get("billing_error")) {
+            var billingError = params.get("billing_error") || "Could not start checkout";
+            history.replaceState({}, "", "/app.html");
+            BR.toast("Checkout unavailable", billingError, "err");
           }
         } else {
           BR.showAuth();
@@ -574,13 +584,19 @@ window.BR = (function () {
     var html = '<div class="sheet-head"><h2>' + esc(msg.t) + '</h2><button class="sheet-close" onclick="BR.closeSheet()">×</button></div>' +
       '<div class="sheet-body">' +
         '<p style="margin:0 0 12px">' + esc(msg.m) + '</p>' +
-        '<div style="margin:12px 0"><button class="btn btn-primary" id="upCta" style="width:100%">Go Pro — $6 / month</button></div>' +
+        '<form id="upgradeSheetCheckoutForm" action="/me/billing/checkout?redirect=1" method="post" style="margin:12px 0">' +
+          '<button class="btn btn-primary" id="upCta" type="submit" style="width:100%">Go Pro — $6 / month</button>' +
+        '</form>' +
         '<p style="font-size:12px;color:var(--text-3)">Or <a href="#" id="upToPage">view full comparison</a>. BandRaven is built by one indie developer for the underground music scene.</p>' +
       '</div>';
     BR.openSheet(html);
     setTimeout(function() {
       var c = document.getElementById("upCta");
-      if (c) c.onclick = function() { BR.startCheckout && BR.startCheckout(c); };
+      var f = document.getElementById("upgradeSheetCheckoutForm");
+      if (f) f.onsubmit = function(e) {
+        e.preventDefault();
+        if (BR.startCheckout) BR.startCheckout(c);
+      };
       var l = document.getElementById("upToPage");
       if (l) l.onclick = function(e) { e.preventDefault(); BR.closeSheet(); BR.goTo("upgrade"); };
     }, 10);

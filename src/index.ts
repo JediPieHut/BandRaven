@@ -1157,33 +1157,49 @@ app.post("/auth/reset-password", async (c) => {
 
 // POST /me/billing/checkout — create a Stripe Checkout session
 app.post("/me/billing/checkout", sessionMiddleware, async (c) => {
-  if (!stripe || !PRICE_ID) return c.json({ error: "Payments not configured" }, 503);
+  const wantsRedirect = new URL(c.req.url).searchParams.get("redirect") === "1";
+  const checkoutErrorUrl = (message: string) => `/app.html?billing_error=${encodeURIComponent(message)}`;
+  if (!stripe || !PRICE_ID) {
+    if (wantsRedirect) return c.redirect(checkoutErrorUrl("Payments not configured"));
+    return c.json({ error: "Payments not configured" }, 503);
+  }
   const user = c.var.user;
   const userId = c.var.userId;
   const { db } = await import("./db/index.js");
   const { users } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
 
-  const customerId = await getOrCreateCustomer(userId, user.email, user.stripeCustomerId);
-  if (!user.stripeCustomerId) {
-    await db.update(users).set({ stripeCustomerId: customerId }).where(eq(users.id, userId));
+  try {
+    const customerId = await getOrCreateCustomer(userId, user.email, user.stripeCustomerId);
+    if (!user.stripeCustomerId) {
+      await db.update(users).set({ stripeCustomerId: customerId }).where(eq(users.id, userId));
+    }
+
+    const proto = process.env.NODE_ENV === "production" ? "https" : "http";
+    const host = process.env.PUBLIC_HOST || `localhost:${process.env.PORT || 3000}`;
+    const baseUrl = `${proto}://${host}`;
+
+    const session = await stripe.checkout.sessions.create({
+      customer: customerId,
+      mode: "subscription",
+      line_items: [{ price: PRICE_ID, quantity: 1 }],
+      success_url: `${baseUrl}/?subscribed=true`,
+      cancel_url: `${baseUrl}/?subscribed=cancelled`,
+      allow_promotion_codes: true,
+      metadata: { userId },
+    });
+
+    if (session.url) {
+      if (wantsRedirect) return c.redirect(session.url);
+      return c.json({ url: session.url });
+    }
+    if (wantsRedirect) return c.redirect(checkoutErrorUrl("Stripe did not return a checkout URL"));
+    return c.json({ error: "Stripe did not return a checkout URL" }, 502);
+  } catch (e: unknown) {
+    const message = e instanceof Error ? e.message : "Could not start checkout";
+    if (wantsRedirect) return c.redirect(checkoutErrorUrl(message));
+    return c.json({ error: message }, 500);
   }
-
-  const proto = process.env.NODE_ENV === "production" ? "https" : "http";
-  const host = process.env.PUBLIC_HOST || `localhost:${process.env.PORT || 3000}`;
-  const baseUrl = `${proto}://${host}`;
-
-  const session = await stripe.checkout.sessions.create({
-    customer: customerId,
-    mode: "subscription",
-    line_items: [{ price: PRICE_ID, quantity: 1 }],
-    success_url: `${baseUrl}/?subscribed=true`,
-    cancel_url: `${baseUrl}/?subscribed=cancelled`,
-    allow_promotion_codes: true,
-    metadata: { userId },
-  });
-
-  return c.json({ url: session.url });
 });
 
 // POST /me/billing/portal — Stripe Customer Portal (manage / cancel)
