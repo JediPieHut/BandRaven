@@ -710,6 +710,9 @@
   display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: var(--s4);
 }
+.lbl-release-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
 .rel-card {
   position: relative; border-radius: var(--r-md); overflow: hidden; cursor: pointer;
   background: var(--surface); border: 1px solid var(--line);
@@ -789,6 +792,10 @@
 .lbl-card .rel-cap { text-align: center; }
 .lbl-card .lbl-sync-btn { font-size: 11px; height: 28px; }
 
+@media (max-width: 880px) {
+  .lbl-release-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* month grouping */
 .rel-month-sep {
   grid-column: 1 / -1;
@@ -798,23 +805,8 @@
   margin-top: 4px;
 }
 .rel-month-sep.rel-month-sep-first { padding-top: 0; border-top: none; margin-top: 0; }
-.rel-month-marker {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  padding: var(--s3) 0 var(--s1);
-  border-top: 1px solid var(--line);
-  margin-top: var(--s1);
-}
-.rel-month-marker.rel-month-marker-first {
-  padding-top: 0;
-  border-top: none;
-  margin-top: 0;
-}
 .rel-month-label { font-family: var(--mono); font-size: 11px; font-weight: 500; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.1em; white-space: nowrap; }
-.rel-month-sep::after,
-.rel-month-marker::after { content: ""; height: 1px; flex: 1; background: var(--line); min-width: 24px; }
+.rel-month-sep::after { content: ""; height: 1px; flex: 1; background: var(--line); min-width: 24px; }
 .rel-month-ct { font-family: var(--mono); font-size: 11px; color: var(--text-4); }
 
 /* skeleton */

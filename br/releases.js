@@ -116,13 +116,6 @@
     '</div>';
   }
 
-  function monthMarkerHTML(k, count, isFirst) {
-    return '<div class="rel-month-marker' + (isFirst ? ' rel-month-marker-first' : '') + '" data-month-key="' + esc(k) + '">' +
-      '<span class="rel-month-label">' + monthLabel(k) + '</span>' +
-      '<span class="rel-month-ct mono">' + count + '</span>' +
-    '</div>';
-  }
-
   function gridHTML() {
     if (!liveReleases.length) return emptyHTML();
     var threeMonthsAgo = new Date();
@@ -286,18 +279,14 @@
       return;
     }
 
-    var groups = {};
-    filtered.forEach(function(r) {
-      var k = monthKey(r.releaseDate || r.release_date);
-      (groups[k] = groups[k] || []).push(r);
-    });
     var i = 0;
-    var keys = Object.keys(groups).sort(function(a, b) { return a < b ? 1 : a > b ? -1 : 0; });
-    var releaseRows = '<div class="rel-grid">';
-    keys.forEach(function(k, ki) {
-      releaseRows += monthMarkerHTML(k, groups[k].length, ki === 0);
-      releaseRows += groups[k].map(function(r) { return cardHTML(r, i++); }).join("");
+    filtered.sort(function(a, b) {
+      var ad = a.releaseDate || a.release_date || "";
+      var bd = b.releaseDate || b.release_date || "";
+      return ad < bd ? 1 : ad > bd ? -1 : 0;
     });
+    var releaseRows = '<div class="rel-grid lbl-release-grid">';
+    releaseRows += filtered.map(function(r) { return cardHTML(r, i++); }).join("");
     releaseRows += '</div>';
 
     grid.innerHTML = labelHeader + releaseRows + fetchMoreBtn;
