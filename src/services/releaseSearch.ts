@@ -94,6 +94,21 @@ function nameMatchesLoose(query: string, candidate: string): boolean {
   return q.every(word => c.includes(word));
 }
 
+function stripAppleTitleSuffixWords(words: string[]): string[] {
+  const suffixes = new Set(["album", "ep", "single"]);
+  const out = [...words];
+  while (out.length > 1 && suffixes.has(out[out.length - 1])) out.pop();
+  return out;
+}
+
+function appleTitleMatches(queryTitle: string, appleTitle: string): boolean {
+  const q = normWords(queryTitle);
+  const a = normWords(appleTitle);
+  if (!q.length || !a.length) return false;
+  if (q.join("") === a.join("")) return true;
+  return q.join("") === stripAppleTitleSuffixWords(a).join("");
+}
+
 function formatMs(ms: number): string {
   const sec = Math.round(ms / 1000);
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
@@ -230,7 +245,6 @@ export async function findAppleReleaseMatch(
   const token = await getAppleDevToken();
   if (!token || !title.trim()) return null;
 
-  const titleNorm = norm(title);
   const artistNorm = norm(artistName || "");
   const labelNorm = norm(opts.labelName || "");
   const date = (opts.releaseDate || "").slice(0, 10);
@@ -258,7 +272,7 @@ export async function findAppleReleaseMatch(
           const attrs = appleAttrs(a);
           const catalogId = str(a.id);
           if (!catalogId || seen.has(catalogId)) continue;
-          if (norm(str(attrs.name)) !== titleNorm) continue;
+          if (!appleTitleMatches(title, str(attrs.name))) continue;
           seen.add(catalogId);
 
           const appleArtist = str(attrs.artistName);

@@ -876,6 +876,14 @@ async function processLabelSync(userId: string, labels: LibraryLabelRow[], month
       let addedCount = 0;
       for (const r of results) {
         const key = normTitle(r.title);
+        const links = r.deepLinks as Record<string, string>;
+        if (links.bandcamp && r.artistName === label.name) {
+          try {
+            const embed = await resolveBandcampEmbed(links.bandcamp);
+            if (embed.artistName && embed.artistName !== label.name) r.artistName = embed.artistName;
+            if (embed.albumId && !links.bc_album_id) links.bc_album_id = embed.albumId;
+          } catch { }
+        }
         await enrichLabelReleaseWithApple(r, label.name);
         if (existingKeys.has(key)) {
           const stored = existing.find(e => normTitle(e.title) === key);
@@ -884,14 +892,6 @@ async function processLabelSync(userId: string, labels: LibraryLabelRow[], month
             if (update) await db.update(releases).set(update).where(eq(releases.id, stored.id));
           }
           continue;
-        }
-        const links = r.deepLinks as Record<string, string>;
-        if (links.bandcamp && r.artistName === label.name) {
-          try {
-            const embed = await resolveBandcampEmbed(links.bandcamp);
-            if (embed.artistName && embed.artistName !== label.name) r.artistName = embed.artistName;
-            if (embed.albumId && !links.bc_album_id) links.bc_album_id = embed.albumId;
-          } catch { }
         }
         await db.insert(releases).values({
           id: crypto.randomUUID(), userId,
@@ -1414,15 +1414,6 @@ library.post("/library/labels/:id/sync", async (c) => {
   const existingKeys = new Set(existing.map(e => normTitle(e.title)));
   for (const r of results) {
     const key = normTitle(r.title);
-    await enrichLabelReleaseWithApple(r, label.name);
-    if (existingKeys.has(key)) {
-      const stored = existing.find(e => normTitle(e.title) === key);
-      if (stored) {
-        const update = labelReleaseUpdateFromResult(stored, r);
-        if (update) await db.update(releases).set(update).where(eq(releases.id, stored.id));
-      }
-      continue;
-    }
     const links = r.deepLinks as Record<string, string>;
     // Resolve credited artist name from Bandcamp album page
     if (links.bandcamp && r.artistName === label.name) {
@@ -1433,6 +1424,15 @@ library.post("/library/labels/:id/sync", async (c) => {
         }
         if (embed.albumId && !links.bc_album_id) links.bc_album_id = embed.albumId;
       } catch {}
+    }
+    await enrichLabelReleaseWithApple(r, label.name);
+    if (existingKeys.has(key)) {
+      const stored = existing.find(e => normTitle(e.title) === key);
+      if (stored) {
+        const update = labelReleaseUpdateFromResult(stored, r);
+        if (update) await db.update(releases).set(update).where(eq(releases.id, stored.id));
+      }
+      continue;
     }
     await db.insert(releases).values({
       id: crypto.randomUUID(), userId,
