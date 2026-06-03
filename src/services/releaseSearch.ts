@@ -21,6 +21,12 @@ function cutoffDate(monthsBack: number): Date {
   return d;
 }
 
+function todayDate(): Date {
+  const d = new Date();
+  d.setHours(23, 59, 59, 999);
+  return d;
+}
+
 function normalizeDate(raw: string | undefined | null, fallbackYear?: number): string {
   if (!raw) return fallbackYear ? `${fallbackYear}-01-01` : "";
   // Already ISO YYYY-MM-DD
@@ -105,6 +111,33 @@ function stripAppleTitleSuffixWords(words: string[]): string[] {
   return out;
 }
 
+function stripFeaturedTitleWords(words: string[]): string[] {
+  const idx = words.findIndex((word) => word === "feat" || word === "featuring" || word === "ft");
+  return idx > 0 ? words.slice(0, idx) : words;
+}
+
+function releaseTitleWordVariants(title: string): string[][] {
+  const out: string[][] = [];
+  for (const variant of releaseTitleVariants(title)) {
+    const words = normWords(variant);
+    if (!words.length) continue;
+    out.push(words);
+    const withoutFeature = stripFeaturedTitleWords(words);
+    if (withoutFeature.length !== words.length) out.push(withoutFeature);
+    const withoutSuffix = stripAppleTitleSuffixWords(words);
+    if (withoutSuffix.length !== words.length) out.push(withoutSuffix);
+    const withoutFeatureSuffix = stripAppleTitleSuffixWords(stripFeaturedTitleWords(words));
+    if (withoutFeatureSuffix.length) out.push(withoutFeatureSuffix);
+  }
+  const seen = new Set<string>();
+  return out.filter((words) => {
+    const key = words.join("");
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function releaseTitleVariants(title: string): string[] {
   const variants = [title.trim()].filter(Boolean);
   for (const part of title.split(/\s+[-–—]\s+/)) {
@@ -113,20 +146,48 @@ function releaseTitleVariants(title: string): string[] {
     const hasCatalogShape = /[a-z]/i.test(trimmed) && /\d/.test(trimmed);
     if (trimmed && (words.length >= 2 || hasCatalogShape)) variants.push(trimmed);
   }
+  for (const part of title.split(/\s*\/\s*/)) {
+    const trimmed = part.trim();
+    const words = normWords(trimmed);
+    if (trimmed && words.length >= 1) variants.push(trimmed);
+  }
+  for (const variant of [...variants]) {
+    const stripped = stripAppleTitleSuffixWords(normWords(variant)).join(" ");
+    if (stripped && stripped !== normWords(variant).join(" ")) variants.push(stripped);
+  }
   return Array.from(new Set(variants));
 }
 
+function releaseTitleKeys(title: string): string[] {
+  return releaseTitleWordVariants(title).map((words) => words.join("")).filter(Boolean);
+}
+
+function titleHasCatalogShape(title: string): boolean {
+  const words = normWords(title);
+  return words.length <= 2 && /[a-z]/i.test(title) && /\d/.test(title);
+}
+
+function preferredReleaseTitleKey(title: string): string {
+  const variants = releaseTitleVariants(title)
+    .map((variant) => ({
+      raw: variant,
+      key: stripAppleTitleSuffixWords(normWords(variant)).join(""),
+    }))
+    .filter((v) => v.key);
+  const preferred = variants
+    .filter((v) => !titleHasCatalogShape(v.raw))
+    .sort((a, b) => a.key.length - b.key.length)[0];
+  return preferred?.key || variants[0]?.key || norm(title);
+}
+
 function appleTitleMatches(queryTitle: string, appleTitle: string): boolean {
-  const a = normWords(appleTitle);
-  if (!a.length) return false;
-  const appleKey = a.join("");
-  const appleWithoutSuffix = stripAppleTitleSuffixWords(a).join("");
-  return releaseTitleVariants(queryTitle).some((variant) => {
-    const q = normWords(variant);
-    if (!q.length) return false;
-    const qKey = q.join("");
-    return qKey === appleKey || qKey === appleWithoutSuffix;
-  });
+  const appleKeys = new Set(releaseTitleKeys(appleTitle));
+  return releaseTitleKeys(queryTitle).some((key) => appleKeys.has(key));
+}
+
+function titleMatchesLoose(queryTitle: string, candidateTitle: string): boolean {
+  const candidateKeys = new Set(releaseTitleKeys(candidateTitle));
+  return releaseTitleKeys(queryTitle).some((key) => candidateKeys.has(key));
 }
 
 function formatMs(ms: number): string {
@@ -211,7 +272,7 @@ async function fetchAppleAlbumsByArtistId(artistId: string, artistName: string, 
           const attrs = appleAttrs(a);
           if (bool(attrs.isCompilation)) return false;
           const rd = str(attrs.releaseDate) ? new Date(str(attrs.releaseDate)) : null;
-          return rd && rd >= cutoff;
+          return rd && rd >= cutoff && rd <= todayDate();
         })
         .map((a) => mapAppleAlbum(a, artistName, sf));
 
@@ -247,7 +308,7 @@ export async function searchAppleReleases(artistName: string, artistId?: string 
           const attrs = appleAttrs(a);
           if (!str(attrs.releaseDate)) return false;
           const rd = new Date(str(attrs.releaseDate));
-          return rd >= cutoff && rd <= new Date();
+          return rd >= cutoff && rd <= todayDate();
         })
         .map((a) => mapAppleAlbum(a, artistName, sf));
 
@@ -304,10 +365,10 @@ export async function findAppleReleaseMatch(
           else if (artistName && nameMatchesLoose(artistName, appleArtist)) score += 2;
           if (labelNorm && norm(appleLabel) === labelNorm) score += 2;
           else if (opts.labelName && nameMatchesLoose(opts.labelName, appleLabel)) score += 1;
-          if (date && appleDate === date) score += 1;
+          if (date && appleDate === date) score += 2;
+          else if (date && appleDate) score -= 1;
 
           const result = mapAppleAlbum(a, appleArtist || artistName, sf);
-          if (score >= 5) return result;
           candidates.push({ score, result });
         }
       } catch { continue; }
@@ -367,7 +428,7 @@ async function fetchDiscogsArtistReleases(artistId: number, artistName: string, 
         const normDate = normalizeDate(str(r.released) || undefined, typeof r.year === "number" ? r.year : undefined);
         if (!normDate) return false;
         const rd = new Date(normDate);
-        return !isNaN(rd.getTime()) && rd >= cutoff;
+        return !isNaN(rd.getTime()) && rd >= cutoff && rd <= todayDate();
       })
       .slice(0, 15)
       .map((r) => {
@@ -597,7 +658,8 @@ export async function findBandcampRelease(
   artistName: string,
   title: string
 ): Promise<{ url: string; albumId: string } | null> {
-  const titleNorm = norm(title);
+  const titleKeys = releaseTitleKeys(title);
+  const titleNorm = titleKeys[0] || norm(title);
 
   // ── Strategy 1: autocomplete album search ────────────────────
   const queries = [
@@ -625,15 +687,15 @@ export async function findBandcampRelease(
       const minScore = q.text === artistName ? 1 : 0;
       const scored = candidates.map((r) => {
         const bandNorm = norm(str(r.band_name));
-        const nameNorm = norm(str(r.name));
+        const nameKeys = releaseTitleKeys(str(r.name));
         const artistOk = !bandNorm || bandcampNameMatches(artistName, str(r.band_name));
         let score = -1;
-        if (nameNorm === titleNorm) score = 3;
-        else if (nameNorm.includes(titleNorm)) score = 2;
-        else if (titleNorm.includes(nameNorm)) score = 1;
+        if (nameKeys.some((key) => titleKeys.includes(key))) score = 3;
+        else if (nameKeys.some((key) => key.includes(titleNorm))) score = 2;
+        else if (nameKeys.some((key) => titleNorm.includes(key))) score = 1;
         else {
-          const tw = titleNorm.split(/[^a-z0-9]/).filter(Boolean);
-          const nw = nameNorm.split(/[^a-z0-9]/).filter(Boolean);
+          const tw = normWords(title);
+          const nw = normWords(str(r.name));
           if (tw.filter(w => nw.includes(w)).length >= Math.min(2, tw.length)) score = 1;
         }
         if (!artistOk) score = -1;
@@ -652,11 +714,16 @@ export async function findBandcampRelease(
     const disc = await fetchBandcampBandDiscography(artistName);
     if (disc) {
       const match = disc.items.find((item) =>
-        item.item_id && item.title && norm(str(item.title)) === titleNorm
+        item.item_id && item.title && titleMatchesLoose(title, str(item.title))
       );
       if (match) {
+        const itemType = str(match.item_type) === "track" ? "track" : "album";
+        const itemBandId = Number(match.band_id) || 0;
+        const resolvedUrl = itemBandId
+          ? await resolveBandcampItemUrl(itemBandId, itemType, Number(match.item_id))
+          : null;
         const slug = slugifyTitle(str(match.title));
-        const url = disc.bandRootUrl ? `${disc.bandRootUrl}/album/${slug}` : disc.bandRootUrl;
+        const url = resolvedUrl ?? (disc.bandRootUrl ? `${disc.bandRootUrl}/${itemType}/${slug}` : disc.bandRootUrl);
         return { url, albumId: String(match.item_id) };
       }
     }
@@ -682,7 +749,7 @@ export async function searchBandcampReleases(artistName: string, monthsBack = DE
         if (!item.title || !item.item_id) return false;
         if (!item.release_date) return false;
         const d = new Date(str(item.release_date));
-        return !isNaN(d.getTime()) && d >= cutoff;
+        return !isNaN(d.getTime()) && d >= cutoff && d <= todayDate();
       })
       .map((item) => {
         const releaseDate = new Date(str(item.release_date)).toISOString().slice(0, 10);
@@ -925,7 +992,10 @@ export async function searchBandcampLabelReleases(
       const releaseDate = item.release_date
         ? new Date(str(item.release_date)).toISOString().slice(0, 10)
         : "";
-      return !(cutoff && releaseDate && new Date(releaseDate) < cutoff);
+      if (!releaseDate) return !cutoff;
+      const d = new Date(releaseDate);
+      if (d > todayDate()) return false;
+      return !(cutoff && d < cutoff);
     });
 
     const releases = await mapLimit(inWindow, 6, async (item) => {
@@ -1026,7 +1096,7 @@ export interface SearchOptions {
 export function withinWindow(r: ReleaseResult, cutoffStr: string): boolean {
   const d = r.releaseDate;
   if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
-  return d >= cutoffStr;
+  return d >= cutoffStr && d <= new Date().toISOString().slice(0, 10);
 }
 
 export async function searchAllReleases(
@@ -1042,11 +1112,22 @@ export async function searchAllReleases(
     searchBandcampReleases(artistName, monthsBack).catch(() => [] as ReleaseResult[]),
   ]);
 
+  // Enrich before caching/deduping so catalog hits keep Bandcamp player links.
+  await mapLimit([...apple, ...discogs], 4, async (r) => {
+    if (r.deepLinks.bandcamp) return;
+    const found = await findBandcampRelease(r.artistName || artistName, r.title).catch(() => null);
+    if (found) {
+      r.deepLinks.bandcamp = found.url;
+      r.deepLinks.bc_album_id = found.albumId;
+      if (r.source !== "bandcamp") r.source = "bandcamp";
+    }
+  });
+
   // Dedup: normalize title+artist, merge deep links across providers
   const seen = new Map<string, ReleaseResult>();
 
   for (const r of [...apple, ...discogs, ...bandcamp]) {
-    const key = norm(r.artistName) + "|" + norm(r.title);
+    const key = norm(r.artistName) + "|" + preferredReleaseTitleKey(r.title);
     const existing = seen.get(key);
     if (existing) {
       // Merge links and prefer richer data
@@ -1080,7 +1161,7 @@ export async function searchAllReleases(
   // artist context, matching titles are safely treated as the same release.
   const byTitle = new Map<string, ReleaseResult>();
   for (const r of seen.values()) {
-    const tKey = norm(r.title);
+    const tKey = preferredReleaseTitleKey(r.title);
     const existing = byTitle.get(tKey);
     if (existing) {
       const srcRank = (s: string) => s === "discogs" ? 2 : s === "apple_music" ? 1 : 0;
