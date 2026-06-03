@@ -971,6 +971,49 @@ export async function searchBandcampLabelReleases(
   }
 }
 
+// ── Resolve canonical Bandcamp URL from album ID alone ────────
+
+/**
+ * Given a known bc_album_id, search the Bandcamp autocomplete API for the
+ * release by name and find the result whose id matches — yielding the correct
+ * subdomain URL even for releases that live on the artist's own page rather
+ * than the label's. No band_id required.
+ */
+export async function resolveBandcampUrlFromAlbumId(
+  albumId: string,
+  artistName: string,
+  title: string
+): Promise<string | null> {
+  const queries = [
+    `${artistName} ${title}`.trim(),
+    title,
+    artistName,
+  ].filter(Boolean);
+
+  for (const q of queries) {
+    try {
+      const res = await fetch(
+        "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "User-Agent": UA },
+          body: JSON.stringify({ search_text: q, search_filter: "a", full_page: false, fan_id: null }),
+          signal: AbortSignal.timeout(6000),
+        }
+      );
+      if (!res.ok) continue;
+      const data = await res.json() as { auto?: { results?: ApiRecord[] } };
+      const match = (data.auto?.results ?? []).find(
+        (r) => str(r.type) === "a" && String(r.id) === String(albumId)
+      );
+      if (match) return bandcampUrlFromResult(match);
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
 // ── Main: search all sources ─────────────────────────────────
 
 export interface SearchOptions {

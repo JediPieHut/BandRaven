@@ -12,7 +12,7 @@ type WatchlistArtistRow = InferSelectModel<typeof watchlistArtists>;
 type LibraryLabelRow = InferSelectModel<typeof libraryLabels>;
 type ReleaseRow = InferSelectModel<typeof releases>;
 import { getPlan, releasesQueryLimit } from "../utils/plans.js";
-import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, findAppleReleaseMatch, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, searchDiscogsLabels, fetchBandcampBandDiscography, UA, type ReleaseResult } from "../services/releaseSearch.js";
+import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, findAppleReleaseMatch, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, searchDiscogsLabels, fetchBandcampBandDiscography, resolveBandcampUrlFromAlbumId, UA, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 import { type ApiRecord, str, rec } from "../utils/apiRecord.js";
 
@@ -729,6 +729,20 @@ library.get("/library/releases/:id", async (c) => {
         const upd: Record<string, unknown> = { deepLinks: links };
         if (coverArt && !rel.coverUrl) upd.coverUrl = coverArt;
         await db.update(releases).set(upd).where(eq(releases.id, releaseId));
+        updated = true;
+      }
+    } catch { /* non-fatal */ }
+  }
+
+  // Re-verify Bandcamp URL from album ID (runs once, fixes old entries where the
+  // label subdomain was stored instead of the artist's own subdomain).
+  if (links.bc_album_id && !links.bc_url_ok && rel.artistName && rel.title) {
+    try {
+      const canonical = await resolveBandcampUrlFromAlbumId(links.bc_album_id, rel.artistName, rel.title);
+      if (canonical) {
+        links.bandcamp = canonical;
+        links.bc_url_ok = "1";
+        await db.update(releases).set({ deepLinks: links }).where(eq(releases.id, releaseId));
         updated = true;
       }
     } catch { /* non-fatal */ }
