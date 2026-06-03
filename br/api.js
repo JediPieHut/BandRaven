@@ -46,6 +46,10 @@ window.API = {
       body: JSON.stringify({ playlistId: playlistId })
     }).then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
   },
+  resendVerification: function() {
+    return fetch("/auth/resend-verification", { method: "POST", credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok }, data); }); });
+  },
   forgotPassword: function(email) {
     return fetch("/auth/forgot-password", {
       method: "POST", credentials: "same-origin",

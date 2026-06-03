@@ -10,12 +10,45 @@
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="br/core.css" />
 <link rel="stylesheet" href="br/screens.css" />
-<script async src="https://www.googletagmanager.com/gtag/js?id=G-V3ZLNV0PBJ"></script>
 <script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-  gtag('config', 'G-V3ZLNV0PBJ');
+  /* Consent-gated analytics (GDPR/ePrivacy): Google Analytics does NOT load
+     until the visitor explicitly accepts. The only cookie set without consent
+     is the strictly-necessary session cookie. */
+  (function () {
+    var GA_ID = "G-V3ZLNV0PBJ";
+    var KEY = "br_cookie_consent"; // "granted" | "denied"
+    window.dataLayer = window.dataLayer || [];
+    function gtag() { dataLayer.push(arguments); }
+    window.gtag = gtag;
+
+    function loadGA() {
+      if (window.__brGaLoaded) return;
+      window.__brGaLoaded = true;
+      var s = document.createElement("script");
+      s.async = true;
+      s.src = "https://www.googletagmanager.com/gtag/js?id=" + GA_ID;
+      document.head.appendChild(s);
+      gtag("js", new Date());
+      gtag("config", GA_ID, { anonymize_ip: true });
+    }
+
+    function getChoice() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+    function show() { var b = document.getElementById("cookieBanner"); if (b) b.classList.add("show"); }
+    function hide() { var b = document.getElementById("cookieBanner"); if (b) b.classList.remove("show"); }
+
+    window.brSetCookieConsent = function (choice) {
+      try { localStorage.setItem(KEY, choice); } catch (e) {}
+      hide();
+      if (choice === "granted") loadGA();
+    };
+    window.brOpenCookieSettings = function () { show(); };
+
+    document.addEventListener("DOMContentLoaded", function () {
+      var choice = getChoice();
+      if (choice === "granted") loadGA();
+      else if (choice !== "denied") show();
+    });
+  })();
 </script>
 </head>
 <body>
@@ -64,6 +97,20 @@
   <div id="playerDock" aria-hidden="true"></div>
 
   <div id="toasts"></div>
+
+  <!-- cookie consent (GDPR/ePrivacy) — analytics load only after Accept -->
+  <div id="cookieBanner" class="cookie-banner" role="dialog" aria-label="Cookie consent" aria-live="polite">
+    <div class="cookie-banner-inner">
+      <div class="cookie-banner-text">
+        <strong>Cookies &amp; analytics</strong>
+        We use one required cookie to keep you signed in. With your consent, we also use Google Analytics (with your IP anonymised) to understand usage. See our <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.
+      </div>
+      <div class="cookie-banner-actions">
+        <button type="button" class="cookie-btn cookie-btn-ghost" onclick="brSetCookieConsent('denied')">Decline</button>
+        <button type="button" class="cookie-btn cookie-btn-primary" onclick="brSetCookieConsent('granted')">Accept</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script src="br/icons.js"></script>

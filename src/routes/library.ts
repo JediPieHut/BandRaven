@@ -275,9 +275,7 @@ const deleteSchema = z.object({ ids: z.array(z.string()).min(1).max(500) });
 library.delete("/library/artists", zValidator("json", deleteSchema), async (c) => {
   const userId = c.var.userId;
   const { ids } = c.req.valid("json");
-  for (const id of ids) {
-    await db.delete(watchlistArtists).where(and(eq(watchlistArtists.id, id), eq(watchlistArtists.userId, userId)));
-  }
+  await db.delete(watchlistArtists).where(and(eq(watchlistArtists.userId, userId), inArray(watchlistArtists.id, ids)));
   return c.json({ ok: true });
 });
 
@@ -1410,9 +1408,7 @@ const deleteLabelSchema = z.object({ ids: z.array(z.string()).min(1).max(500) })
 library.delete("/library/labels", zValidator("json", deleteLabelSchema), async (c) => {
   const userId = c.var.userId;
   const { ids } = c.req.valid("json");
-  for (const id of ids) {
-    await db.delete(libraryLabels).where(and(eq(libraryLabels.id, id), eq(libraryLabels.userId, userId)));
-  }
+  await db.delete(libraryLabels).where(and(eq(libraryLabels.userId, userId), inArray(libraryLabels.id, ids)));
   return c.json({ ok: true });
 });
 

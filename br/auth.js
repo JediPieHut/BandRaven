@@ -127,10 +127,10 @@
             </section>
 
             <section class="landing-trust" aria-label="Product highlights">
-              <div><strong>196</strong><span>new releases in one real radar feed</span></div>
-              <div><strong>1,327</strong><span>artists tracked by collectors like you</span></div>
               <div><strong>$6</strong><span>Pro when your library gets serious</span></div>
               <div><strong>Zero</strong><span>algorithmic gatekeeping, ever</span></div>
+              <div><strong>3</strong><span>sources: Apple Music, Bandcamp, Discogs</span></div>
+              <div><strong>Free</strong><span>to start, no card required</span></div>
             </section>
 
             <section class="landing-section landing-preview" id="preview" aria-labelledby="previewTitle">
@@ -264,6 +264,15 @@
           <footer class="landing-footer">
             <div class="landing-word"><b>band</b><i>Raven</i></div>
             <span>Music release tracking for people who&rsquo;d rather hear about things on their own terms.</span>
+            <div class="landing-footer-legal">
+              <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+              <span>&middot;</span>
+              <a href="/terms" target="_blank" rel="noopener">Terms of Service</a>
+              <span>&middot;</span>
+              <a href="#" onclick="brOpenCookieSettings();return false;">Cookie settings</a>
+              <span>&middot;</span>
+              <span>New Zealand</span>
+            </div>
           </footer>
         </div>`;
       $$("#authScreen [data-m]").forEach(b => b.onclick = () => {

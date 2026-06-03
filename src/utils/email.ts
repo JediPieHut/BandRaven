@@ -6,6 +6,17 @@ const FROM = process.env.FROM_EMAIL || "";
 if (resend && !FROM) throw new Error("FROM_EMAIL env var is required when RESEND_API_KEY is set");
 const APP_NAME = "BandRaven";
 
+/** Escape untrusted text (artist/title/label come from external APIs) for safe HTML email. */
+function esc(s: string): string {
+  return String(s ?? "").replace(/[&<>"']/g, (m) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m] as string
+  ));
+}
+
+function appBaseUrl(): string {
+  return process.env.PUBLIC_HOST ? `https://${process.env.PUBLIC_HOST}` : "http://localhost:3000";
+}
+
 export async function sendPasswordReset(toEmail: string, resetUrl: string): Promise<void> {
   if (!resend) {
     console.log(`[email] RESEND_API_KEY not set — reset link for ${toEmail}: ${resetUrl}`);
@@ -78,45 +89,30 @@ export async function sendPasswordReset(toEmail: string, resetUrl: string): Prom
   if (error) throw new Error(`[email] Resend error: ${JSON.stringify(error)}`);
 }
 
-export async function sendWeeklyDigest(
-  toEmail: string,
-  displayName: string,
-  releases: Array<{ artistName: string; title: string; releaseDate: string; releaseType: string; deepLinks?: Record<string, string> }>
-): Promise<void> {
+export async function sendVerificationEmail(toEmail: string, verifyUrl: string): Promise<void> {
   if (!resend) {
-    console.log(`[email] RESEND_API_KEY not set — skipping weekly digest for ${toEmail}`);
+    console.log(`[email] RESEND_API_KEY not set — verify link for ${toEmail}: ${verifyUrl}`);
     return;
   }
-  if (!releases.length) return;
-
-  const rows = releases.slice(0, 20).map(r => {
-    const link = (r.deepLinks?.bandcamp || r.deepLinks?.apple_music || r.deepLinks?.discogs || "");
-    const title = link ? `<a href="${link}" style="color:#6366f1;text-decoration:none">${r.title}</a>` : r.title;
-    return `<tr>
-      <td style="padding:10px 0;border-bottom:1px solid #27272a;color:#e4e4e7;font-size:13px">${r.artistName}</td>
-      <td style="padding:10px 0;border-bottom:1px solid #27272a;font-size:13px">${title}</td>
-      <td style="padding:10px 0;border-bottom:1px solid #27272a;color:#71717a;font-size:12px;white-space:nowrap">${r.releaseDate || ""}</td>
-    </tr>`;
-  }).join("");
 
   const html = `
 <!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Your weekly release digest</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Confirm your email</title>
   <style>
     body { margin: 0; padding: 0; background: #0d0d0f; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
-    .wrap { max-width: 520px; margin: 40px auto; padding: 0 24px; }
+    .wrap { max-width: 480px; margin: 40px auto; padding: 0 24px; }
     .card { background: #18181b; border: 1px solid #27272a; border-radius: 16px; padding: 40px 36px; }
     .logo { display: flex; align-items: center; gap: 10px; margin-bottom: 32px; }
     .logo-word { font-size: 18px; font-weight: 700; color: #fff; letter-spacing: -0.03em; }
     .logo-word i { color: #6366f1; font-style: italic; }
     h1 { font-size: 22px; font-weight: 600; color: #fff; margin: 0 0 8px; letter-spacing: -0.02em; }
-    p { font-size: 14px; color: #a1a1aa; line-height: 1.6; margin: 0 0 20px; }
-    table { width: 100%; border-collapse: collapse; }
-    th { text-align: left; font-size: 11px; color: #52525b; text-transform: uppercase; letter-spacing: .06em; padding-bottom: 8px; border-bottom: 1px solid #3f3f46; }
-    .btn { display: inline-block; background: #6366f1; color: #fff; text-decoration: none; font-size: 14px; font-weight: 600; padding: 12px 28px; border-radius: 10px; margin-top: 28px; }
+    p { font-size: 14px; color: #a1a1aa; line-height: 1.6; margin: 0 0 24px; }
+    .btn { display: inline-block; background: #ffffff; color: #18181b; text-decoration: none; font-size: 14px; font-weight: 600; padding: 12px 28px; border-radius: 10px; letter-spacing: -0.01em; }
+    .url { margin-top: 24px; padding: 14px 16px; background: #0d0d0f; border: 1px solid #27272a; border-radius: 8px; font-size: 11px; font-family: monospace; color: #71717a; word-break: break-all; }
     .footer { margin-top: 24px; font-size: 12px; color: #52525b; text-align: center; }
   </style>
 </head>
@@ -124,30 +120,140 @@ export async function sendWeeklyDigest(
   <div class="wrap">
     <div class="card">
       <div class="logo"><div class="logo-word"><b>band</b><i>Raven</i></div></div>
-      <h1>Your weekly digest</h1>
-      <p>Hey ${displayName || "there"}, here's what dropped from your tracked artists this week.</p>
-      <table>
-        <thead><tr>
-          <th>Artist</th><th>Release</th><th>Date</th>
-        </tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
-      <a href="${process.env.PUBLIC_HOST ? `https://${process.env.PUBLIC_HOST}` : "http://localhost:3000"}" class="btn">Open BandRaven</a>
+      <h1>Confirm your email</h1>
+      <p>Welcome to BandRaven. Click the button below to verify your email address and activate your account.</p>
+      <a href="${verifyUrl}" class="btn">Verify email</a>
+      <div class="url">${verifyUrl}</div>
+      <p style="margin-top:24px;font-size:13px">If you didn't create a BandRaven account, you can ignore this email.</p>
     </div>
-    <div class="footer">BandRaven · <a href="${process.env.PUBLIC_HOST ? `https://${process.env.PUBLIC_HOST}` : "http://localhost:3000"}" style="color:#52525b">Manage preferences</a></div>
+    <div class="footer">BandRaven · Every release, matched and on rotation.</div>
   </div>
 </body>
 </html>`;
 
-  const text = `Your weekly BandRaven digest\n\n${releases.slice(0, 20).map(r => `${r.artistName} — ${r.title} (${r.releaseDate || ""})`).join("\n")}`;
+  const text = `Welcome to BandRaven\n\nVerify your email address by visiting:\n${verifyUrl}\n\nIf you didn't sign up, ignore this email.`;
 
   const { error } = await resend.emails.send({
     from: FROM,
     to: toEmail,
-    subject: `Your weekly release digest — ${releases.length} new release${releases.length === 1 ? "" : "s"}`,
+    subject: "Confirm your BandRaven email",
     html,
     text,
   });
 
+  if (error) throw new Error(`[email] Resend error: ${JSON.stringify(error)}`);
+}
+
+export interface DigestRelease {
+  artistName: string;
+  title: string;
+  releaseDate: string;
+  releaseType: string;
+  label?: string;
+  coverUrl?: string;
+  deepLinks?: Record<string, string>;
+}
+
+function fmtDate(iso: string): string {
+  if (!iso) return "";
+  const d = new Date(iso + (iso.length === 10 ? "T00:00:00Z" : ""));
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+function bestLink(links?: Record<string, string>): { url: string; label: string } | null {
+  if (!links) return null;
+  if (links.bandcamp) return { url: links.bandcamp, label: "Bandcamp" };
+  if (links.apple_music) return { url: links.apple_music, label: "Apple Music" };
+  if (links.discogs) return { url: links.discogs, label: "Discogs" };
+  if (links.beatport) return { url: links.beatport, label: "Beatport" };
+  return null;
+}
+
+/** Pure builder for the weekly digest email — returns subject + html + text. */
+export function buildWeeklyDigestEmail(
+  displayName: string,
+  releases: DigestRelease[]
+): { subject: string; html: string; text: string } {
+  const base = appBaseUrl();
+  const list = releases.slice(0, 30);
+
+  const items = list.map((r) => {
+    const link = bestLink(r.deepLinks);
+    const titleHtml = link
+      ? `<a href="${esc(link.url)}" style="color:#fff;text-decoration:none">${esc(r.title)}</a>`
+      : esc(r.title);
+    const cover = r.coverUrl
+      ? `<img src="${esc(r.coverUrl)}" width="52" height="52" alt="" style="display:block;width:52px;height:52px;border-radius:8px;object-fit:cover;background:#27272a" />`
+      : `<div style="width:52px;height:52px;border-radius:8px;background:linear-gradient(135deg,#312e81,#18181b)"></div>`;
+    const metaParts = [
+      r.label ? esc(r.label) : "",
+      r.releaseType ? esc(r.releaseType) : "",
+      fmtDate(r.releaseDate),
+    ].filter(Boolean).join(" &middot; ");
+    return `
+      <tr>
+        <td width="52" valign="top" style="padding:0 14px 16px 0">${cover}</td>
+        <td valign="top" style="padding:0 0 16px 0;border-bottom:1px solid #1f1f23">
+          <div style="color:#a1a1aa;font-size:12px;font-weight:500;letter-spacing:.01em">${esc(r.artistName)}</div>
+          <div style="color:#fff;font-size:15px;font-weight:600;margin:1px 0 3px;letter-spacing:-0.01em">${titleHtml}</div>
+          <div style="color:#71717a;font-size:12px">${metaParts}${link ? ` &middot; <a href="${esc(link.url)}" style="color:#818cf8;text-decoration:none">Listen on ${esc(link.label)} &rsaquo;</a>` : ""}</div>
+        </td>
+      </tr>`;
+  }).join("");
+
+  const count = releases.length;
+  const heading = `${count} new release${count === 1 ? "" : "s"} this week`;
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Your weekly release digest</title>
+</head>
+<body style="margin:0;padding:0;background:#0d0d0f;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+  <div style="max-width:560px;margin:0 auto;padding:40px 24px 56px">
+    <div style="background:#141416;border:1px solid #27272a;border-radius:18px;padding:36px 32px">
+      <div style="font-size:18px;font-weight:700;color:#fff;letter-spacing:-0.03em;margin-bottom:28px"><b>band</b><i style="color:#6366f1">Raven</i></div>
+      <div style="font-size:11px;color:#52525b;text-transform:uppercase;letter-spacing:.14em;font-weight:600;margin-bottom:6px">Weekly digest</div>
+      <h1 style="font-size:23px;font-weight:600;color:#fff;margin:0 0 6px;letter-spacing:-0.02em">${esc(heading)}</h1>
+      <p style="font-size:14px;color:#a1a1aa;line-height:1.6;margin:0 0 28px">Hey ${esc(displayName || "there")}, here's what dropped from the artists and labels you follow.</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
+        <tbody>${items}</tbody>
+      </table>
+      ${count > list.length ? `<p style="font-size:12px;color:#52525b;margin:20px 0 0">+ ${count - list.length} more in the app.</p>` : ""}
+      <a href="${base}/app.html" style="display:inline-block;background:#6366f1;color:#fff;text-decoration:none;font-size:14px;font-weight:600;padding:12px 28px;border-radius:10px;margin-top:28px">Open BandRaven</a>
+    </div>
+    <div style="margin-top:20px;font-size:12px;color:#52525b;text-align:center;line-height:1.6">
+      You're receiving this because you enabled the weekly digest.<br/>
+      <a href="${base}/app.html" style="color:#52525b">Manage email preferences in Settings &rsaquo; Notifications</a>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  const text = `Your weekly BandRaven digest — ${heading}\n\n`
+    + list.map((r) => {
+        const link = bestLink(r.deepLinks);
+        return `• ${r.artistName} — ${r.title}${r.label ? ` [${r.label}]` : ""} (${fmtDate(r.releaseDate)})${link ? `\n  ${link.url}` : ""}`;
+      }).join("\n")
+    + `\n\nManage your email preferences: ${base}/app.html`;
+
+  return { subject: `${heading} — BandRaven`, html, text };
+}
+
+export async function sendWeeklyDigest(
+  toEmail: string,
+  displayName: string,
+  releases: DigestRelease[]
+): Promise<void> {
+  if (!releases.length) return;
+  if (!resend) {
+    console.log(`[email] RESEND_API_KEY not set — skipping weekly digest for ${toEmail}`);
+    return;
+  }
+  const { subject, html, text } = buildWeeklyDigestEmail(displayName, releases);
+  const { error } = await resend.emails.send({ from: FROM, to: toEmail, subject, html, text });
   if (error) throw new Error(`[email] Resend error: ${JSON.stringify(error)}`);
 }

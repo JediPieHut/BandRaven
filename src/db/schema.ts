@@ -21,6 +21,8 @@ export const users = pgTable("users", {
   preferences: jsonb("preferences").$type<Record<string, unknown>>(),
   passwordResetToken: text("password_reset_token"),
   passwordResetExpires: timestamp("password_reset_expires"),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  emailVerifyToken: text("email_verify_token"),
   stripeCustomerId: text("stripe_customer_id"),
   stripeSubscriptionId: text("stripe_subscription_id"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -182,6 +184,14 @@ export const releaseCatalog = pgTable("release_catalog", {
   index("idx_catalog_title_norm").on(t.titleNormalized),
   uniqueIndex("idx_catalog_artist_title").on(t.artistNormalized, t.titleNormalized),
 ]);
+
+/* ══ digest_runs (weekly digest scheduler dedup) ══ */
+export const digestRuns = pgTable("digest_runs", {
+  runKey: text("run_key").primaryKey(),
+  ranAt: timestamp("ran_at").notNull().defaultNow(),
+  sent: integer("sent").notNull().default(0),
+  skipped: integer("skipped").notNull().default(0),
+});
 
 /* ══ passkeys (WebAuthn credentials) ══════════ */
 export const passkeys = pgTable("passkeys", {

@@ -8,7 +8,7 @@
     var queueId = it.releaseId || "";
     var isQueued = !!(queueId && state.queue && state.queue.has(queueId));
     return `<div class="pl-item" data-id="${esc(it.id)}">
-      <span class="pl-thumb"><span style="position:absolute;inset:0;background:${bg}"></span>${it.art ? `<img src="${it.art}" alt="" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s" onload="this.style.opacity=1" onerror="this.remove()" />` : ""}</span>
+      <span class="pl-thumb"><span style="position:absolute;inset:0;background:${bg}"></span>${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s" onload="this.style.opacity=1" onerror="this.remove()" />` : ""}</span>
       <div class="pl-meta"><div class="pl-a">${esc(it.artist)}</div><div class="pl-t">${esc(it.title)}</div></div>
       <div class="pl-acts">
         <button class="pl-bc" title="Open on Bandcamp">${IC.bandcamp}</button>
@@ -17,7 +17,7 @@
     </div>
     <div class="pl-item-detail" data-detail-id="${esc(it.id)}">
       <div class="pl-item-detail-inner">
-        <div class="pl-item-detail-art"><span style="position:absolute;inset:0;background:${bg}"></span>${it.art ? `<img src="${it.art}" alt="" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" />` : ""}</div>
+        <div class="pl-item-detail-art"><span style="position:absolute;inset:0;background:${bg}"></span>${it.art ? `<img src="${esc(it.art)}" alt="" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" />` : ""}</div>
         <div class="pl-item-detail-meta">
           <div class="pl-item-detail-artist">${esc(it.artist)}</div>
           <div class="pl-item-detail-title">${esc(it.title)}</div>

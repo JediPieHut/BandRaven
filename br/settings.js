@@ -14,7 +14,7 @@
 
   // Toggles — loaded from server preferences, merged with localStorage fallback
   var toggles = state._settings || (state._settings = {
-    autosync: true, monthsBack: 3, weekly: false, push: true, email: true,
+    autosync: true, monthsBack: 3, weekly: false, email: true,
   });
 
   var _status = null;
@@ -156,10 +156,10 @@
         ? '<div style="margin-top:20px">' +
             '<form id="settingsCheckoutForm" action="/me/billing/checkout?redirect=1" method="post" style="margin:0">' +
               '<div style="display:flex;gap:10px;flex-wrap:wrap;max-width:520px">' +
-                '<button class="btn btn-primary" id="subscribeBtn" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:220px">Monthly - €6 / month</button>' +
-                '<button class="btn" id="subscribeYearlyBtn" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:220px">Yearly - €60 / year</button>' +
+                '<button class="btn btn-primary" id="subscribeBtn" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:220px">Monthly — $6 / month</button>' +
+                '<button class="btn" id="subscribeYearlyBtn" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:220px">Yearly — $60 / year</button>' +
               '</div>' +
-              '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Yearly saves €12, about 17%.</p>' +
+              '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Yearly saves $12, about 17%.</p>' +
             '</form>' +
             '<div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--line)">' +
               '<div style="font-size:13px;font-weight:500;margin-bottom:8px">Have a discount code?</div>' +
@@ -282,8 +282,7 @@
     },
     notifications: function() {
       return '<div class="set-block"><h3>Notifications</h3><p class="desc">Only what matters.</p>' +
-        row("push", "Push", "New release alerts on this device") +
-        row("email", "Email", "Digest &amp; receipts") +
+        row("email", "Email", "Weekly release digest &amp; account emails") +
       '</div>';
     },
     billing: function() { return billingSection(); },
@@ -297,6 +296,15 @@
     },
   };
 
+  function verifyBanner() {
+    var user = state.user || {};
+    if (user.emailVerified || user.emailVerified === undefined) return "";
+    return '<div id="verifyBanner" style="background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:var(--r-md);padding:10px 14px;margin-bottom:20px;display:flex;align-items:center;gap:12px;font-size:13px">' +
+      '<span style="color:var(--warn);flex:1">Your email address hasn’t been verified. Check your inbox for the confirmation link.</span>' +
+      '<button class="btn btn-sm" id="resendVerifyBtn">Resend</button>' +
+    '</div>';
+  }
+
   BR.pages.settings = {
     render: function() {
       const active = state._setTab || "profile";
@@ -304,9 +312,16 @@
         '<div class="page-head"><div><p class="eyebrow">Account</p><h1>Settings</h1></div><div class="admin-head-actions">' +
           (isOwner() ? '<button class="btn btn-sm btn-primary" id="adminPanelBtn">Admin</button>' : '') +
           '<button class="btn btn-sm btn-ghost" id="signOutBtn">' + (IC.logOut || IC.x) + ' Log out</button></div></div>' +
+        verifyBanner() +
         '<div class="set-layout">' +
           '<nav class="set-nav">' + NAV.map(function(n) { return '<div class="set-nav-item ' + (n[0] === active ? "active" : "") + '" data-tab="' + n[0] + '">' + n[2] + '<span>' + n[1] + '</span></div>'; }).join("") + '</nav>' +
           '<div id="setContent">' + Object.keys(SECTIONS).map(function(k) { return '<div class="set-section ' + (k === active ? "active" : "") + '" data-sec="' + k + '">' + SECTIONS[k]() + '</div>'; }).join("") + '</div>' +
+        '</div>' +
+        '<div style="margin-top:40px;padding-top:20px;border-top:1px solid var(--line);font-size:12px;color:var(--text-4);display:flex;gap:16px;flex-wrap:wrap">' +
+          '<a href="/privacy" target="_blank" rel="noopener" style="color:var(--text-4);text-decoration:none">Privacy Policy</a>' +
+          '<a href="/terms" target="_blank" rel="noopener" style="color:var(--text-4);text-decoration:none">Terms of Service</a>' +
+          '<a href="#" onclick="brOpenCookieSettings();return false;" style="color:var(--text-4);text-decoration:none">Cookie settings</a>' +
+          '<span style="color:var(--text-4)">New Zealand</span>' +
         '</div>' +
       '</div>';
     },
@@ -392,6 +407,18 @@
       bindBilling(node);
       bindProfile(node);
       bindLibraryExport(node);
+
+      var resendBtn = node.querySelector("#resendVerifyBtn");
+      if (resendBtn) resendBtn.onclick = function() {
+        resendBtn.disabled = true; resendBtn.textContent = "Sending…";
+        window.API.resendVerification().then(function() {
+          BR.toast("Verification sent", "Check your inbox for the confirmation link.", "ok");
+          resendBtn.textContent = "Sent";
+        }).catch(function() {
+          resendBtn.disabled = false; resendBtn.textContent = "Resend";
+          BR.toast("Error", "Could not send verification email", "err");
+        });
+      };
 
       var signOutBtn = node.querySelector("#signOutBtn");
       if (signOutBtn) signOutBtn.onclick = function() {

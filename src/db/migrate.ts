@@ -212,26 +212,13 @@ export async function migrate() {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS apple_user_token TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS apple_user_token_expires TIMESTAMPTZ;
-
-      CREATE TABLE IF NOT EXISTS purchase_items (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        release_id TEXT REFERENCES releases(id) ON DELETE SET NULL,
-        artist_name TEXT NOT NULL,
-        title TEXT NOT NULL,
-        artist_normalized TEXT NOT NULL,
-        title_normalized TEXT NOT NULL,
-        cover_url TEXT,
-        label TEXT,
-        genre TEXT,
-        release_date TEXT,
-        bandcamp_url TEXT,
-        discogs_url TEXT,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_purchase_user_release ON purchase_items(user_id, release_id);
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_purchase_user_title ON purchase_items(user_id, artist_normalized, title_normalized);
-      CREATE INDEX IF NOT EXISTS idx_purchase_user ON purchase_items(user_id);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verify_token TEXT;
+      -- Grandfather accounts that predate email verification: any user with no
+      -- pending verification token is treated as verified. New signups always
+      -- get a token (so they stay unverified until they confirm). Idempotent:
+      -- once a row is verified + token cleared, this is a no-op.
+      UPDATE users SET email_verified = true WHERE email_verify_token IS NULL AND email_verified = false;
 
       CREATE TABLE IF NOT EXISTS oauth_states (
         state TEXT PRIMARY KEY,
@@ -240,6 +227,13 @@ export async function migrate() {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
       CREATE INDEX IF NOT EXISTS idx_oauth_states_created ON oauth_states(created_at);
+
+      CREATE TABLE IF NOT EXISTS digest_runs (
+        run_key TEXT PRIMARY KEY,
+        ran_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        sent INTEGER NOT NULL DEFAULT 0,
+        skipped INTEGER NOT NULL DEFAULT 0
+      );
     `);
 
     // Passkeys: separate step so a partial table never blocks column adds

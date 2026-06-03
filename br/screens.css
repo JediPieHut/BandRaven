@@ -474,7 +474,14 @@
   padding: var(--s5) var(--s7) var(--s7);
   color: var(--text-3);
   border-top: 1px solid var(--line);
+  flex-wrap: wrap;
 }
+.landing-footer-legal {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 11px; color: var(--text-4);
+}
+.landing-footer-legal a { color: var(--text-4); text-decoration: none; }
+.landing-footer-legal a:hover { color: var(--text-3); text-decoration: underline; }
 
 @media (max-width: 1100px) {
   .landing-hero {

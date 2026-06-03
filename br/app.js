@@ -13,10 +13,12 @@ window.BR = (function () {
     cart: new Set(saved.cart || []),
     queue: new Set(saved.queue || []),
     dismissed: new Set(saved.dismissed || []),
-    libArtists: DATA.artists.map(a => ({ ...a })),
-    libLabels: DATA.labels.map(l => ({ ...l })),
+    // Library + purchase data always come from the API for the signed-in user.
+    // Start empty so a brand-new account never flashes mock/demo content.
+    libArtists: [],
+    libLabels: [],
     selected: new Set(),
-    purchase: (saved.purchase ? saved.purchase.map(function(p) { if (p.lane && p.lane !== "buy") p.lane = "buy"; return p; }) : DATA.purchase.map(function(p) { var x = { ...p }; if (x.lane && x.lane !== "buy") x.lane = "buy"; return x; })),
+    purchase: [],
     accent: saved.accent || "indigo",
     seenNew: !!saved.seenNew,
     relTab: "artists",
@@ -55,10 +57,10 @@ window.BR = (function () {
           '</table>' +
           '<form id="upgradeCheckoutForm" action="/me/billing/checkout?redirect=1" method="post" style="margin:0">' +
             '<div style="display:flex;gap:10px;flex-wrap:wrap;max-width:520px">' +
-              '<button class="btn btn-primary btn-lg" id="upgradeCta" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:220px">Monthly - €6 / month</button>' +
-              '<button class="btn btn-lg" id="upgradeYearlyCta" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:220px">Yearly - €60 / year</button>' +
+              '<button class="btn btn-primary btn-lg" id="upgradeCta" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:220px">Monthly — $6 / month</button>' +
+              '<button class="btn btn-lg" id="upgradeYearlyCta" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:220px">Yearly — $60 / year</button>' +
             '</div>' +
-            '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Yearly saves €12, about 17%.</p>' +
+            '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Yearly saves $12, about 17%.</p>' +
           '</form>' +
           '<p style="margin-top:16px;font-size:12px;color:var(--text-3)">BandRaven is built by one indie developer for the underground music scene. No VCs, no ads — just tools that respect crate diggers and DJs. Your support keeps the radar honest and running.</p>' +
         '</div>' +
@@ -434,7 +436,41 @@ window.BR = (function () {
     $("#appStage").classList.remove("hidden");
     renderRail();
     loadPurchaseList();
+    loadLibraryCounts();
+    maybeAutoSync();
     goTo("releases");
+  }
+
+  // Auto-sync is a Pro/beta feature: when enabled, scan for new releases on app
+  // entry, throttled to at most once every 12 hours so we don't hammer the
+  // upstream music APIs on every page load.
+  function maybeAutoSync() {
+    if (!window.API || !window.API.startReleaseSync || !state.user) return;
+    var plan = state.user.subscriptionStatus || "free";
+    if (plan !== "pro" && plan !== "beta") return;
+    window.API.getPreferences().then(function(prefs) {
+      if (prefs && prefs.autosync === false) return; // user turned it off
+      var KEY = "br_autosync_at";
+      var last = parseInt(localStorage.getItem(KEY) || "0", 10) || 0;
+      var now = Date.now();
+      if (now - last < 12 * 3600 * 1000) return;
+      localStorage.setItem(KEY, String(now));
+      window.API.startReleaseSync().catch(function() {});
+    }).catch(function() {});
+  }
+
+  // Preload artist/label lists on entry so the rail counts are correct from the
+  // first paint (the Library page re-fetches with full mapping when opened).
+  function loadLibraryCounts() {
+    if (!window.API || !window.API.getArtists || !state.user) return;
+    Promise.all([
+      window.API.getArtists().catch(function() { return {}; }),
+      window.API.getLabels().catch(function() { return {}; }),
+    ]).then(function(res) {
+      if (Array.isArray(res[0].artists)) state.libArtists = res[0].artists;
+      if (Array.isArray(res[1].labels)) state.libLabels = res[1].labels;
+      renderRail();
+    }).catch(function() {});
   }
 
   function loadPurchaseList() {
@@ -488,6 +524,13 @@ window.BR = (function () {
             var billingError = params.get("billing_error") || "Could not start checkout";
             history.replaceState({}, "", "/app.html");
             BR.toast("Checkout unavailable", billingError, "err");
+          } else if (params.get("verify") === "ok") {
+            history.replaceState({}, "", "/app.html");
+            state.user.emailVerified = true;
+            BR.toast("Email verified", "Your email address has been confirmed.", "ok");
+          } else if (params.get("verify") === "invalid") {
+            history.replaceState({}, "", "/app.html");
+            BR.toast("Invalid link", "That verification link has already been used or has expired.", "err");
           }
         } else {
           BR.showAuth();
@@ -572,7 +615,7 @@ window.BR = (function () {
     function resetButton() {
       if (!button) return;
       button.disabled = false;
-      button.textContent = originalText || "Monthly - €6 / month";
+      button.textContent = originalText || "Monthly — $6 / month";
     }
     return window.API.startCheckout(plan).then(function(res) {
       if (res && res.url) {
@@ -605,8 +648,8 @@ window.BR = (function () {
         '<p style="margin:0 0 12px">' + esc(msg.m) + '</p>' +
         '<form id="upgradeSheetCheckoutForm" action="/me/billing/checkout?redirect=1" method="post" style="margin:12px 0">' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-            '<button class="btn btn-primary" id="upCta" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:150px">Monthly - €6</button>' +
-            '<button class="btn" id="upYearlyCta" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:150px">Yearly - €60</button>' +
+            '<button class="btn btn-primary" id="upCta" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:150px">Monthly — $6</button>' +
+            '<button class="btn" id="upYearlyCta" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:150px">Yearly — $60</button>' +
           '</div>' +
           '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Save about 17% yearly.</p>' +
         '</form>' +

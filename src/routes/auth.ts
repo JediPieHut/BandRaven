@@ -12,6 +12,7 @@ import { eq, or, and } from "drizzle-orm";
 import { getPasskeyRP } from "../utils/webauthn.js";
 import { checkRate } from "../utils/rateLimit.js";
 import { verifyTotp } from "../utils/twoFactor.js";
+import { sendVerificationEmail } from "../utils/email.js";
 
 const auth = new Hono<{ Variables: HonoVariables }>();
 
@@ -73,8 +74,17 @@ auth.post("/register", zValidator("json", registerSchema), async (c) => {
 
   const id = crypto.randomUUID();
   const passwordHash = await bcrypt.hash(password, 12);
+  const emailVerifyToken = crypto.randomBytes(32).toString("hex");
 
-  await db.insert(users).values({ id, email, username, displayName, passwordHash });
+  await db.insert(users).values({ id, email, username, displayName, passwordHash, emailVerifyToken });
+
+  // Send verification email (non-blocking — don't fail registration if email fails)
+  const proto = process.env.NODE_ENV === "production" ? "https" : "http";
+  const host = process.env.PUBLIC_HOST || `localhost:${process.env.PORT || 3000}`;
+  const verifyUrl = `${proto}://${host}/auth/verify-email?token=${emailVerifyToken}`;
+  sendVerificationEmail(email, verifyUrl).catch((e) => {
+    console.error("[register] verification email failed:", e);
+  });
 
   const { sessionId, expiresAt } = await createSession(id, c.req.header("User-Agent") || null, null);
   setSessionCookie(c, sessionId, expiresAt);
@@ -147,7 +157,7 @@ auth.post("/passkey/auth-options", async (c) => {
   });
 
   // For verify, client will echo the challenge back; no server-side storage needed for login
-  return c.json({ ...options, _debugUser: user ? user.email : null });
+  return c.json(options);
 });
 
 auth.post("/passkey/verify", async (c) => {
@@ -216,6 +226,58 @@ auth.post("/logout", async (c) => {
   if (match) {
     await db.delete(sessions).where(eq(sessions.id, match[1]));
   }
+  c.header("Set-Cookie", `bg_session=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${process.env.NODE_ENV === "production" ? "; Secure" : ""}`);
+  return c.json({ ok: true });
+});
+
+/* ── GET /auth/verify-email ─────────────────── */
+auth.get("/verify-email", async (c) => {
+  const token = c.req.query("token") || "";
+  if (!token) return c.redirect("/app.html?verify=invalid");
+
+  const [user] = await db.select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.emailVerifyToken, token), eq(users.emailVerified, false)))
+    .limit(1);
+
+  if (!user) return c.redirect("/app.html?verify=invalid");
+
+  await db.update(users)
+    .set({ emailVerified: true, emailVerifyToken: null })
+    .where(eq(users.id, user.id));
+
+  return c.redirect("/app.html?verify=ok");
+});
+
+/* ── POST /auth/resend-verification ─────────── */
+auth.post("/resend-verification", async (c) => {
+  const ip = c.req.header("x-forwarded-for") || "anon";
+  if (!checkRate(`resend-verify:${ip}`, 3, 60_000)) return c.json({ ok: true });
+
+  const cookie = c.req.header("cookie") || "";
+  const match = cookie.match(/bg_session=([^;]+)/);
+  if (!match) return c.json({ ok: true });
+
+  const [session] = await db.select({ userId: sessions.userId })
+    .from(sessions)
+    .where(eq(sessions.id, match[1]))
+    .limit(1);
+  if (!session) return c.json({ ok: true });
+
+  const [user] = await db.select({ id: users.id, email: users.email, emailVerified: users.emailVerified })
+    .from(users).where(eq(users.id, session.userId)).limit(1);
+  if (!user || user.emailVerified) return c.json({ ok: true });
+
+  const newToken = crypto.randomBytes(32).toString("hex");
+  await db.update(users).set({ emailVerifyToken: newToken }).where(eq(users.id, user.id));
+
+  const proto = process.env.NODE_ENV === "production" ? "https" : "http";
+  const host = process.env.PUBLIC_HOST || `localhost:${process.env.PORT || 3000}`;
+  const verifyUrl = `${proto}://${host}/auth/verify-email?token=${newToken}`;
+  sendVerificationEmail(user.email, verifyUrl).catch((e) => {
+    console.error("[resend-verify] email failed:", e);
+  });
+
   return c.json({ ok: true });
 });
 
