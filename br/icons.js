@@ -8,7 +8,6 @@ window.IC = (function () {
   return {
     // nav
     releases: s('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.4"/>'),
-    events: s('<path d="M7 3.5v3M17 3.5v3"/><rect x="4" y="5.5" width="16" height="16" rx="2"/><path d="M4 10h16"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>'),
     library: s('<path d="M4 6h11M4 12h11M4 18h7"/><circle cx="19" cy="16.5" r="2.2"/><path d="M21.2 16.5V9l-3 1"/>'),
     purchase: s('<path d="M5 7h14l-1.2 9.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8L5 7Z"/><path d="M9 7a3 3 0 0 1 6 0"/>'),
     settings: s('<path d="M6 8h12M6 16h12"/><circle cx="9" cy="8" r="2.2" fill="var(--bg-elev)"/><circle cx="15" cy="16" r="2.2" fill="var(--bg-elev)"/>'),

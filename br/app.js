@@ -83,7 +83,6 @@ window.BR = (function () {
   /* ── rail ──────────────────────────────────── */
   const BASE_NAV = [
     { id: "releases", label: "Releases", icon: IC.releases, count: () => state.liveReleaseCount || 0 },
-    { id: "events", label: "Events", icon: IC.events, count: () => null },
     { id: "library", label: "Library", icon: IC.library, count: () => state.libArtists.length + state.libLabels.length },
     { id: "purchase", label: "Purchase", icon: IC.purchase, count: () => state.purchase.filter(p => p.lane === "buy").length },
     { id: "apple-sync", label: "Playlists", icon: IC.apple, count: () => null },

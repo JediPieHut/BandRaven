@@ -343,38 +343,6 @@ window.API = {
       body: JSON.stringify(prefs)
     }).then(function(r) { return r.json(); });
   },
-  /* ── events ───────────────────────────────── */
-  getEventFeed: function(opts) {
-    opts = opts || {};
-    var params = new URLSearchParams();
-    if (opts.days) params.set("days", opts.days);
-    if (opts.saved) params.set("saved", "1");
-    var qs = params.toString();
-    return fetch("/events/feed" + (qs ? "?" + qs : ""), { credentials: "same-origin" })
-      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
-  },
-  getEventAreas: function() {
-    return fetch("/events/areas", { credentials: "same-origin" })
-      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
-  },
-  getEventPreferences: function() {
-    return fetch("/events/preferences", { credentials: "same-origin" })
-      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
-  },
-  saveEventPreferences: function(prefs) {
-    return fetch("/events/preferences", {
-      method: "PATCH", credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(prefs)
-    }).then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
-  },
-  setEventAction: function(eventId, action) {
-    return fetch("/events/" + encodeURIComponent(eventId) + "/action", {
-      method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(action)
-    }).then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
-  },
   getBilling: function() {
     return fetch("/me/billing", { credentials: "same-origin" }).then(function(r) { return r.json(); });
   },
