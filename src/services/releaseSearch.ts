@@ -60,6 +60,24 @@ function norm(s: string): string {
     .replace(/[^a-z0-9]/g, "");
 }
 
+function normWords(s: string): string[] {
+  return s.toLowerCase().normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function bandcampNameMatches(query: string, candidate: string): boolean {
+  const q = normWords(query);
+  const c = normWords(candidate);
+  if (!q.length || !c.length) return false;
+  if (q.join("") === c.join("")) return true;
+  return q.length === c.length && q.every((word, i) => word === c[i]);
+}
+
 function formatMs(ms: number): string {
   const sec = Math.round(ms / 1000);
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
@@ -324,13 +342,9 @@ export async function searchBandcampBands(
     );
     if (!res.ok) return [];
     const data = await res.json() as { auto?: { results?: ApiRecord[] } };
-    const artistNorm = norm(artistName);
     return (data.auto?.results ?? [])
       .filter((r) => str(r.type) === "b" && str(r.name) && (r.item_url_root || r.item_url_path))
-      .filter((r) => {
-        const n = norm(str(r.name));
-        return n.includes(artistNorm) || artistNorm.includes(n) || n === artistNorm;
-      })
+      .filter((r) => bandcampNameMatches(artistName, str(r.name)))
       .slice(0, 5)
       .map((r) => ({
         id: r.id ? String(r.id) : null,
@@ -382,7 +396,6 @@ export async function searchDiscogsLabels(
 export async function fetchBandcampBandDiscography(
   artistName: string
 ): Promise<{ bandRootUrl: string; bandName: string; items: ApiRecord[] } | null> {
-  const artistNorm = norm(artistName);
   try {
     const searchRes = await fetch(
       "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
@@ -398,8 +411,7 @@ export async function fetchBandcampBandDiscography(
 
     const band = (searchData.auto?.results ?? []).find((r) => {
       if (str(r.type) !== "b") return false;
-      const bandNorm = norm(str(r.name));
-      return bandNorm === artistNorm || bandNorm.includes(artistNorm) || artistNorm.includes(bandNorm);
+      return bandcampNameMatches(artistName, str(r.name));
     });
     if (!band?.id) return null;
 
@@ -427,7 +439,6 @@ export async function findBandcampRelease(
   artistName: string,
   title: string
 ): Promise<{ url: string; albumId: string } | null> {
-  const artistNorm = norm(artistName);
   const titleNorm = norm(title);
 
   // ── Strategy 1: autocomplete album search ────────────────────
@@ -457,9 +468,7 @@ export async function findBandcampRelease(
       const scored = candidates.map((r) => {
         const bandNorm = norm(str(r.band_name));
         const nameNorm = norm(str(r.name));
-        const artistFirstWord = artistNorm.split(/[^a-z0-9]/).filter(Boolean)[0] || artistNorm;
-        const artistOk = !bandNorm || bandNorm.includes(artistNorm) || artistNorm.includes(bandNorm)
-          || (artistFirstWord.length >= 4 && bandNorm.includes(artistFirstWord));
+        const artistOk = !bandNorm || bandcampNameMatches(artistName, str(r.band_name));
         let score = -1;
         if (nameNorm === titleNorm) score = 3;
         else if (nameNorm.includes(titleNorm)) score = 2;

@@ -47,6 +47,10 @@ function normalizedName(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
 }
 
+function compactNormalizedName(s: string): string {
+  return normalizedName(s).replace(/\s+/g, "");
+}
+
 function purchaseItemPayload(row: typeof purchaseItems.$inferSelect) {
   return {
     id: row.id,
@@ -67,10 +71,53 @@ function purchaseItemPayload(row: typeof purchaseItems.$inferSelect) {
 
 function bestNamedMatch<T extends { name: string }>(name: string, items: T[]): T | null {
   const wanted = normalizedName(name);
+  const wantedCompact = compactNormalizedName(name);
   if (!wanted) return null;
   return items.find(x => normalizedName(x.name) === wanted)
-    || items.find(x => normalizedName(x.name).includes(wanted) || wanted.includes(normalizedName(x.name)))
+    || items.find(x => compactNormalizedName(x.name) === wantedCompact)
     || null;
+}
+
+function artistNameKeys(artist: Pick<WatchlistArtistRow, "name" | "matchedName">): Set<string> {
+  return new Set([artist.name, artist.matchedName || ""].map(compactNormalizedName).filter(Boolean));
+}
+
+function bandcampReleaseFitsArtist(r: ReleaseResult, artist: Pick<WatchlistArtistRow, "name" | "matchedName">): boolean {
+  if (r.source !== "bandcamp") return true;
+  const allowed = artistNameKeys(artist);
+  const labelKey = compactNormalizedName(r.label || "");
+  if (labelKey && !allowed.has(labelKey)) return false;
+  return true;
+}
+
+async function cleanupMismatchedArtistBandcampRows(
+  userId: string,
+  artist: Pick<WatchlistArtistRow, "id" | "name" | "matchedName">
+): Promise<number> {
+  const rows = await db.select({
+    id: releases.id,
+    label: releases.label,
+    source: releases.source,
+  })
+    .from(releases)
+    .where(and(
+      eq(releases.userId, userId),
+      eq(releases.artistId, artist.id),
+      eq(releases.source, "bandcamp")
+    ));
+  const allowed = artistNameKeys(artist);
+  const staleIds = rows
+    .filter(r => {
+      const labelKey = compactNormalizedName(r.label || "");
+      return labelKey && !allowed.has(labelKey);
+    })
+    .map(r => r.id);
+  if (!staleIds.length) return 0;
+  await db.delete(releases).where(and(
+    eq(releases.userId, userId),
+    inArray(releases.id, staleIds)
+  ));
+  return staleIds.length;
 }
 
 async function matchLabelIdentity(name: string): Promise<Record<string, unknown>> {
@@ -447,7 +494,10 @@ library.post("/library/artists/:id/sync", async (c) => {
   const rawMonths = c.req.query("months") || "12";
   const monthsBack = clampMonths(rawMonths);
 
-  const results = await searchAllReleases(artist.name, { appleArtistId, discogsArtistId, monthsBack });
+  await cleanupMismatchedArtistBandcampRows(userId, artist);
+
+  const results = (await searchAllReleases(artist.name, { appleArtistId, discogsArtistId, monthsBack }))
+    .filter(r => bandcampReleaseFitsArtist(r, artist));
   let addedCount = 0;
 
   const existing = await db.select({ title: releases.title })
@@ -1038,6 +1088,8 @@ async function processReleases(userId: string, artists: WatchlistArtistRow[], mo
       srcParts.push("Bandcamp");
       setProgress(userId, { done: i, current: artist.name, sources: srcParts.join(" · "), added: addedCount });
 
+      await cleanupMismatchedArtistBandcampRows(userId, artist);
+
       // Catalog-first: check shared DB before scraping
       let results: ReleaseResult[];
       const catalogHits = await searchCatalogReleases(artist.name, cutoffStr);
@@ -1054,6 +1106,7 @@ async function processReleases(userId: string, artists: WatchlistArtistRow[], mo
       // Protects against stale catalog rows, undated hits, and anything older
       // than the user's sync window slipping in regardless of source.
       results = results.filter(r => withinWindow(r, cutoffStr));
+      results = results.filter(r => bandcampReleaseFitsArtist(r, artist));
 
       // Load existing titles for this artist to dedup in-memory (normalized)
       const existing = await db.select({

@@ -37,16 +37,28 @@ function normalize(s: string): string {
     .replace(/\bft\.?\s.*/i, "");
 }
 
+function nameWords(s: string): string[] {
+  return normalize(s)
+    .replace(/&/g, " and ")
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function compactName(s: string): string {
+  return nameWords(s).join("");
+}
+
 function nameScore(search: string, candidate: string): number {
-  const s = search.toLowerCase().trim();
-  const c = candidate.toLowerCase().trim();
-  if (s === c) return 1.0;
-  if (c.includes(s) || s.includes(c)) return 0.9;
-  const sw = new Set(s.split(/\s+/));
-  const cw = new Set(c.split(/\s+/));
+  const s = nameWords(search);
+  const c = nameWords(candidate);
+  if (!s.length || !c.length) return 0;
+  if (compactName(search) === compactName(candidate)) return 1.0;
+  if (s.length === c.length && s.every((word, i) => word === c[i])) return 1.0;
+  const sw = new Set(s);
+  const cw = new Set(c);
   let overlap = 0;
   for (const w of sw) if (cw.has(w)) overlap++;
-  return sw.size > 0 ? overlap / Math.max(sw.size, cw.size) : 0;
+  return sw.size > 0 ? Math.min(0.65, overlap / Math.max(sw.size, cw.size)) : 0;
 }
 
 export async function matchArtist(artistName: string): Promise<ArtistMatchResult> {
@@ -94,7 +106,7 @@ export async function matchArtist(artistName: string): Promise<ArtistMatchResult
     };
   };
 
-  if (bestPerGroup.length === 1) {
+  if (bestPerGroup.length === 1 && bestPerGroup[0].nameScore >= 0.99) {
     return makeMatch(bestPerGroup[0], 0.8);
   }
 
@@ -107,8 +119,12 @@ export async function matchArtist(artistName: string): Promise<ArtistMatchResult
 
   // Otherwise: distinct viable artists — ambiguous, let the user pick.
   const viable = bestPerGroup.filter(c => c.nameScore >= 0.5);
-  if (viable.length === 1) {
+  if (viable.length === 1 && viable[0].nameScore >= 0.75) {
     return makeMatch(viable[0], 0.6);
+  }
+
+  if (!viable.length) {
+    return { status: "not_found" };
   }
 
   return {
