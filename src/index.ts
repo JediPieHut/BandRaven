@@ -252,16 +252,11 @@ app.get("/admin/overview", async (c) => {
       u.id, u.email, u.username, u.display_name, u.subscription_status,
       u.is_admin, u.apple_user_token IS NOT NULL AND COALESCE(u.apple_disconnected, false) = false AS apple_connected,
       u.created_at,
-      COUNT(DISTINCT s.id)::int AS sessions,
-      COUNT(DISTINCT a.id)::int AS artists,
-      COUNT(DISTINCT l.id)::int AS labels,
-      COUNT(DISTINCT r.id)::int AS releases
+      (SELECT COUNT(*)::int FROM sessions s WHERE s.user_id = u.id AND s.expires_at > NOW()) AS sessions,
+      (SELECT COUNT(*)::int FROM watchlist_artists a WHERE a.user_id = u.id) AS artists,
+      (SELECT COUNT(*)::int FROM library_labels l WHERE l.user_id = u.id) AS labels,
+      (SELECT COUNT(*)::int FROM releases r WHERE r.user_id = u.id AND COALESCE(r.dismissed, false) = false) AS releases
     FROM users u
-    LEFT JOIN sessions s ON s.user_id = u.id AND s.expires_at > NOW()
-    LEFT JOIN watchlist_artists a ON a.user_id = u.id
-    LEFT JOIN library_labels l ON l.user_id = u.id
-    LEFT JOIN releases r ON r.user_id = u.id AND COALESCE(r.dismissed, false) = false
-    GROUP BY u.id
     ORDER BY u.created_at DESC
     LIMIT 8
   `);
@@ -289,17 +284,12 @@ app.get("/admin/users", async (c) => {
       u.applied_discount_code, u.is_admin, u.two_factor_enabled,
       u.apple_user_token IS NOT NULL AND COALESCE(u.apple_disconnected, false) = false AS apple_connected,
       u.created_at,
-      COUNT(DISTINCT s.id)::int AS active_sessions,
-      COUNT(DISTINCT a.id)::int AS artists,
-      COUNT(DISTINCT l.id)::int AS labels,
-      COUNT(DISTINCT r.id)::int AS releases
+      (SELECT COUNT(*)::int FROM sessions s WHERE s.user_id = u.id AND s.expires_at > NOW()) AS active_sessions,
+      (SELECT COUNT(*)::int FROM watchlist_artists a WHERE a.user_id = u.id) AS artists,
+      (SELECT COUNT(*)::int FROM library_labels l WHERE l.user_id = u.id) AS labels,
+      (SELECT COUNT(*)::int FROM releases r WHERE r.user_id = u.id AND COALESCE(r.dismissed, false) = false) AS releases
     FROM users u
-    LEFT JOIN sessions s ON s.user_id = u.id AND s.expires_at > NOW()
-    LEFT JOIN watchlist_artists a ON a.user_id = u.id
-    LEFT JOIN library_labels l ON l.user_id = u.id
-    LEFT JOIN releases r ON r.user_id = u.id AND COALESCE(r.dismissed, false) = false
     WHERE ${q ? sql`LOWER(u.email || ' ' || u.username || ' ' || u.display_name) LIKE ${"%" + q + "%"}` : sql`TRUE`}
-    GROUP BY u.id
     ORDER BY u.created_at DESC
     LIMIT ${limit}
   `);
@@ -328,15 +318,11 @@ app.get("/admin/users/:id", async (c) => {
       u.apple_user_token IS NOT NULL AND COALESCE(u.apple_disconnected, false) = false AS apple_connected,
       u.apple_user_token_expires, u.stripe_customer_id, u.stripe_subscription_id,
       u.created_at,
-      COUNT(DISTINCT a.id)::int AS artists,
-      COUNT(DISTINCT l.id)::int AS labels,
-      COUNT(DISTINCT r.id)::int AS releases
+      (SELECT COUNT(*)::int FROM watchlist_artists a WHERE a.user_id = u.id) AS artists,
+      (SELECT COUNT(*)::int FROM library_labels l WHERE l.user_id = u.id) AS labels,
+      (SELECT COUNT(*)::int FROM releases r WHERE r.user_id = u.id AND COALESCE(r.dismissed, false) = false) AS releases
     FROM users u
-    LEFT JOIN watchlist_artists a ON a.user_id = u.id
-    LEFT JOIN library_labels l ON l.user_id = u.id
-    LEFT JOIN releases r ON r.user_id = u.id AND COALESCE(r.dismissed, false) = false
     WHERE u.id = ${userId}
-    GROUP BY u.id
     LIMIT 1
   `);
   const user = (detailRes as SqlRows).rows?.[0];
