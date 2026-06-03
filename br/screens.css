@@ -1032,6 +1032,7 @@ body.dock-expanded .sheet-footer { padding-bottom: 360px; }
 .sheet-follow { display: flex; gap: var(--s2); padding: var(--s2) 0 var(--s3); }
 .sheet-follow .btn { flex: 1; }
 .sheet-follow .btn.on { border-color: var(--accent-line); color: var(--accent); background: var(--accent-ghost); }
+.sheet-follow .btn.on:disabled { opacity: 1; cursor: default; }
 .sheet-actions { display: flex; gap: var(--s2); padding: 0 0 var(--s3); }
 .sheet-actions .btn { flex: 1; }
 

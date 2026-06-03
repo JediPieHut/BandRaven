@@ -1260,11 +1260,11 @@
     var isQueued = BR.state.queue.has(rel.id);
 
     var actionHTML = '<div class="sheet-actions">' +
-      '<button class="btn btn-sm' + (isQueued ? " on" : "") + '" id="sheetAddQueue" style="flex:none">' +
-        (IC.queue || IC.plus) + ' <span>' + (isQueued ? "In playlist queue" : "Add to playlist") + '</span>' +
+      '<button class="btn btn-sm' + (isQueued ? " on" : "") + '" id="sheetAddQueue">' +
+        (IC.queue || IC.plus) + ' <span>' + (isQueued ? "In Playlist Queue" : "Add to Playlist Queue") + '</span>' +
       '</button>' +
-      '<button class="btn btn-sm btn-primary' + (isPurchased ? " on" : "") + '" id="sheetAddPurchase" style="flex:none;margin-left:auto">' +
-        (IC.cart || IC.plus) + ' <span>' + (isPurchased ? "In purchase list" : "Add to purchase") + '</span>' +
+      '<button class="btn btn-sm btn-primary' + (isPurchased ? " on" : "") + '" id="sheetAddPurchase">' +
+        (IC.cart || IC.plus) + ' <span>' + (isPurchased ? "In Buy List" : "Add to Buy List") + '</span>' +
       '</button>' +
     '</div>';
 
@@ -1301,8 +1301,8 @@
 
     var artistAlready = state.libArtists.some(function(a) { return normName(a.name) === normName(rel.artistName || rel.artist_name || ""); });
     var labelAlready = rel.label && state.libLabels.some(function(l) { return normName(l.name) === normName(rel.label || ""); });
-    var artistBtnText = artistAlready ? "Already Following Artist" : "Follow artist";
-    var labelBtnText = labelAlready ? "Already Following Label" : "Follow label";
+    var artistBtnText = artistAlready ? "Following Artist" : "Follow Artist";
+    var labelBtnText = labelAlready ? "Following Label" : "Follow Label";
 
     var html =
       '<div class="sheet-hero">' + artHTML(rel, "") +
@@ -1326,8 +1326,8 @@
           '</div>' +
         '</div>' +
         '<div class="sheet-follow">' +
-          '<button class="btn btn-sm' + (artistAlready ? ' on' : '') + '" id="sheetFollowArtist">' + (artistAlready ? (IC.check || "") : (IC.plus || "+")) + ' ' + artistBtnText + '</button>' +
-          (rel.label ? '<button class="btn btn-sm' + (labelAlready ? ' on' : '') + '" id="sheetFollowLabel">' + (labelAlready ? (IC.check || "") : (IC.plus || "+")) + ' ' + labelBtnText + '</button>' : '') +
+          '<button class="btn btn-sm' + (artistAlready ? ' on' : '') + '"' + (artistAlready ? ' disabled' : '') + ' id="sheetFollowArtist">' + (artistAlready ? (IC.check || "") : (IC.plus || "+")) + ' ' + artistBtnText + '</button>' +
+          (rel.label ? '<button class="btn btn-sm' + (labelAlready ? ' on' : '') + '"' + (labelAlready ? ' disabled' : '') + ' id="sheetFollowLabel">' + (labelAlready ? (IC.check || "") : (IC.plus || "+")) + ' ' + labelBtnText + '</button>' : '') +
         '</div>' +
         actionHTML +
         '<div class="sheet-links">' +
@@ -1376,7 +1376,8 @@
         BR.persist(); BR.renderRail();
         fa.disabled = false;
         fa.classList.add("on");
-        fa.innerHTML = (IC.check || "") + " Already Following Artist";
+        fa.disabled = true;
+        fa.innerHTML = (IC.check || "") + " Following Artist";
         BR.toast("Following", nm + " added to your library", "ok");
       }).catch(function() { fa.disabled = false; BR.toast("Error", "Could not follow artist", "err"); });
     };
@@ -1400,7 +1401,8 @@
         BR.persist(); BR.renderRail();
         fl.disabled = false;
         fl.classList.add("on");
-        fl.innerHTML = (IC.check || "") + " Already Following Label";
+        fl.disabled = true;
+        fl.innerHTML = (IC.check || "") + " Following Label";
         BR.toast("Following", lbl + " added to your library", "ok");
       }).catch(function() { fl.disabled = false; BR.toast("Error", "Could not follow label", "err"); });
     };
@@ -1410,7 +1412,7 @@
     if (purchaseBtn) purchaseBtn.onclick = function() {
       var already = BR.state.purchase.some(function(p) { return p.artist === (rel.artistName || rel.artist_name) && p.title === rel.title; });
       if (already) {
-        BR.toast("Already added", esc(rel.title) + " is in your purchase list", "");
+        BR.toast("Already added", esc(rel.title) + " is in your buy list", "");
         return;
       }
       var sub = (BR.state.user && BR.state.user.subscriptionStatus) || (BR.state._profile && BR.state._profile.subscriptionStatus) || "free";
@@ -1437,21 +1439,21 @@
           return;
         }
         if (!res || !res.ok || !res.item) {
-          BR.toast("Error", (res && res.error) || "Could not add to purchase list", "err");
+          BR.toast("Error", (res && res.error) || "Could not add to buy list", "err");
           return;
         }
         var item = res.item;
         item.cover = cv;
         if (!BR.state.purchase.some(function(p) { return p.id === item.id; })) BR.state.purchase.push(item);
         BR.persist();
-        BR.toast("Purchase list", esc(rel.title) + " added", "ok");
+        BR.toast("Buy List", esc(rel.title) + " added", "ok");
         purchaseBtn.classList.add("on");
         var span = purchaseBtn.querySelector("span");
-        if (span) span.textContent = "In purchase list";
+        if (span) span.textContent = "In Buy List";
         BR.renderRail();
       }).catch(function() {
         purchaseBtn.disabled = false;
-        BR.toast("Error", "Could not add to purchase list", "err");
+        BR.toast("Error", "Could not add to buy list", "err");
       });
     };
 
@@ -1461,18 +1463,18 @@
       if (BR.state.queue.has(rel.id)) {
         BR.state.queue.delete(rel.id);
         BR.persist();
-        BR.toast("Playlist queue", esc(rel.title) + " removed", "");
+        BR.toast("Playlist Queue", esc(rel.title) + " removed", "");
         queueBtn.classList.remove("on");
         var s = queueBtn.querySelector("span");
-        if (s) s.textContent = "Add to playlist";
+        if (s) s.textContent = "Add to Playlist Queue";
         return;
       }
       BR.state.queue.add(rel.id);
       BR.persist();
-      BR.toast("Playlist queue", esc(rel.title) + " added", "ok");
+      BR.toast("Playlist Queue", esc(rel.title) + " added", "ok");
       queueBtn.classList.add("on");
       var s2 = queueBtn.querySelector("span");
-      if (s2) s2.textContent = "In playlist queue";
+      if (s2) s2.textContent = "In Playlist Queue";
     };
 
     // 30s preview clips → routed through the persistent player dock so they keep
