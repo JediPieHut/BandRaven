@@ -158,6 +158,7 @@
   var selectedLabelId = null;
   // Tracks how many months have been synced per label (persists while the page session is active)
   var labelSyncedMonths = {};
+  var LABEL_FETCH_STEP_MONTHS = 12;
 
   function loadLabels(node) {
     window.API.getLabels().then(function(res) {
@@ -251,7 +252,7 @@
       return d && typeof d === "string" && d.match(/^\d{4}-\d{2}-\d{2}$/) && d >= cutoffStr;
     });
 
-    var nextMonths = displayMonths + 3;
+    var nextMonths = displayMonths + LABEL_FETCH_STEP_MONTHS;
     var fetchMoreBtn =
       '<div class="lbl-fetch-more" id="lblFetchMoreWrap">' +
         (fetchedMsg ? '<p class="lbl-fetch-msg">' + esc(fetchedMsg) + '</p>' : '') +
@@ -302,7 +303,7 @@
     if (!btn) return;
     btn.onclick = function() {
       var currentMonths = labelSyncedMonths[label.id] || (state._settings && state._settings.monthsBack) || 3;
-      var nextMonths = currentMonths + 3;
+      var nextMonths = currentMonths + LABEL_FETCH_STEP_MONTHS;
       labelSyncedMonths[label.id] = nextMonths;
       btn.disabled = true;
       btn.textContent = "Fetching\u2026";
