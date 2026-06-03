@@ -8,6 +8,7 @@ import { getAppleDevToken } from "../utils/apple.js";
 
 const APPLE_API = "https://api.music.apple.com";
 export const UA = "BandRaven/2.0 (+https://bandraven.com)";
+const DEFAULT_APPLE_STOREFRONTS = "us,gb,de,nz,au";
 
 // Default sync window if the caller doesn't pass one through from user settings.
 export const DEFAULT_MONTHS_BACK = 3;
@@ -70,12 +71,27 @@ function normWords(s: string): string[] {
     .filter(Boolean);
 }
 
+function appleStorefronts(): string[] {
+  return (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || DEFAULT_APPLE_STOREFRONTS)
+    .split(",")
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 function bandcampNameMatches(query: string, candidate: string): boolean {
   const q = normWords(query);
   const c = normWords(candidate);
   if (!q.length || !c.length) return false;
   if (q.join("") === c.join("")) return true;
   return q.length === c.length && q.every((word, i) => word === c[i]);
+}
+
+function nameMatchesLoose(query: string, candidate: string): boolean {
+  const q = normWords(query);
+  const c = normWords(candidate);
+  if (!q.length || !c.length) return false;
+  if (q.join("") === c.join("")) return true;
+  return q.every(word => c.includes(word));
 }
 
 function formatMs(ms: number): string {
@@ -143,7 +159,7 @@ async function fetchAppleAlbumsByArtistId(artistId: string, artistName: string, 
   if (!token) return [];
 
   const cutoff = cutoffDate(monthsBack);
-  const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de").split(",").map(s => s.trim());
+  const storefronts = appleStorefronts();
 
   for (const sf of storefronts) {
     try {
@@ -179,7 +195,7 @@ export async function searchAppleReleases(artistName: string, artistId?: string 
   if (!token) return [];
 
   const cutoff = cutoffDate(monthsBack);
-  const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de").split(",").map(s => s.trim());
+  const storefronts = appleStorefronts();
 
   for (const sf of storefronts) {
     try {
@@ -204,6 +220,73 @@ export async function searchAppleReleases(artistName: string, artistId?: string 
     } catch { continue; }
   }
   return [];
+}
+
+export async function findAppleReleaseMatch(
+  artistName: string,
+  title: string,
+  opts: { labelName?: string | null; releaseDate?: string | null } = {}
+): Promise<ReleaseResult | null> {
+  const token = await getAppleDevToken();
+  if (!token || !title.trim()) return null;
+
+  const titleNorm = norm(title);
+  const artistNorm = norm(artistName || "");
+  const labelNorm = norm(opts.labelName || "");
+  const date = (opts.releaseDate || "").slice(0, 10);
+  const storefronts = appleStorefronts();
+  const queries = [
+    `${artistName} ${title}`.trim(),
+    opts.labelName ? `${title} ${opts.labelName}`.trim() : "",
+    title.trim(),
+  ].filter(Boolean);
+  const dedupedQueries = Array.from(new Set(queries));
+  const seen = new Set<string>();
+  const candidates: Array<{ score: number; result: ReleaseResult }> = [];
+
+  for (const sf of storefronts) {
+    for (const query of dedupedQueries) {
+      try {
+        const res = await fetch(
+          `${APPLE_API}/v1/catalog/${sf}/search?term=${encodeURIComponent(query)}&types=albums&limit=15`,
+          { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) }
+        );
+        if (!res.ok) continue;
+        const data = await res.json() as ApiRecord;
+        const albumList = arr(rec(rec(data.results).albums).data);
+        for (const a of albumList) {
+          const attrs = appleAttrs(a);
+          const catalogId = str(a.id);
+          if (!catalogId || seen.has(catalogId)) continue;
+          if (norm(str(attrs.name)) !== titleNorm) continue;
+          seen.add(catalogId);
+
+          const appleArtist = str(attrs.artistName);
+          const appleLabel = str(attrs.recordLabel);
+          const appleDate = str(attrs.releaseDate).slice(0, 10);
+          let score = 0;
+          if (artistNorm && norm(appleArtist) === artistNorm) score += 3;
+          else if (artistName && nameMatchesLoose(artistName, appleArtist)) score += 2;
+          if (labelNorm && norm(appleLabel) === labelNorm) score += 2;
+          else if (opts.labelName && nameMatchesLoose(opts.labelName, appleLabel)) score += 1;
+          if (date && appleDate === date) score += 1;
+
+          candidates.push({
+            score,
+            result: mapAppleAlbum(a, appleArtist || artistName, sf),
+          });
+        }
+      } catch { continue; }
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  const best = candidates[0];
+  if (!best) return null;
+
+  const hasIdentityMatch = best.score >= 2;
+  const isOnlyExactTitleWithDate = candidates.length === 1 && best.score >= 1;
+  return hasIdentityMatch || isOnlyExactTitleWithDate ? best.result : null;
 }
 
 // ── Discogs — release artwork (full /releases/{id} endpoint) ─
@@ -769,15 +852,19 @@ export async function searchBandcampLabelReleases(
       const coverUrl = item.art_id
         ? `https://f4.bcbits.com/img/a${item.art_id}_16.jpg`
         : null;
+      const itemType = str(item.item_type) === "track" ? "track" : "album";
+      const itemUrl = labelUrl
+        ? `${labelUrl.replace(/\/$/, "")}/${itemType}/${slugifyTitle(str(item.title))}`
+        : labelUrl;
       const deepLinks: Record<string, string> = {
-        bandcamp: labelUrl,
+        bandcamp: itemUrl,
         bc_album_id: String(item.item_id ?? ""),
       };
       releases.push({
         artistName: str(item.artist_name) || labelName,
         title: str(item.title),
         releaseDate,
-        releaseType: str(item.item_type) === "track" ? "Single" : "Album",
+        releaseType: itemType === "track" ? "Single" : "Album",
         source: "bandcamp",
         coverUrl, label: labelName, genre: null,
         deepLinks, tracks: [], amEmbedUrl: null,

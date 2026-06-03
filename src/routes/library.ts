@@ -12,7 +12,7 @@ type WatchlistArtistRow = InferSelectModel<typeof watchlistArtists>;
 type LibraryLabelRow = InferSelectModel<typeof libraryLabels>;
 type ReleaseRow = InferSelectModel<typeof releases>;
 import { getPlan, releasesQueryLimit } from "../utils/plans.js";
-import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, searchDiscogsLabels, fetchBandcampBandDiscography, UA, type ReleaseResult } from "../services/releaseSearch.js";
+import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, findAppleReleaseMatch, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, searchDiscogsLabels, fetchBandcampBandDiscography, UA, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 import { type ApiRecord, str, rec } from "../utils/apiRecord.js";
 
@@ -366,7 +366,7 @@ library.get("/library/artists/search", async (c) => {
   // Apple Music API (requires credentials) — richest data including artwork
   const token = await getAppleDevToken();
   if (token) {
-    const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de").split(",").map(s => s.trim());
+    const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de,nz,au").split(",").map(s => s.trim());
     for (const sf of storefronts) {
       try {
         const res = await fetch(
@@ -861,14 +861,30 @@ async function processLabelSync(userId: string, labels: LibraryLabelRow[], month
         } catch { /* non-fatal */ }
       }
       // Insert new releases
-      const existing = await db.select({ title: releases.title })
+      const existing = await db.select({
+        id: releases.id,
+        title: releases.title,
+        deepLinks: releases.deepLinks,
+        coverUrl: releases.coverUrl,
+        amEmbedUrl: releases.amEmbedUrl,
+        source: releases.source,
+        genre: releases.genre,
+      })
         .from(releases)
         .where(and(eq(releases.userId, userId), eq(releases.label, label.name)));
-      const existingKeys = new Set(existing.map(e => e.title.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "")));
+      const existingKeys = new Set(existing.map(e => normTitle(e.title)));
       let addedCount = 0;
       for (const r of results) {
-        const key = r.title.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
-        if (existingKeys.has(key)) continue;
+        const key = normTitle(r.title);
+        await enrichLabelReleaseWithApple(r, label.name);
+        if (existingKeys.has(key)) {
+          const stored = existing.find(e => normTitle(e.title) === key);
+          if (stored) {
+            const update = labelReleaseUpdateFromResult(stored, r);
+            if (update) await db.update(releases).set(update).where(eq(releases.id, stored.id));
+          }
+          continue;
+        }
         const links = r.deepLinks as Record<string, string>;
         if (links.bandcamp && r.artistName === label.name) {
           try {
@@ -1049,6 +1065,53 @@ function dedupeReleaseRows(rows: ReleaseRow[], labelName?: string): ReleaseRow[]
     const bd = b.releaseDate || "";
     return ad < bd ? 1 : ad > bd ? -1 : 0;
   });
+}
+
+async function enrichLabelReleaseWithApple(r: ReleaseResult, labelName: string): Promise<ReleaseResult> {
+  const links = (r.deepLinks as Record<string, string>) || {};
+  if (links.apple_music) return r;
+
+  const apple = await findAppleReleaseMatch(r.artistName, r.title, {
+    labelName,
+    releaseDate: r.releaseDate,
+  }).catch(() => null);
+  if (!apple) return r;
+
+  const appleLinks = (apple.deepLinks as Record<string, string>) || {};
+  r.deepLinks = { ...links, ...appleLinks };
+  r.amEmbedUrl = r.amEmbedUrl || apple.amEmbedUrl;
+  r.coverUrl = r.coverUrl || apple.coverUrl;
+  r.genre = r.genre || apple.genre;
+  r.releaseDate = r.releaseDate || apple.releaseDate;
+  r.releaseType = r.releaseType || apple.releaseType;
+  if (!links.bandcamp) r.source = apple.source;
+  return r;
+}
+
+function labelReleaseUpdateFromResult(
+  stored: {
+    id: string;
+    deepLinks: Record<string, string> | null;
+    coverUrl: string | null;
+    amEmbedUrl: string | null;
+    source: string | null;
+    genre?: string | null;
+  },
+  r: ReleaseResult
+): Record<string, unknown> | null {
+  const storedLinks = (stored.deepLinks as Record<string, string>) || {};
+  const incomingLinks = (r.deepLinks as Record<string, string>) || {};
+  const mergedLinks = { ...storedLinks, ...incomingLinks };
+  const update: Record<string, unknown> = {};
+
+  if (JSON.stringify(mergedLinks) !== JSON.stringify(storedLinks)) update.deepLinks = mergedLinks;
+  if (!stored.amEmbedUrl && r.amEmbedUrl) update.amEmbedUrl = r.amEmbedUrl;
+  if (!stored.coverUrl && r.coverUrl) update.coverUrl = r.coverUrl;
+  if (!stored.genre && r.genre) update.genre = r.genre;
+  if (mergedLinks.bandcamp && stored.source !== "bandcamp") update.source = "bandcamp";
+  else if (!mergedLinks.bandcamp && incomingLinks.apple_music && stored.source !== "apple_music") update.source = "apple_music";
+
+  return Object.keys(update).length ? update : null;
 }
 
 async function processReleases(userId: string, artists: WatchlistArtistRow[], monthsBack: number = DEFAULT_MONTHS_BACK) {
@@ -1337,13 +1400,29 @@ library.post("/library/labels/:id/sync", async (c) => {
 
   const results = await searchBandcampLabelReleases(label.name, monthsBack, { allTime: targetCount !== null });
   let addedCount = 0;
-  const existing = await db.select({ title: releases.title })
+  const existing = await db.select({
+    id: releases.id,
+    title: releases.title,
+    deepLinks: releases.deepLinks,
+    coverUrl: releases.coverUrl,
+    amEmbedUrl: releases.amEmbedUrl,
+    source: releases.source,
+    genre: releases.genre,
+  })
     .from(releases)
     .where(and(eq(releases.userId, userId), eq(releases.label, label.name)));
-  const existingKeys = new Set(existing.map(e => e.title.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g,"")));
+  const existingKeys = new Set(existing.map(e => normTitle(e.title)));
   for (const r of results) {
-    const key = r.title.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g,"");
-    if (existingKeys.has(key)) continue;
+    const key = normTitle(r.title);
+    await enrichLabelReleaseWithApple(r, label.name);
+    if (existingKeys.has(key)) {
+      const stored = existing.find(e => normTitle(e.title) === key);
+      if (stored) {
+        const update = labelReleaseUpdateFromResult(stored, r);
+        if (update) await db.update(releases).set(update).where(eq(releases.id, stored.id));
+      }
+      continue;
+    }
     const links = r.deepLinks as Record<string, string>;
     // Resolve credited artist name from Bandcamp album page
     if (links.bandcamp && r.artistName === label.name) {

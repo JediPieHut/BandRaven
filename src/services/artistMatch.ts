@@ -137,7 +137,7 @@ async function searchAppleArtists(artistName: string): Promise<ArtistMatchCandid
   const token = await getAppleDevToken();
   if (!token) return [];
 
-  const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de").split(",").map(s => s.trim());
+  const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de,nz,au").split(",").map(s => s.trim());
 
   for (const sf of storefronts) {
     try {
