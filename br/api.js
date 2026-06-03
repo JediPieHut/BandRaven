@@ -129,6 +129,11 @@ window.API = {
     return fetch("/library/artists/sync", { method: "POST", credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
+  syncArtist: function(artistId, months) {
+    var query = "?months=" + encodeURIComponent(months || 12);
+    return fetch("/library/artists/" + encodeURIComponent(artistId) + "/sync" + query, { method: "POST", credentials: "same-origin" })
+      .then(function(r) { return r.json(); });
+  },
   resolveArtist: function(artistId, candidateIndex) {
     return fetch("/library/artists/" + encodeURIComponent(artistId) + "/resolve", {
       method: "POST", credentials: "same-origin",

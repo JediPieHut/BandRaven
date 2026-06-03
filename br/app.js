@@ -160,16 +160,24 @@ window.BR = (function () {
   }
 
   /* ── toasts ────────────────────────────────── */
-  function toast(title, msg, kind) {
+  function toast(title, msg, kind, action) {
     const t = document.createElement("div");
     t.className = "toast " + (kind || "");
     const ico = kind === "ok" ? IC.check : kind === "err" ? IC.x : IC.info;
     t.innerHTML = `<span class="toast-ico">${ico}</span><div class="toast-body">
-      <div class="toast-title">${esc(title)}</div>${msg ? `<div class="toast-msg">${esc(msg)}</div>` : ""}</div>
+      <div class="toast-title">${esc(title)}</div>${msg ? `<div class="toast-msg">${esc(msg)}</div>` : ""}${action && action.label ? `<button class="toast-action" type="button">${esc(action.label)}</button>` : ""}</div>
       <span class="toast-prog"></span>`;
     $("#toasts").appendChild(t);
-    let to = setTimeout(dismiss, 3000);
+    const ttl = action && action.label ? 7000 : 3000;
+    t.style.setProperty("--toast-duration", ttl + "ms");
+    let to = setTimeout(dismiss, ttl);
     function dismiss() { clearTimeout(to); t.classList.add("out"); setTimeout(() => t.remove(), 220); }
+    const actionBtn = t.querySelector(".toast-action");
+    if (actionBtn) actionBtn.onclick = function(e) {
+      e.stopPropagation();
+      dismiss();
+      if (action && typeof action.onClick === "function") action.onClick();
+    };
     t.onclick = dismiss;
   }
 

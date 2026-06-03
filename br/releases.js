@@ -52,6 +52,107 @@
     });
     return Array.from(byKey.values());
   }
+  function mapArtistRow(a) {
+    return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates };
+  }
+  function mapLabelRow(l) {
+    return { id: l.id, name: l.name, status: l.matchStatus || "unmatched", matchedProvider: l.matchedProvider, matchedName: l.matchedName, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork };
+  }
+  function refreshArtistsFromAPI() {
+    return window.API.getArtists().then(function(ar) {
+      if (ar.artists) state.libArtists = ar.artists.map(mapArtistRow);
+      BR.persist(); BR.renderRail();
+      return state.libArtists;
+    });
+  }
+  function refreshLabelsFromAPI() {
+    return window.API.getLabels().then(function(lr) {
+      if (lr.labels) {
+        state.libLabels = lr.labels.map(mapLabelRow);
+        liveLabels = state.libLabels.slice();
+      }
+      BR.persist(); BR.renderRail();
+      return state.libLabels;
+    });
+  }
+  function findByName(items, name) {
+    var key = normName(name);
+    return (items || []).find(function(i) { return normName(i.name) === key || normName(i.matchedName || "") === key; });
+  }
+  function openLibraryMatch(kind, item) {
+    state._matchFocus = { kind: kind, id: item && item.id, name: item && item.name };
+    BR.goTo("library");
+  }
+  function notifyNeedsMatch(kind, item) {
+    var name = (item && (item.name || item.matchedName)) || (kind === "label" ? "This label" : "This artist");
+    BR.toast(kind === "label" ? "Label needs a match" : "Artist needs a match", name + " was added, but BandRaven could not match it automatically.", "warn", {
+      label: kind === "label" ? "Match label" : "Match artist",
+      onClick: function() { openLibraryMatch(kind, item); },
+    });
+  }
+  function waitForArtistMatch(name) {
+    var attempts = 0;
+    return new Promise(function(resolve) {
+      function poll() {
+        attempts++;
+        refreshArtistsFromAPI().then(function(artists) {
+          var artist = findByName(artists, name);
+          var status = artist && (artist.status || artist.matchStatus || "unmatched");
+          if (!artist || (status !== "matched" && status !== "ambiguous" && status !== "not_found" && attempts < 30)) {
+            setTimeout(poll, 1500);
+            return;
+          }
+          resolve(artist || null);
+        }).catch(function() { resolve(null); });
+      }
+      poll();
+    });
+  }
+  function syncMatchedArtist(name, node) {
+    BR.toast("Matching artist", name, "");
+    return window.API.syncArtists().then(function() {
+      return waitForArtistMatch(name);
+    }).then(function(artist) {
+      if (!artist || artist.status !== "matched") {
+        if (artist) notifyNeedsMatch("artist", artist);
+        return { ok: false, matched: false };
+      }
+      BR.toast("Checking releases", artist.matchedName || artist.name, "");
+      return window.API.syncArtist(artist.id, (state._settings && state._settings.monthsBack) || 12).then(function(res) {
+        return loadReleases().then(function() {
+          renderGrid(node);
+          var added = (res && res.added) || 0;
+          BR.toast("Music check complete", added > 0 ? added + " release" + (added === 1 ? "" : "s") + " added" : "No new releases found", added > 0 ? "ok" : "");
+          return { ok: true, matched: true, added: added };
+        });
+      });
+    });
+  }
+  function syncMatchedLabel(label, node, openDetail) {
+    if (!label || label.status !== "matched") {
+      if (label) notifyNeedsMatch("label", label);
+      if (node && (state.relTab || "artists") === "labels") renderLabelsView(node);
+      return Promise.resolve({ ok: false, matched: false });
+    }
+    BR.toast("Checking label releases", label.matchedName || label.name, "");
+    return window.API.syncLabel(label.id, null, LABEL_FETCH_COUNT).then(function(res) {
+      return refreshLabelsFromAPI().then(function(labels) {
+        var fresh = labels.find(function(l) { return l.id === label.id; }) || label;
+        if (openDetail) {
+          selectedLabelId = fresh.id;
+          return window.API.getLabelReleases(fresh.id).then(function(lr) {
+            renderLabelReleases(fresh, lr.releases || [], node);
+            return res;
+          });
+        }
+        return res;
+      }).then(function() {
+        var added = (res && res.added) || 0;
+        BR.toast("Label check complete", added > 0 ? added + " release" + (added === 1 ? "" : "s") + " added" : "No new releases found", added > 0 ? "ok" : "");
+        return { ok: true, matched: true, added: added };
+      });
+    });
+  }
   function refreshAddButton(node) {
     var btn = node && node.querySelector("#relAddFromSearch");
     var inp = node && node.querySelector("#relSearch");
@@ -152,7 +253,7 @@
   function emptyHTML() {
     return '<div class="rel-empty">' +
       '<div class="radar"><svg viewBox="0 0 180 180" fill="none"><circle cx="90" cy="90" r="78" stroke="var(--line-2)"/><circle cx="90" cy="90" r="52" stroke="var(--line)"/><circle cx="90" cy="90" r="26" stroke="var(--line)"/><line x1="90" y1="90" x2="90" y2="12" stroke="var(--line-2)"/><line x1="90" y1="90" x2="168" y2="90" stroke="var(--line-2)"/><g class="sweep"><path d="M90 90 L90 12 A78 78 0 0 1 158 52 Z" fill="url(#rg)"/></g><circle class="ping" cx="128" cy="58" r="2" fill="var(--accent)"/><defs><radialGradient id="rg" cx="90" cy="90" r="78" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="var(--accent)" stop-opacity="0.35"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></radialGradient></defs></svg></div>' +
-      '<h2>All quiet.</h2><p>Start by typing an artist or label in the search bar above, then choose Add artist to library or Add label to library. Once your library has something to follow, use Check for new music.</p></div>';
+      '<h2>All quiet.</h2><p>Choose Artists or Labels above, type a name in the search bar, then click Add artist to library or Add label to library. After you add something to follow, use Check for new music.</p></div>';
   }
 
   function monthSepHTML(k, count, isFirst) {
@@ -454,12 +555,12 @@
     },
   };
 
-  function handleLimitReached(btn) {
+  function handleLimitReached(btn, kind) {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = " + Add";
+      refreshAddButton(btn.closest(".view-enter") || document);
     }
-    BR.showUpgradeModal && BR.showUpgradeModal("artist");
+    BR.showUpgradeModal && BR.showUpgradeModal(kind || "artist");
   }
 
   function captureEngagedSheetPlayer() {
@@ -530,20 +631,20 @@
 
     if (addingLabel) {
       window.API.ingestLabels([q]).then(function(res) {
-        if (res && (res.error === "free_limit_reached" || res.error === "label_limit_reached")) { handleLimitReached(btn); return; }
-        return window.API.getLabels().then(function(lr) {
-          if (lr.labels) {
-            state.libLabels = lr.labels.map(function(l) { return { id: l.id, name: l.name, status: l.matchStatus || "unmatched", matchedProvider: l.matchedProvider, matchedName: l.matchedName, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork }; });
-            liveLabels = state.libLabels.slice();
-            renderLabelsView(node);
-          }
-          var label = state.libLabels.find(function(l) { return normName(l.name) === normName(q); });
-          if (label && label.id && res.added > 0) window.API.syncLabel(label.id, (state._settings && state._settings.monthsBack) || 12).catch(function() {});
-          BR.toast("Added", q + (res.added > 0 ? " added" : " already exists"), res.added > 0 ? "ok" : "");
+        if (res && (res.error === "free_limit_reached" || res.error === "label_limit_reached")) { handleLimitReached(btn, "label"); return; }
+        return refreshLabelsFromAPI().then(function(labels) {
+          var label = findByName(labels, q);
           inp.value = "";
           btn.disabled = false;
           refreshAddButton(node);
-          BR.renderRail();
+          if (label && res.added > 0) return syncMatchedLabel(label, node, true);
+          renderLabelsView(node);
+          BR.toast("Already in library", q, "");
+          return null;
+        }).then(function() {
+          inp.value = "";
+          btn.disabled = false;
+          refreshAddButton(node);
         });
       }).catch(function() {
         BR.toast("Error", "Could not add " + q, "err");
@@ -554,17 +655,14 @@
     }
 
       window.API.ingestArtists([q]).then(function(res) {
-        if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) { handleLimitReached(btn); return; }
-      return window.API.getArtists().then(function(ar) {
-        if (ar.artists) {
-          state.libArtists = ar.artists.map(function(a) { return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates }; });
-        }
-        if (res.added > 0) window.API.syncArtists().catch(function() {});
-        BR.toast("Added", q + (res.added > 0 ? " added" : " already exists"), res.added > 0 ? "ok" : "");
+        if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) { handleLimitReached(btn, "artist"); return; }
+      return refreshArtistsFromAPI().then(function() {
         inp.value = "";
         btn.disabled = false;
         refreshAddButton(node);
-        BR.renderRail();
+        if (res.added > 0) return syncMatchedArtist(q, node);
+        BR.toast("Already in library", q, "");
+        return null;
       });
     }).catch(function() {
       BR.toast("Error", "Could not add " + q, "err");
@@ -1071,12 +1169,13 @@
       if (already) { BR.toast("Already following", nm + " is in your library", ""); return; }
       fa.disabled = true;
       window.API.ingestArtists([nm]).then(function(res) {
-        if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) { fa.disabled = false; handleLimitReached(); return; }
-        if (res.added > 0) window.API.syncArtists().catch(function() {});
-        return window.API.getArtists().then(function(ar) {
-          if (ar.artists) state.libArtists = ar.artists.map(function(a) { return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates }; });
+        if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) { fa.disabled = false; handleLimitReached(null, "artist"); return { limited: true }; }
+        return refreshArtistsFromAPI().then(function() {
+          if (res.added > 0) return syncMatchedArtist(nm, document);
+          return null;
         });
-      }).then(function() {
+      }).then(function(result) {
+        if (result && result.limited) return;
         BR.persist(); BR.renderRail();
         fa.disabled = false;
         fa.classList.add("on");
@@ -1093,13 +1192,14 @@
       if (already) { BR.toast("Already following", lbl + " is in your library", ""); return; }
       fl.disabled = true;
       window.API.ingestLabels([lbl]).then(function(res) {
-        if (res && (res.error === "free_limit_reached" || res.error === "label_limit_reached")) { fl.disabled = false; handleLimitReached(); return; }
-        return window.API.getLabels().then(function(lr) {
-          if (lr.labels) state.libLabels = lr.labels.map(function(l) { return { id: l.id, name: l.name, status: l.matchStatus || "unmatched", matchedProvider: l.matchedProvider, matchedName: l.matchedName, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork }; });
-          var label = state.libLabels.find(function(l) { return normName(l.name) === normName(lbl); });
-          if (label && label.id && res.added > 0) window.API.syncLabel(label.id, (state._settings && state._settings.monthsBack) || 12).catch(function() {});
+        if (res && (res.error === "free_limit_reached" || res.error === "label_limit_reached")) { fl.disabled = false; handleLimitReached(null, "label"); return { limited: true }; }
+        return refreshLabelsFromAPI().then(function(labels) {
+          var label = findByName(labels, lbl);
+          if (label && res.added > 0) return syncMatchedLabel(label, document, false);
+          return null;
         });
-      }).then(function() {
+      }).then(function(result) {
+        if (result && result.limited) return;
         BR.persist(); BR.renderRail();
         fl.disabled = false;
         fl.classList.add("on");

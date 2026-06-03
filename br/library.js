@@ -99,6 +99,7 @@
     init: function(node) {
       state.selected.clear();
       bindAdd(node); bindRows(node); updateBulk();
+      focusRequestedMatch(node);
       document.querySelector("#bulkClear").onclick = function() { state.selected.clear(); refreshSel(node); };
       document.querySelector("#bulkDel").onclick = function() { doDelete(node); };
 
@@ -411,6 +412,35 @@
   }
 
   function listFor(k) { return k === "artist" ? state.libArtists : state.libLabels; }
+
+  function focusRequestedMatch(node) {
+    var req = state._matchFocus;
+    if (!req || !req.id) return;
+    state._matchFocus = null;
+    state._libQ = "";
+    var search = node.querySelector("#libSearch");
+    if (search) search.value = "";
+    filterLists(node);
+    setTimeout(function() {
+      var rows = $$(".lib-row", node);
+      var row = rows.find(function(r) {
+        var key = r.dataset.key || "";
+        return String(r.dataset.id || "") === String(req.id) && key.indexOf(req.kind + ":") === 0;
+      });
+      if (!row) return;
+      row.scrollIntoView({ behavior: BR.prefersReduced && BR.prefersReduced() ? "auto" : "smooth", block: "center" });
+      var item = req.kind === "artist"
+        ? state.libArtists.find(function(a) { return String(a.id) === String(req.id); })
+        : state.libLabels.find(function(l) { return String(l.id) === String(req.id); });
+      var chip = row.querySelector(".chip.warn");
+      if (req.kind === "artist" && item && item.candidates && item.candidates.length && chip) {
+        chip.click();
+        return;
+      }
+      var edit = row.querySelector(".lib-edit-btn");
+      if (edit) edit.click();
+    }, 80);
+  }
 
   function bindAdd(node) {
     var ai = node.querySelector("#libAddArtistInput");

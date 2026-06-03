@@ -397,7 +397,9 @@ body {
 .toast-body { min-width: 0; }
 .toast-title { font-size: 13px; font-weight: 600; }
 .toast-msg { font-size: 12px; color: var(--text-3); margin-top: 1px; }
-.toast-prog { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); width: 100%; transform-origin: left; animation: toastProg 3s linear forwards; }
+.toast-action { margin-top: 7px; padding: 0; border: 0; background: transparent; color: var(--accent); font: 600 12px var(--ui); cursor: pointer; }
+.toast-action:hover { color: var(--accent-h); }
+.toast-prog { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); width: 100%; transform-origin: left; animation: toastProg var(--toast-duration, 3s) linear forwards; }
 @keyframes toastProg { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
 /* ══ DETAIL SHEET (right slide-in) ════════════ */
