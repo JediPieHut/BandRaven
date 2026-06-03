@@ -912,6 +912,32 @@
    (no Bandcamp album id, no Apple Music embed) — avoids a large empty void. */
 .sheet-player-wrap:empty { display: none; min-height: 0; padding: 0; border-top: none; }
 
+/* The live embed now lives in the persistent dock, not here. The wrap only ever
+   holds a compact control: a Play CTA, a "playing below" hint, or a loading state. */
+.sheet-player-wrap.compact { flex: 0 0 auto; min-height: 0; }
+.sheet-play-cta {
+  width: 100%; height: 48px; border-radius: var(--r-md);
+  border: 1px solid transparent; background: var(--accent); color: #fff;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  cursor: pointer; font-size: 14px; font-weight: 600; letter-spacing: -0.01em;
+  transition: background 140ms var(--ease);
+}
+.sheet-play-cta:hover { background: var(--accent-d); }
+.sheet-play-cta svg { width: 16px; height: 16px; }
+.sheet-now-playing {
+  display: flex; align-items: center; gap: 7px;
+  color: var(--text-3); font-size: 12px; font-weight: 500;
+}
+.sheet-now-playing svg { width: 13px; height: 13px; color: var(--accent); }
+.sheet-player-loading {
+  height: 64px; display: flex; align-items: center; justify-content: center;
+  color: var(--text-4); font-size: 13px; border-radius: 8px; background: var(--surface-2);
+}
+
+/* When the dock is pinned as the open card's footer, reserve space so the short,
+   tracklist-free embed-card content clears the bottom-pinned player. */
+body.dock-expanded .sheet-footer { padding-bottom: 360px; }
+
 /* ── tracklist ──────────────────────────────── */
 .tracklist {
   margin-top: var(--s3);
