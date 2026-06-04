@@ -1466,6 +1466,21 @@ export function withinWindow(r: ReleaseResult, cutoffStr: string): boolean {
   return d >= cutoffStr && d <= new Date().toISOString().slice(0, 10);
 }
 
+function isYearFallbackDate(date: string | undefined | null): boolean {
+  return Boolean(date && /^\d{4}-01-01$/.test(date));
+}
+
+function mergeReleaseDate(current: string | undefined | null, incoming: string | undefined | null): string {
+  const existing = current || "";
+  const next = incoming || "";
+  if (!existing) return next;
+  if (!next || existing === next) return existing;
+  if (existing.slice(0, 4) === next.slice(0, 4) && isYearFallbackDate(existing) && !isYearFallbackDate(next)) {
+    return next;
+  }
+  return existing;
+}
+
 export async function searchAllReleases(
   artistName: string,
   opts: SearchOptions = {}
@@ -1522,6 +1537,22 @@ export async function searchAllReleases(
     }
   });
 
+  await mapLimit(bandcamp.filter((r) => !r.deepLinks.apple_music), 2, async (r) => {
+    const found = await findAppleReleaseMatch(r.artistName || artistName, r.title, {
+      labelName: r.label,
+      releaseDate: isYearFallbackDate(r.releaseDate) ? null : r.releaseDate,
+    }).catch(() => null);
+    if (!found) return;
+
+    r.deepLinks.apple_music = found.deepLinks.apple_music;
+    r.amEmbedUrl = found.amEmbedUrl;
+    r.releaseDate = mergeReleaseDate(r.releaseDate, found.releaseDate);
+    if (!r.coverUrl && found.coverUrl) r.coverUrl = found.coverUrl;
+    if (!r.label && found.label) r.label = found.label;
+    if (!r.genre && found.genre) r.genre = found.genre;
+    if (!r.tracks.length && found.tracks.length) r.tracks = found.tracks;
+  });
+
   // Dedup: normalize title+artist, merge deep links across providers
   const seen = new Map<string, ReleaseResult>();
 
@@ -1533,7 +1564,7 @@ export async function searchAllReleases(
       existing.deepLinks = { ...existing.deepLinks, ...r.deepLinks };
       if (!existing.coverUrl && r.coverUrl) existing.coverUrl = r.coverUrl;
       if (!existing.amEmbedUrl && r.amEmbedUrl) existing.amEmbedUrl = r.amEmbedUrl;
-      if (!existing.releaseDate && r.releaseDate) existing.releaseDate = r.releaseDate;
+      existing.releaseDate = mergeReleaseDate(existing.releaseDate, r.releaseDate);
       if (!existing.genre && r.genre) existing.genre = r.genre;
       if (!existing.label && r.label) existing.label = r.label;
       // Prefer Apple source label (most reliable)
@@ -1571,7 +1602,7 @@ export async function searchAllReleases(
       existing.deepLinks = { ...existing.deepLinks, ...r.deepLinks };
       if (!existing.coverUrl && r.coverUrl) existing.coverUrl = r.coverUrl;
       if (!existing.amEmbedUrl && r.amEmbedUrl) existing.amEmbedUrl = r.amEmbedUrl;
-      if (!existing.releaseDate && r.releaseDate) existing.releaseDate = r.releaseDate;
+      existing.releaseDate = mergeReleaseDate(existing.releaseDate, r.releaseDate);
       if (!existing.genre && r.genre) existing.genre = r.genre;
       if (!existing.label && r.label) existing.label = r.label;
     } else {
@@ -1592,6 +1623,7 @@ export const __releaseSearchTestInternals = {
   bandcampLabelCandidateScore,
   bandcampRootKey,
   getReleaseMatchingMetrics,
+  mergeReleaseDate,
   preferredReleaseTitleKey,
   releaseTitleKeys,
   resetReleaseMatchingMetrics,

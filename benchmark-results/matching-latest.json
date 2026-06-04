@@ -1,6 +1,6 @@
 {
-  "startedAt": "2026-06-04T08:28:13.905Z",
-  "finishedAt": "2026-06-04T08:29:47.409Z",
+  "startedAt": "2026-06-04T14:06:57.379Z",
+  "finishedAt": "2026-06-04T14:08:42.505Z",
   "fixturePath": "/Users/brooke/BandRaven/tests/fixtures/matching-benchmark.json",
   "offline": false,
   "representedGenres": [
@@ -440,7 +440,7 @@
               "source": "bandcamp",
               "links": {
                 "bandcamp": true,
-                "apple_music": false,
+                "apple_music": true,
                 "discogs": false,
                 "bc_album_id": "4073420041"
               }
@@ -790,6 +790,18 @@
           "sample": [
             {
               "artistName": "DMX Krew",
+              "title": "Bass In Your Face",
+              "releaseDate": "2026-01-28",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": true,
+                "discogs": true,
+                "bc_album_id": "1939488550"
+              }
+            },
+            {
+              "artistName": "DMX Krew",
               "title": "No Way To Control It",
               "releaseDate": "2026-03-09",
               "source": "bandcamp",
@@ -798,18 +810,6 @@
                 "apple_music": true,
                 "discogs": true,
                 "bc_album_id": "1881610822"
-              }
-            },
-            {
-              "artistName": "DMX Krew",
-              "title": "Bass In Your Face",
-              "releaseDate": "2026-01-01",
-              "source": "bandcamp",
-              "links": {
-                "bandcamp": true,
-                "apple_music": false,
-                "discogs": true,
-                "bc_album_id": "1939488550"
               }
             },
             {
@@ -980,24 +980,24 @@
               "artistName": "Skee Mask",
               "title": "Best Of Micro Samples Vol. 1",
               "releaseDate": "2026-01-01",
-              "source": "discogs",
+              "source": "bandcamp",
               "links": {
-                "bandcamp": false,
+                "bandcamp": true,
                 "apple_music": false,
                 "discogs": true,
-                "bc_album_id": null
+                "bc_album_id": "3920380891"
               }
             },
             {
               "artistName": "Skee Mask",
               "title": "F",
               "releaseDate": "2026-01-01",
-              "source": "discogs",
+              "source": "bandcamp",
               "links": {
-                "bandcamp": false,
+                "bandcamp": true,
                 "apple_music": false,
                 "discogs": true,
-                "bc_album_id": null
+                "bc_album_id": "2763598302"
               }
             },
             {
@@ -1384,12 +1384,12 @@
               "artistName": "Dopplereffekt",
               "title": "Mille Risposte (Dopplereffekt Isotopic Filter Re Structure) - Single",
               "releaseDate": "2025-11-07",
-              "source": "bandcamp",
+              "source": "apple_music",
               "links": {
-                "bandcamp": true,
+                "bandcamp": false,
                 "apple_music": true,
                 "discogs": false,
-                "bc_album_id": "1316189164"
+                "bc_album_id": null
               }
             }
           ]

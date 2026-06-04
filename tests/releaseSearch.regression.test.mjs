@@ -10,6 +10,10 @@ import {
 const fixture = JSON.parse(
   await readFile(new URL("./fixtures/matching-benchmark.json", import.meta.url), "utf8")
 );
+const releaseSearchSource = await readFile(
+  new URL("../src/services/releaseSearch.ts", import.meta.url),
+  "utf8"
+);
 
 test("release title normalization regression fixtures", () => {
   for (const c of fixture.pureCases) {
@@ -49,6 +53,41 @@ test("release date window regression fixtures", () => {
       c.id
     );
   }
+});
+
+test("same-year precise dates replace synthetic year fallback dates during source merge", () => {
+  const mergeReleaseDate = __releaseSearchTestInternals.mergeReleaseDate;
+
+  assert.equal(
+    mergeReleaseDate("2026-01-01", "2026-03-09"),
+    "2026-03-09",
+    "Apple/metadata precise date should replace a Bandcamp/Discogs year fallback"
+  );
+  assert.equal(
+    mergeReleaseDate("2026-01-01", "2025-12-12"),
+    "2026-01-01",
+    "different-year dates should not be merged as precision fixes"
+  );
+  assert.equal(
+    mergeReleaseDate("2026-01-15", "2026-03-09"),
+    "2026-01-15",
+    "real non-fallback dates should remain stable"
+  );
+});
+
+test("Bandcamp rows are trust-gated backfilled with Apple source links", () => {
+  assert.ok(
+    releaseSearchSource.includes("bandcamp.filter((r) => !r.deepLinks.apple_music)"),
+    "Bandcamp-only rows are considered for Apple enrichment"
+  );
+  assert.ok(
+    releaseSearchSource.includes("findAppleReleaseMatch(r.artistName || artistName, r.title"),
+    "Apple enrichment uses the existing artist/title matcher"
+  );
+  assert.ok(
+    releaseSearchSource.includes("isYearFallbackDate(r.releaseDate) ? null : r.releaseDate"),
+    "synthetic year fallback dates do not penalize exact Apple enrichment"
+  );
 });
 
 test("matching telemetry exposes resettable counters", () => {
