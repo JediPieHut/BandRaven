@@ -63,3 +63,28 @@ test("matching telemetry exposes resettable counters", () => {
     discogsOnlyCount: 0,
   });
 });
+
+test("Bandcamp label matching prefers label suffix pages over exact artist collisions", () => {
+  const tokenRecords = __releaseSearchTestInternals.bandcampLabelCandidateScore(
+    "Token",
+    "Token Records",
+    "https://tokenrecords.bandcamp.com"
+  );
+  const tokenArtist = __releaseSearchTestInternals.bandcampLabelCandidateScore(
+    "Token",
+    "Token",
+    "https://tokenhiphop.bandcamp.com"
+  );
+  const sleepToken = __releaseSearchTestInternals.bandcampLabelCandidateScore(
+    "Token",
+    "Sleep Token",
+    "https://sleeptoken.bandcamp.com"
+  );
+
+  assert.ok(tokenRecords > tokenArtist, "Token Records outranks the unrelated Token artist page");
+  assert.equal(sleepToken, 0, "Sleep Token is not a Token label match");
+  assert.equal(
+    __releaseSearchTestInternals.bandcampRootKey("https://tokenrecords.bandcamp.com"),
+    "tokenrecords"
+  );
+});

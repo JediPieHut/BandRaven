@@ -161,6 +161,78 @@ function bandcampNameMatches(query: string, candidate: string): boolean {
   return q.length === c.length && q.every((word, i) => word === c[i]);
 }
 
+const LABEL_SUFFIX_WORDS = new Set([
+  "record",
+  "records",
+  "recordings",
+  "recs",
+  "music",
+  "label",
+  "labels",
+  "sound",
+  "sounds",
+  "audio",
+  "tapes",
+  "tape",
+  "editions",
+]);
+
+const LABEL_SUFFIX_KEYS = Array.from(LABEL_SUFFIX_WORDS);
+
+function stripLabelSuffixWords(words: string[]): string[] {
+  const out = [...words];
+  while (out.length > 1 && LABEL_SUFFIX_WORDS.has(out[out.length - 1])) out.pop();
+  return out;
+}
+
+function bandcampRootKey(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl);
+    const host = url.hostname.toLowerCase();
+    if (host.endsWith(".bandcamp.com")) return norm(host.replace(/\.bandcamp\.com$/, ""));
+    return norm(host.replace(/^www\./, ""));
+  } catch {
+    return norm(rawUrl.split("/")[0] || rawUrl);
+  }
+}
+
+function labelTailOnlyHasSuffixes(words: string[], baseLength: number): boolean {
+  return words.length > baseLength && words.slice(baseLength).every((word) => LABEL_SUFFIX_WORDS.has(word));
+}
+
+function bandcampLabelCandidateScore(labelName: string, candidateName: string, candidateUrl: string): number {
+  const queryWords = normWords(labelName);
+  const candidateWords = normWords(candidateName);
+  if (!queryWords.length || !candidateWords.length) return 0;
+
+  const queryKey = queryWords.join("");
+  const queryBaseWords = stripLabelSuffixWords(queryWords);
+  const queryBaseKey = queryBaseWords.join("");
+  const candidateKey = candidateWords.join("");
+  const rootKey = bandcampRootKey(candidateUrl);
+
+  let score = 0;
+  if (candidateKey === queryKey) {
+    score += 50;
+  } else if (queryBaseKey && candidateKey === queryBaseKey) {
+    score += 42;
+  } else if (
+    queryBaseWords.length > 0 &&
+    candidateWords.slice(0, queryBaseWords.length).every((word, i) => word === queryBaseWords[i]) &&
+    labelTailOnlyHasSuffixes(candidateWords, queryBaseWords.length)
+  ) {
+    score += 70;
+  } else {
+    return 0;
+  }
+
+  if (rootKey === queryKey || (queryBaseKey && rootKey === queryBaseKey)) score += 24;
+  if (queryBaseKey && LABEL_SUFFIX_KEYS.some((suffix) => rootKey === `${queryBaseKey}${suffix}`)) score += 48;
+  if (candidateWords.some((word) => LABEL_SUFFIX_WORDS.has(word))) score += 12;
+  if (rootKey.includes(queryBaseKey || queryKey)) score += 4;
+  return score;
+}
+
 function nameMatchesLoose(query: string, candidate: string): boolean {
   const q = normWords(query);
   const c = normWords(candidate);
@@ -676,6 +748,83 @@ export async function searchBandcampBands(
   }
 }
 
+type BandcampIdentity = {
+  id: string | null;
+  name: string;
+  url: string;
+  imageUrl: string | null;
+};
+
+function bandcampImageUrl(id: unknown, size = "3"): string | null {
+  const clean = String(id || "").replace(/\D/g, "");
+  return clean ? `https://f4.bcbits.com/img/${clean}_${size}.jpg` : null;
+}
+
+function bandcampArtworkFromDetails(detail: ApiRecord): string | null {
+  return bandcampImageUrl(detail.bio_image_id)
+    || bandcampImageUrl(detail.band_art_id)
+    || bandcampImageUrl(detail.header_image_id);
+}
+
+/** Search Bandcamp for label pages. Labels often append "Records"/"Recordings"; artist matching must not. */
+export async function searchBandcampLabels(
+  labelName: string
+): Promise<BandcampIdentity[]> {
+  try {
+    const res = await fetch(
+      "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "User-Agent": UA },
+        body: JSON.stringify({ search_text: labelName, search_filter: "b", full_page: false, fan_id: null }),
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    if (!res.ok) return [];
+    const data = await res.json() as { auto?: { results?: ApiRecord[] } };
+    return (data.auto?.results ?? [])
+      .filter((r) => str(r.type) === "b" && str(r.name) && (r.item_url_root || r.item_url_path))
+      .map((r) => {
+        const url = str(r.item_url_root).replace(/\/$/, "");
+        return {
+          id: r.id ? String(r.id) : null,
+          name: str(r.name),
+          url,
+          imageUrl: r.img ? str(r.img) : null,
+          score: bandcampLabelCandidateScore(labelName, str(r.name), url),
+        };
+      })
+      .filter((r) => r.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 5)
+      .map(({ score: _score, ...r }) => r);
+  } catch {
+    return [];
+  }
+}
+
+/** Resolve the canonical Bandcamp label page and label-owned artwork. */
+export async function resolveBandcampLabelIdentity(labelName: string): Promise<BandcampIdentity | null> {
+  const [best] = await searchBandcampLabels(labelName);
+  if (!best?.id) return best || null;
+  try {
+    const detailRes = await fetch(
+      `https://bandcamp.com/api/mobile/24/band_details?band_id=${best.id}`,
+      { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(10000) }
+    );
+    if (!detailRes.ok) return best;
+    const detail = await detailRes.json() as ApiRecord;
+    return {
+      id: best.id,
+      name: str(detail.name) || best.name,
+      url: str(detail.bandcamp_url).replace(/\/$/, "") || best.url,
+      imageUrl: bandcampArtworkFromDetails(detail) || best.imageUrl,
+    };
+  } catch {
+    return best;
+  }
+}
+
 /** Search Discogs labels by name for library label auto-linking. */
 export async function searchDiscogsLabels(
   labelName: string
@@ -1058,26 +1207,13 @@ async function fetchBandcampLabelReleaseRows(
 ): Promise<ReleaseResult[]> {
   const cutoff = opts.allTime ? null : cutoffDate(monthsBack);
   try {
-    // Step 1: find the label's band_id via autocomplete
-    const searchRes = await fetch(
-      "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "User-Agent": UA },
-        body: JSON.stringify({ search_text: labelName, search_filter: "b", full_page: false, fan_id: null }),
-        signal: AbortSignal.timeout(8000),
-      }
-    );
-    if (!searchRes.ok) return [];
-    const searchData = await searchRes.json() as { auto?: { results?: ApiRecord[] } };
-    const labelNorm = norm(labelName);
-    const labelResult = (searchData.auto?.results ?? []).find((r) =>
-      str(r.type) === "b" && norm(str(r.name)).includes(labelNorm)
-    );
+    // Step 1: find the label's band_id via label-specific matching. Generic
+    // names such as "Token" must prefer "Token Records" over unrelated artists.
+    const labelResult = await resolveBandcampLabelIdentity(labelName);
     if (!labelResult?.id) return [];
 
     const bandId = Number(labelResult.id);
-    const labelUrl = str(labelResult.item_url_root);
+    const labelUrl = labelResult.url;
 
     // Step 2: fetch the label's full discography via the mobile API
     const detailRes = await fetch(
@@ -1453,6 +1589,8 @@ export async function searchAllReleases(
 
 export const __releaseSearchTestInternals = {
   appleTitleMatches,
+  bandcampLabelCandidateScore,
+  bandcampRootKey,
   getReleaseMatchingMetrics,
   preferredReleaseTitleKey,
   releaseTitleKeys,
