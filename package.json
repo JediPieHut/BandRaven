@@ -12,6 +12,7 @@
     "lint": "eslint src/**/*.ts",
     "lint:fix": "eslint src/**/*.ts --fix",
     "test:player-dock": "node --test tests/playerDock.regression.test.mjs",
+    "test:release-cards": "node --test tests/releaseCards.regression.test.mjs",
     "test:launch-readiness": "npm run build && node --test tests/launchReadiness.test.mjs",
     "test:release-search": "npm run build && node --test tests/releaseSearch.regression.test.mjs",
     "benchmark:matching": "npm run build && node scripts/benchmark-matching.mjs"

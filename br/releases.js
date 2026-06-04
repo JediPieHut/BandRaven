@@ -272,24 +272,76 @@
     }).join("");
   }
 
+  function releaseArtistName(rel) {
+    return rel.artistName || rel.artist_name || "";
+  }
+
+  function releaseArtistId(rel) {
+    return rel.artistId || rel.artist_id || "";
+  }
+
+  function releaseDateValue(rel) {
+    return rel.releaseDate || rel.release_date || "";
+  }
+
+  function releaseTypeValue(rel) {
+    return rel.releaseType || rel.release_type || "Album";
+  }
+
+  function isReleasePurchased(rel) {
+    var artist = releaseArtistName(rel);
+    var title = rel.title || "";
+    return state.purchase.some(function(p) {
+      if (p.releaseId && rel.id && String(p.releaseId) === String(rel.id)) return true;
+      return normName(p.artist || p.artistName || "") === normName(artist) &&
+        normReleaseTitle(p.title || "") === normReleaseTitle(title);
+    });
+  }
+
+  function purchasePayload(rel) {
+    var links = releaseLinks(rel);
+    return {
+      releaseId: rel.id || null,
+      artistName: releaseArtistName(rel),
+      title: rel.title,
+      coverUrl: rel.coverUrl || rel.cover_url || null,
+      label: rel.label || null,
+      genre: rel.genre || null,
+      releaseDate: releaseDateValue(rel) || null,
+      bandcampUrl: links.bandcamp || null,
+      discogsUrl: links.discogs || null,
+    };
+  }
+
+  function findReleaseById(id) {
+    return liveReleases.concat(liveLabelReleases || []).find(function(r) { return String(r.id || "") === String(id || ""); }) || null;
+  }
+
   /* ── card ────────────────────────────────────── */
   function cardHTML(rel, idx) {
-    var date = rel.releaseDate || rel.release_date || "";
-    var type = rel.releaseType || rel.release_type || "Album";
-    var artist = rel.artistName || rel.artist_name || "";
+    var date = releaseDateValue(rel);
+    var type = releaseTypeValue(rel);
+    var artist = releaseArtistName(rel);
+    var artistId = releaseArtistId(rel);
     var label = rel.label || "";
     var isNew = rel.isNew && !state.dismissed.has(rel.id);
+    var isQueued = state.queue.has(rel.id);
+    var isPurchased = isReleasePurchased(rel);
     var showLabel = label && label.toLowerCase() !== artist.toLowerCase();
-    return '<div class="rel-card' + (isNew ? " rel-card-new" : "") + '" data-id="' + rel.id + '" style="animation-delay:' + ((idx % 5) * 40) + 'ms">' +
+    var meta = [date, type].filter(Boolean).join(" \u00b7 ");
+    return '<div class="rel-card' + (isNew ? " rel-card-new" : "") + '" data-id="' + esc(rel.id) + '" data-artist-id="' + esc(artistId) + '" data-artist-name="' + esc(artist) + '" style="animation-delay:' + ((idx % 5) * 40) + 'ms">' +
       artHTML(rel) +
-      (isNew ? '<span class="rel-new"></span>' : '') +
-      '<div class="rel-acts"><button class="rel-act rel-del" title="Dismiss release">' + (IC.x || "\u00d7") + '</button></div>' +
+      (isNew ? '<span class="rel-new mono">New</span>' : '') +
+      '<div class="rel-acts" aria-label="Release actions">' +
+        '<button type="button" class="rel-act rel-del" title="Delete release" aria-label="Delete release">' + (IC.trash || IC.x || "\u00d7") + '</button>' +
+        '<button type="button" class="rel-act rel-queue' + (isQueued ? ' on' : '') + '" title="' + (isQueued ? 'Remove from playlist queue' : 'Add release to playlist queue') + '" aria-label="' + (isQueued ? 'Remove from playlist queue' : 'Add release to playlist queue') + '">' + (IC.queue || IC.plus) + '</button>' +
+        '<button type="button" class="rel-act rel-buy' + (isPurchased ? ' on' : '') + '" title="' + (isPurchased ? 'In purchase list' : 'Add release to purchase list') + '" aria-label="' + (isPurchased ? 'In purchase list' : 'Add release to purchase list') + '">' + (IC.cart || IC.purchase || IC.plus) + '</button>' +
+        '<button type="button" class="rel-act rel-unfollow" title="Unfollow artist and delete artist releases" aria-label="Unfollow artist and delete all releases from this artist">' + (IC.userX || IC.user || IC.trash) + '</button>' +
+      '</div>' +
       '<div class="rel-srcs">' + sourceBadge(rel) + '</div>' +
-      '<div class="rel-strip"><div class="a mono">' + esc(artist) + ' \u00b7 <span>' + esc(rel.title) + '</span></div>' +
-        (showLabel ? '<div class="l mono">' + esc(label) + '</div>' : '') +
-        '<div class="d">' + date + (type ? ' \u00b7 ' + type : '') + '</div></div>' +
       '<div class="rel-cap"><div class="a mono">' + esc(artist) + ' \u00b7 <span>' + esc(rel.title) + '</span></div>' +
         (showLabel ? '<div class="l mono">' + esc(label) + '</div>' : '') +
+        (meta ? '<div class="d mono">' + esc(meta) + '</div>' : '') +
       '</div>' +
     '</div>';
   }
@@ -921,6 +973,166 @@
     if (btn) btn.onclick = function() { BR.showUpgradeModal && BR.showUpgradeModal("releases"); };
   }
 
+  function updateCardActionState(card, rel) {
+    if (!card || !rel) return;
+    var q = card.querySelector(".rel-queue");
+    var queued = state.queue.has(rel.id);
+    if (q) {
+      q.classList.toggle("on", queued);
+      q.title = queued ? "Remove from playlist queue" : "Add release to playlist queue";
+      q.setAttribute("aria-label", q.title);
+    }
+    var b = card.querySelector(".rel-buy");
+    var purchased = isReleasePurchased(rel);
+    if (b) {
+      b.classList.toggle("on", purchased);
+      b.title = purchased ? "In purchase list" : "Add release to purchase list";
+      b.setAttribute("aria-label", b.title);
+    }
+  }
+
+  function toggleQueueFromCard(rel, card) {
+    if (!rel || !rel.id) return;
+    if (state.queue.has(rel.id)) {
+      state.queue.delete(rel.id);
+      BR.toast("Playlist queue", (rel.title || "Release") + " removed", "");
+    } else {
+      state.queue.add(rel.id);
+      BR.toast("Playlist queue", (rel.title || "Release") + " added", "ok");
+    }
+    BR.persist();
+    updateCardActionState(card, rel);
+  }
+
+  function addReleaseToPurchase(rel, btn, done) {
+    if (!rel || !rel.title) return Promise.resolve(null);
+    if (isReleasePurchased(rel)) {
+      BR.toast("Already added", (rel.title || "Release") + " is in your buy list", "");
+      if (done) done(null);
+      return Promise.resolve(null);
+    }
+    var sub = (BR.state.user && BR.state.user.subscriptionStatus) || (BR.state._profile && BR.state._profile.subscriptionStatus) || "free";
+    if (sub === "free" && BR.state.purchase.length >= 10) {
+      BR.showUpgradeModal && BR.showUpgradeModal("purchase");
+      if (done) done(null);
+      return Promise.resolve(null);
+    }
+    var cv = DATA.cover ? DATA.cover(releaseArtistName(rel) + rel.title + (rel.id || "")) : { bg: "var(--surface-2)", motif: "" };
+    if (btn) btn.disabled = true;
+    return window.API.addPurchaseItem(purchasePayload(rel)).then(function(res) {
+      if (btn) btn.disabled = false;
+      if (res && (res.error === "free_limit_reached" || res.error === "purchase_limit_reached")) {
+        BR.showUpgradeModal && BR.showUpgradeModal("purchase");
+        if (done) done(null);
+        return null;
+      }
+      if (!res || !res.ok || !res.item) {
+        BR.toast("Error", (res && res.error) || "Could not add to buy list", "err");
+        if (done) done(null);
+        return null;
+      }
+      var item = res.item;
+      item.cover = cv;
+      if (!BR.state.purchase.some(function(p) { return p.id === item.id; })) BR.state.purchase.push(item);
+      BR.persist();
+      BR.renderRail();
+      BR.toast("Buy List", (rel.title || "Release") + " added", "ok");
+      if (done) done(item);
+      return item;
+    }).catch(function() {
+      if (btn) btn.disabled = false;
+      BR.toast("Error", "Could not add to buy list", "err");
+      if (done) done(null);
+      return null;
+    });
+  }
+
+  function removeArtistCardsFromDom(artistId, artistName) {
+    var key = normName(artistName);
+    $$(".rel-card[data-id]", document).forEach(function(c) {
+      var sameId = artistId && c.dataset.artistId === artistId;
+      var sameName = key && normName(c.dataset.artistName || "") === key;
+      if (sameId || sameName) c.remove();
+    });
+    updateLabelReleaseCount();
+  }
+
+  function updateLabelReleaseCount() {
+    var ct = document.querySelector("#labelsGrid .lbl-detail-header .ct");
+    if (!ct) return;
+    ct.textContent = liveLabelReleases.length + ' release' + (liveLabelReleases.length === 1 ? '' : 's');
+  }
+
+  function showUnfollowArtistConfirm(rel) {
+    var artistId = releaseArtistId(rel);
+    var artistName = releaseArtistName(rel);
+    if (!artistId) {
+      BR.toast("Artist link missing", "Open the release detail to manage this artist.", "warn");
+      return;
+    }
+    var count = liveReleases.concat(liveLabelReleases || []).filter(function(r) {
+      return releaseArtistId(r) === artistId || normName(releaseArtistName(r)) === normName(artistName);
+    }).length;
+    var overlay = document.createElement("div");
+    overlay.className = "rel-confirm-backdrop";
+    overlay.innerHTML =
+      '<div class="rel-confirm" role="dialog" aria-modal="true" aria-labelledby="relConfirmTitle">' +
+        '<button type="button" class="rel-confirm-x" aria-label="Cancel">' + (IC.x || "\u00d7") + '</button>' +
+        '<p class="eyebrow">Danger zone</p>' +
+        '<h2 id="relConfirmTitle">Unfollow ' + esc(artistName || "artist") + '?</h2>' +
+        '<p>This removes the artist from your library and deletes ' + count + ' visible release' + (count === 1 ? '' : 's') + ' by this artist from BandRaven.</p>' +
+        '<div class="rel-confirm-actions">' +
+          '<button type="button" class="btn btn-sm btn-ghost" id="relConfirmCancel">Cancel</button>' +
+          '<button type="button" class="btn btn-sm btn-danger" id="relConfirmDelete">' + (IC.trash || "") + ' Unfollow and delete</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+    requestAnimationFrame(function() { overlay.classList.add("show"); });
+    function close() {
+      overlay.classList.remove("show");
+      setTimeout(function() { overlay.remove(); }, 180);
+    }
+    overlay.onclick = function(e) { if (e.target === overlay) close(); };
+    overlay.querySelector(".rel-confirm-x").onclick = close;
+    overlay.querySelector("#relConfirmCancel").onclick = close;
+    overlay.querySelector("#relConfirmDelete").onclick = function() {
+      var btn = overlay.querySelector("#relConfirmDelete");
+      btn.disabled = true;
+      btn.innerHTML = (IC.sync || "") + " Deleting...";
+      window.API.deleteArtistReleases(artistId).then(function() {
+        return window.API.deleteArtists([artistId]);
+      }).then(function() {
+        var removeKey = normName(artistName);
+        var removedIds = [];
+        liveReleases = liveReleases.filter(function(r) {
+          var remove = releaseArtistId(r) === artistId || normName(releaseArtistName(r)) === removeKey;
+          if (remove && r.id) removedIds.push(r.id);
+          return !remove;
+        });
+        liveLabelReleases = (liveLabelReleases || []).filter(function(r) {
+          var remove = releaseArtistId(r) === artistId || normName(releaseArtistName(r)) === removeKey;
+          if (remove && r.id) removedIds.push(r.id);
+          return !remove;
+        });
+        removedIds.forEach(function(id) { state.queue.delete(id); });
+        state.libArtists = state.libArtists.filter(function(a) { return a.id !== artistId; });
+        state.liveReleaseCount = liveReleases.length;
+        BR.persist();
+        BR.renderRail();
+        close();
+        var scope = activeReleaseNode(document);
+        if ((state.relTab || "artists") === "artists") renderGrid(scope);
+        else removeArtistCardsFromDom(artistId, artistName);
+        BR.toast("Artist removed", (artistName || "Artist") + " and their releases were removed", "ok");
+        refreshArtistsFromAPI().catch(function() {});
+      }).catch(function() {
+        btn.disabled = false;
+        btn.innerHTML = (IC.trash || "") + " Unfollow and delete";
+        BR.toast("Could not delete artist", "Try again from the Library page.", "err");
+      });
+    };
+  }
+
   function animateCards(scope) {
     if (BR.prefersReduced && BR.prefersReduced()) { $$(".rel-card", scope || document).forEach(function(c) { c.classList.add("in"); }); return; }
     $$(".rel-card", scope || document).forEach(function(c) { requestAnimationFrame(function() { c.classList.add("in"); }); });
@@ -932,11 +1144,27 @@
         if (e.target.closest(".rel-act")) return;
         openDetail(card.dataset.id);
       };
-      // Delete / dismiss button on card
+      var rel = findReleaseById(card.dataset.id);
+      if (!rel) return;
       var delBtn = card.querySelector(".rel-del");
       if (delBtn) delBtn.onclick = function(e) {
         e.stopPropagation();
         dismissCard(card.dataset.id, card);
+      };
+      var queueBtn = card.querySelector(".rel-queue");
+      if (queueBtn) queueBtn.onclick = function(e) {
+        e.stopPropagation();
+        toggleQueueFromCard(rel, card);
+      };
+      var buyBtn = card.querySelector(".rel-buy");
+      if (buyBtn) buyBtn.onclick = function(e) {
+        e.stopPropagation();
+        addReleaseToPurchase(rel, buyBtn, function() { updateCardActionState(card, rel); });
+      };
+      var unfollowBtn = card.querySelector(".rel-unfollow");
+      if (unfollowBtn) unfollowBtn.onclick = function(e) {
+        e.stopPropagation();
+        showUnfollowArtistConfirm(rel);
       };
     });
   }
@@ -944,11 +1172,13 @@
   function dismissCard(id, card) {
     if (!id) return;
     state.dismissed.add(id);
+    state.queue.delete(id);
     BR.persist();
     window.API.dismissRelease(id).catch(function() {});
     // Also remove from liveReleases so it doesn't come back on renderGrid
     liveReleases = liveReleases.filter(function(r) { return r.id !== id; });
-      state.liveReleaseCount = liveReleases.length;
+    liveLabelReleases = (liveLabelReleases || []).filter(function(r) { return r.id !== id; });
+    state.liveReleaseCount = liveReleases.length;
     if (card) {
       // Find the preceding month separator so we can clean it up if the section empties
       var sep = null;
@@ -968,6 +1198,7 @@
           }
           if (!hasCards) sep.remove();
         }
+        updateLabelReleaseCount();
         var cnt = document.querySelector("#relCount");
         if (cnt) cnt.textContent = liveReleases.length;
       }, 200);
@@ -1244,7 +1475,7 @@
     var date = rel.releaseDate || rel.release_date || "";
 
     /* ── action buttons ──────────────────────── */
-    var isPurchased = BR.state.purchase.some(function(p) { return p.artist === (rel.artistName || rel.artist_name) && p.title === rel.title; });
+    var isPurchased = isReleasePurchased(rel);
     var isQueued = BR.state.queue.has(rel.id);
 
     var actionHTML = '<div class="sheet-actions">' +
@@ -1398,50 +1629,11 @@
     // Add to purchase list
     var purchaseBtn = document.getElementById("sheetAddPurchase");
     if (purchaseBtn) purchaseBtn.onclick = function() {
-      var already = BR.state.purchase.some(function(p) { return p.artist === (rel.artistName || rel.artist_name) && p.title === rel.title; });
-      if (already) {
-        BR.toast("Already added", esc(rel.title) + " is in your buy list", "");
-        return;
-      }
-      var sub = (BR.state.user && BR.state.user.subscriptionStatus) || (BR.state._profile && BR.state._profile.subscriptionStatus) || "free";
-      if (sub === "free" && BR.state.purchase.length >= 10) {
-        BR.showUpgradeModal && BR.showUpgradeModal("purchase");
-        return;
-      }
-      var cv = DATA.cover ? DATA.cover((rel.artistName || rel.artist_name) + rel.title + (rel.id || "")) : { bg: "var(--surface-2)", motif: "" };
-      purchaseBtn.disabled = true;
-      window.API.addPurchaseItem({
-        releaseId: rel.id || null,
-        artistName: rel.artistName || rel.artist_name || "",
-        title: rel.title,
-        coverUrl: rel.coverUrl || null,
-        label: rel.label || null,
-        genre: rel.genre || null,
-        releaseDate: rel.releaseDate || rel.release_date || null,
-        bandcampUrl: links.bandcamp || null,
-        discogsUrl: links.discogs || null,
-      }).then(function(res) {
-        purchaseBtn.disabled = false;
-        if (res && (res.error === "free_limit_reached" || res.error === "purchase_limit_reached")) {
-          BR.showUpgradeModal && BR.showUpgradeModal("purchase");
-          return;
-        }
-        if (!res || !res.ok || !res.item) {
-          BR.toast("Error", (res && res.error) || "Could not add to buy list", "err");
-          return;
-        }
-        var item = res.item;
-        item.cover = cv;
-        if (!BR.state.purchase.some(function(p) { return p.id === item.id; })) BR.state.purchase.push(item);
-        BR.persist();
-        BR.toast("Buy List", esc(rel.title) + " added", "ok");
+      addReleaseToPurchase(rel, purchaseBtn, function(item) {
+        if (!item) return;
         purchaseBtn.classList.add("on");
         var span = purchaseBtn.querySelector("span");
         if (span) span.textContent = "In Buy List";
-        BR.renderRail();
-      }).catch(function() {
-        purchaseBtn.disabled = false;
-        BR.toast("Error", "Could not add to buy list", "err");
       });
     };
 
