@@ -13,6 +13,7 @@
     "lint:fix": "eslint src/**/*.ts --fix",
     "test:library-toolbar": "node --test tests/libraryToolbar.regression.test.mjs",
     "test:player-dock": "node --test tests/playerDock.regression.test.mjs",
+    "test:purchase-list": "node --test tests/purchaseList.regression.test.mjs",
     "test:release-cards": "node --test tests/releaseCards.regression.test.mjs",
     "test:launch-readiness": "npm run build && node --test tests/launchReadiness.test.mjs",
     "test:release-search": "npm run build && node --test tests/releaseSearch.regression.test.mjs",

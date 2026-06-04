@@ -83,20 +83,30 @@ function compactNormalizedName(s: string): string {
   return normalizedName(s).replace(/\s+/g, "");
 }
 
-function purchaseItemPayload(row: typeof purchaseItems.$inferSelect) {
+function purchaseItemPayload(row: typeof purchaseItems.$inferSelect, rel?: Partial<ReleaseRow> | null) {
+  const links = (rel?.deepLinks as Record<string, string> | null) || {};
   return {
     id: row.id,
     releaseId: row.releaseId,
     artist: row.artistName,
     artistName: row.artistName,
     title: row.title,
-    art: row.coverUrl || null,
-    coverUrl: row.coverUrl || null,
-    label: row.label || null,
-    genre: row.genre || null,
-    releaseDate: row.releaseDate || null,
-    bandcampUrl: row.bandcampUrl || null,
-    discogsUrl: row.discogsUrl || null,
+    art: row.coverUrl || rel?.coverUrl || null,
+    coverUrl: row.coverUrl || rel?.coverUrl || null,
+    label: row.label || rel?.label || null,
+    genre: row.genre || rel?.genre || null,
+    releaseDate: row.releaseDate || rel?.releaseDate || null,
+    releaseType: rel?.releaseType || null,
+    source: rel?.source || null,
+    bandcampUrl: row.bandcampUrl || links.bandcamp || null,
+    discogsUrl: row.discogsUrl || links.discogs || null,
+    beatportUrl: links.beatport || null,
+    appleMusicUrl: links.apple_music || null,
+    deepLinks: {
+      ...links,
+      ...(row.bandcampUrl ? { bandcamp: row.bandcampUrl } : {}),
+      ...(row.discogsUrl ? { discogs: row.discogsUrl } : {}),
+    },
     lane: "buy",
   };
 }
@@ -637,7 +647,24 @@ library.get("/library/purchase", async (c) => {
   const items = await db.select().from(purchaseItems)
     .where(eq(purchaseItems.userId, userId))
     .orderBy(desc(purchaseItems.createdAt));
-  return c.json({ items: items.map(purchaseItemPayload) });
+  const releaseIds = items
+    .map((item) => item.releaseId)
+    .filter((id): id is string => Boolean(id));
+  const releaseRows = releaseIds.length
+    ? await db.select({
+        id: releases.id,
+        coverUrl: releases.coverUrl,
+        label: releases.label,
+        genre: releases.genre,
+        releaseDate: releases.releaseDate,
+        releaseType: releases.releaseType,
+        source: releases.source,
+        deepLinks: releases.deepLinks,
+      }).from(releases)
+        .where(and(eq(releases.userId, userId), inArray(releases.id, releaseIds)))
+    : [];
+  const releasesById = new Map(releaseRows.map((row) => [row.id, row]));
+  return c.json({ items: items.map((item) => purchaseItemPayload(item, item.releaseId ? releasesById.get(item.releaseId) : null)) });
 });
 
 library.post("/library/purchase", zValidator("json", purchaseItemSchema), async (c) => {
