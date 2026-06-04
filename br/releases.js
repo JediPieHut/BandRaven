@@ -208,7 +208,8 @@
     var inp = node && node.querySelector("#relSearch");
     if (!btn || !inp) return;
     var tab = state.relTab || "artists";
-    btn.innerHTML = IC.plus + '<span>Add to Library</span>';
+    btn.innerHTML = IC.plus + '<span>' + (tab === "labels" ? "Add label" : "Add artist") + '</span>';
+    btn.title = tab === "labels" ? "Add search text as a label" : "Add search text as an artist";
     btn.hidden = !inp.value.trim();
   }
 
@@ -332,11 +333,17 @@
     return '<div class="rel-card' + (isNew ? " rel-card-new" : "") + '" data-id="' + esc(rel.id) + '" data-artist-id="' + esc(artistId) + '" data-artist-name="' + esc(artist) + '" style="animation-delay:' + ((idx % 5) * 40) + 'ms">' +
       artHTML(rel) +
       (isNew ? '<span class="rel-new mono">New</span>' : '') +
-      '<div class="rel-acts" aria-label="Release actions">' +
-        '<button type="button" class="rel-act rel-del" title="Delete release" aria-label="Delete release">' + (IC.trash || IC.x || "\u00d7") + '</button>' +
-        '<button type="button" class="rel-act rel-queue' + (isQueued ? ' on' : '') + '" title="' + (isQueued ? 'Remove from playlist queue' : 'Add release to playlist queue') + '" aria-label="' + (isQueued ? 'Remove from playlist queue' : 'Add release to playlist queue') + '">' + (IC.queue || IC.plus) + '</button>' +
-        '<button type="button" class="rel-act rel-buy' + (isPurchased ? ' on' : '') + '" title="' + (isPurchased ? 'In purchase list' : 'Add release to purchase list') + '" aria-label="' + (isPurchased ? 'In purchase list' : 'Add release to purchase list') + '">' + (IC.cart || IC.purchase || IC.plus) + '</button>' +
-        '<button type="button" class="rel-act rel-unfollow" title="Unfollow artist and delete artist releases" aria-label="Unfollow artist and delete all releases from this artist">' + (IC.userX || IC.user || IC.trash) + '</button>' +
+      '<div class="rel-danger-actions" aria-label="Remove actions">' +
+        '<button type="button" class="rel-act rel-del" title="Delete release" aria-label="Delete release" data-tip="Delete release">' + (IC.trash || IC.x || "\u00d7") + '</button>' +
+        '<button type="button" class="rel-act rel-unfollow" title="Unfollow artist and delete artist releases" aria-label="Unfollow artist and delete all releases from this artist" data-tip="Unfollow artist">' + (IC.userX || IC.user || IC.trash) + '</button>' +
+      '</div>' +
+      '<div class="rel-save-actions" aria-label="Save release actions">' +
+        '<button type="button" class="rel-card-action rel-queue' + (isQueued ? ' on' : '') + '" title="' + (isQueued ? 'Remove from playlist queue' : 'Add release to playlist queue') + '" aria-label="' + (isQueued ? 'Remove from playlist queue' : 'Add release to playlist queue') + '">' +
+          '<span class="rel-action-ico">' + (IC.queue || IC.plus) + '</span><span class="rel-action-label">' + (isQueued ? 'Queued' : 'Playlist') + '</span>' +
+        '</button>' +
+        '<button type="button" class="rel-card-action rel-buy' + (isPurchased ? ' on' : '') + '" title="' + (isPurchased ? 'In purchase list' : 'Add release to purchase list') + '" aria-label="' + (isPurchased ? 'In purchase list' : 'Add release to purchase list') + '">' +
+          '<span class="rel-action-ico">' + (IC.card || IC.cart || IC.purchase || IC.plus) + '</span><span class="rel-action-label">' + (isPurchased ? 'In buy list' : 'Buy list') + '</span>' +
+        '</button>' +
       '</div>' +
       '<div class="rel-srcs">' + sourceBadge(rel) + '</div>' +
       '<div class="rel-cap"><div class="a mono">' + esc(artist) + ' \u00b7 <span>' + esc(rel.title) + '</span></div>' +
@@ -688,12 +695,16 @@
                 '<span class="pill' + (tab === "labels" ? ' active' : '') + '" data-rel-tab="labels">Labels</span>' +
               '</div>' +
               '<div class="rel-header-sep"></div>' +
-              '<div class="rel-header-search">' +
+              '<div class="rel-header-search-wrap">' +
+                '<div class="search rel-header-search">' +
                 '<span>' + IC.search + '</span>' +
-                '<input class="input" id="relSearch" placeholder="Search / Add to catalog..." aria-label="Search releases or add to catalog" />' +
+                '<input class="input" id="relSearch" placeholder="Search or add artist / label" aria-label="Search releases or add to catalog" autocomplete="off" />' +
+                '<kbd>/</kbd>' +
+                '</div>' +
+                '<button class="btn btn-sm btn-ghost rel-add-from-search" id="relAddFromSearch" hidden></button>' +
               '</div>' +
             '</div>' +
-            '<div class="rel-header-right"><button class="btn btn-sm btn-ghost rel-add-from-search" id="relAddFromSearch" hidden></button>' +
+            '<div class="rel-header-right">' +
               '<button class="btn btn-primary btn-sm" id="relSyncBtn">' +
                 '<span class="sync-ico" style="display:inline-grid;place-items:center;width:16px;height:16px">' + IC.sync + '</span>' +
                 '<span class="sync-label">Check for new music</span>' +
@@ -981,6 +992,8 @@
       q.classList.toggle("on", queued);
       q.title = queued ? "Remove from playlist queue" : "Add release to playlist queue";
       q.setAttribute("aria-label", q.title);
+      var qLabel = q.querySelector(".rel-action-label");
+      if (qLabel) qLabel.textContent = queued ? "Queued" : "Playlist";
     }
     var b = card.querySelector(".rel-buy");
     var purchased = isReleasePurchased(rel);
@@ -988,6 +1001,8 @@
       b.classList.toggle("on", purchased);
       b.title = purchased ? "In purchase list" : "Add release to purchase list";
       b.setAttribute("aria-label", b.title);
+      var bLabel = b.querySelector(".rel-action-label");
+      if (bLabel) bLabel.textContent = purchased ? "In buy list" : "Buy list";
     }
   }
 
@@ -1141,7 +1156,7 @@
   function bindGrid(node) {
     $$(".rel-card", node).forEach(function(card) {
       card.onclick = function(e) {
-        if (e.target.closest(".rel-act")) return;
+        if (e.target.closest(".rel-act") || e.target.closest(".rel-card-action")) return;
         openDetail(card.dataset.id);
       };
       var rel = findReleaseById(card.dataset.id);

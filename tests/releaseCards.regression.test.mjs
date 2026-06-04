@@ -14,6 +14,21 @@ test("release thumbnail cards expose the expected actions", () => {
   });
 });
 
+test("release thumbnail actions separate save and destructive controls", () => {
+  assert.ok(releasesSource.includes("rel-save-actions"), "playlist and buy list controls are grouped together");
+  assert.ok(releasesSource.includes("rel-danger-actions"), "delete and unfollow controls are grouped separately");
+  assert.ok(releasesSource.includes("Playlist"), "playlist action has visible text");
+  assert.ok(releasesSource.includes("Buy list"), "purchase action has visible text");
+  assert.equal(releasesSource.includes("rel-acts"), false, "old ambiguous icon grid is not rendered");
+});
+
+test("release header search matches the shared search/add pattern", () => {
+  assert.ok(releasesSource.includes('class="search rel-header-search"'), "release search uses shared search styling");
+  assert.ok(releasesSource.includes("rel-header-search-wrap"), "search and add action are grouped inline");
+  assert.ok(screensSource.includes(".rel-header-search-wrap"), "search group has layout styles");
+  assert.ok(screensSource.includes("flex: 1 1 420px"), "release search can grow across the header");
+});
+
 test("release cards no longer render duplicate hover metadata strips", () => {
   assert.equal(releasesSource.includes("rel-strip"), false);
   assert.equal(screensSource.includes(".rel-strip"), false);
