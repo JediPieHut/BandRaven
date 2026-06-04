@@ -11,6 +11,7 @@
     "db:push": "drizzle-kit push",
     "lint": "eslint src/**/*.ts",
     "lint:fix": "eslint src/**/*.ts --fix",
+    "test:library-toolbar": "node --test tests/libraryToolbar.regression.test.mjs",
     "test:player-dock": "node --test tests/playerDock.regression.test.mjs",
     "test:release-cards": "node --test tests/releaseCards.regression.test.mjs",
     "test:launch-readiness": "npm run build && node --test tests/launchReadiness.test.mjs",

@@ -1328,9 +1328,42 @@ body.dock-expanded .sheet-footer { padding-bottom: 360px; }
   align-items: center;
   gap: var(--s2);
   flex-wrap: wrap;
+  min-width: 0;
 }
 
-.lib-toolbar-search { width: 220px; }
+.lib-toolbar-left { flex: 1 1 560px; }
+.lib-toolbar-right { justify-content: flex-end; margin-left: auto; }
+
+.lib-add-search {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex: 1 1 460px;
+  min-width: 0;
+}
+
+.lib-toolbar-search {
+  width: min(420px, 100%);
+  flex: 1 1 280px;
+}
+
+.lib-inline-add {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: var(--s6);
+}
+
+.lib-inline-add[hidden] { display: none; }
+
+.lib-add-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  white-space: nowrap;
+}
+
+.lib-add-inline-btn[hidden] { display: none; }
 .lib-attention-toggle.is-active {
   background: var(--accent-soft);
   border-color: var(--accent-line);
@@ -1371,19 +1404,16 @@ body.dock-expanded .sheet-footer { padding-bottom: 360px; }
 
 .lib-upload-wrap {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: var(--s2);
 }
 
-.lib-upload-btn { cursor: pointer; }
-
-.lib-upload-hint {
-  font-size: 9px;
-  font-family: var(--mono);
-  color: var(--text-4);
-  letter-spacing: 0.04em;
-  white-space: nowrap;
+.lib-upload-btn,
+#libSyncIdentities {
+  cursor: pointer;
+  min-height: var(--s6);
+  display: inline-flex;
+  align-items: center;
 }
 
 .lib-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s6); align-items: start; }
@@ -1393,14 +1423,6 @@ body.dock-expanded .sheet-footer { padding-bottom: 360px; }
 .lib-col-head h2 { font-size: 16px; font-weight: 600; }
 .lib-col-head .ct { font-family: var(--mono); font-size: 11px; color: var(--text-4); }
 .lib-sort-btn { font-family: var(--mono); font-size: 11px; padding-inline: var(--s2); }
-
-.lib-add { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s2); }
-.lib-add-btn { width: 32px; height: 32px; flex: 0 0 32px; border-radius: var(--r-sm); border: 1px dashed var(--line-3); background: transparent; color: var(--text-3); cursor: pointer; display: grid; place-items: center; transition: all 160ms var(--ease); }
-.lib-add-btn:hover { color: var(--accent); border-color: var(--accent-line); }
-.lib-add-input { flex: 1 1 auto; min-width: 0; overflow: hidden; max-width: 0; opacity: 0; transition: max-width 240ms var(--ease), opacity 200ms var(--ease); }
-.lib-add.open .lib-add-input { max-width: 100%; opacity: 1; }
-.lib-add.open .lib-add-btn { color: var(--accent); border-color: var(--accent-line); border-style: solid; }
-.lib-add-input .input { width: 100%; height: 32px; font-size: 12px; }
 
 .lib-empty-state {
   padding: var(--s6) var(--s5);
@@ -1494,6 +1516,19 @@ body.dock-expanded .sheet-footer { padding-bottom: 360px; }
   .lib-toolbar-right {
     width: 100%;
   }
+  .lib-toolbar-right { justify-content: flex-start; }
+  .lib-add-search {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .lib-inline-add {
+    width: 100%;
+  }
+  .lib-inline-add .btn {
+    flex: 1 1 0;
+    justify-content: center;
+  }
   .lib-toolbar-left .search {
     flex: 1;
     width: auto;
@@ -1503,8 +1538,6 @@ body.dock-expanded .sheet-footer { padding-bottom: 360px; }
 
 @media (prefers-reduced-motion: reduce) {
   .bulkbar,
-  .lib-add-btn,
-  .lib-add-input,
   .lib-prog-fill {
     transition: none;
   }
