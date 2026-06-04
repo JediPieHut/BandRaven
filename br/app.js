@@ -338,6 +338,7 @@ window.BR = (function () {
 
     show: function () {
       var e = this.els(); if (!e.dock) return;
+      e.dock.classList.remove("sheet-hidden");
       e.dock.classList.add("show"); e.dock.setAttribute("aria-hidden", "false");
     },
 
