@@ -34,6 +34,17 @@ test("release cards no longer render duplicate hover metadata strips", () => {
   assert.equal(screensSource.includes(".rel-strip"), false);
 });
 
+test("label thumbnails show feedback before release requests resolve", () => {
+  const loadingIndex = releasesSource.indexOf("renderLabelDetailLoading(label, node)");
+  const requestIndex = releasesSource.indexOf("window.API.getLabelReleases(labelId)");
+  assert.ok(loadingIndex > -1, "label detail loading state is rendered");
+  assert.ok(requestIndex > -1, "label releases are requested");
+  assert.ok(loadingIndex < requestIndex, "loading state appears before the API request resolves");
+  assert.equal(releasesSource.includes("Promise.all([\n      window.API.getLabelReleases(labelId)"), false, "release loading is not blocked on label metadata refresh");
+  assert.ok(releasesSource.includes("lbl-card-loading"), "clicked label card gets a busy state");
+  assert.ok(screensSource.includes(".lbl-loading-card"), "loading detail has visible placeholder styles");
+});
+
 test("artist-wide delete removes releases before unfollowing the artist", () => {
   const releaseDeleteIndex = releasesSource.indexOf("window.API.deleteArtistReleases(artistId)");
   const artistDeleteIndex = releasesSource.indexOf("window.API.deleteArtists([artistId])");

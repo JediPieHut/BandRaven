@@ -885,8 +885,65 @@
 
 /* label cards in releases labels tab */
 .lbl-card { cursor: pointer; }
-.lbl-card:hover { border-color: var(--accent-line); }
+.lbl-card:hover,
+.lbl-card-loading { border-color: var(--accent-line); }
+.lbl-card-loading {
+  background: var(--surface-2);
+  box-shadow: 0 0 0 2px var(--accent-ring);
+}
+.lbl-art {
+  display: grid;
+  place-items: center;
+  background: var(--surface-3);
+}
+.lbl-art-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lbl-art-fallback {
+  color: var(--text-4);
+}
+.lbl-art-fallback svg {
+  width: var(--s5);
+  height: var(--s5);
+  opacity: 0.7;
+}
 .lbl-card .rel-cap { text-align: center; }
+.lbl-card-cap { padding: var(--s3); }
+.lbl-card-name { text-align: center; }
+.lbl-detail-header h2 {
+  font-size: 20px;
+  font-weight: 600;
+}
+.lbl-detail-header .ct { color: var(--text-4); }
+.lbl-empty {
+  text-align: center;
+  padding: var(--s6) var(--s5);
+  color: var(--text-4);
+}
+.lbl-empty p + p {
+  margin-top: var(--s2);
+  font-size: 12px;
+}
+.lbl-loading-card {
+  cursor: default;
+  pointer-events: none;
+  background: var(--surface);
+}
+.lbl-loading-card .rel-art,
+.lbl-loading-line {
+  background: var(--surface-2);
+}
+.lbl-loading-line {
+  width: 78%;
+  height: 11px;
+  border-radius: var(--r-xs);
+}
+.lbl-loading-line.short {
+  width: 48%;
+  margin-top: var(--s2);
+}
 .lbl-sync-btn { font-size: 11px; min-height: 28px; }
 .lbl-refresh-btn { margin-left: auto; }
 .lbl-sync-btn.lbl-sync-progress {

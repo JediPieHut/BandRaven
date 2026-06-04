@@ -433,11 +433,11 @@
     var html = '<div class="rel-grid">';
     liveLabels.forEach(function(l, i) {
       html += '<div class="rel-card lbl-card" data-label-id="' + esc(l.id) + '" style="animation-delay:' + (i % 5 * 40) + 'ms">' +
-        '<div class="rel-art" style="display:grid;place-items:center;background:var(--surface-3)">' +
-          (l.matchedArtwork ? '<img src="' + esc(l.matchedArtwork) + '" alt="" style="width:100%;height:100%;object-fit:cover" />' : '<span style="font-size:32px;opacity:0.3">' + IC.library + '</span>') +
+        '<div class="rel-art lbl-art">' +
+          (l.matchedArtwork ? '<img class="lbl-art-img" src="' + esc(l.matchedArtwork) + '" alt="" />' : '<span class="lbl-art-fallback">' + IC.library + '</span>') +
         '</div>' +
-        '<div class="rel-cap" style="padding:12px">' +
-          '<div class="a" style="text-align:center">' + esc(l.matchedName || l.name) + '</div>' +
+        '<div class="rel-cap lbl-card-cap">' +
+          '<div class="a lbl-card-name">' + esc(l.matchedName || l.name) + '</div>' +
         '</div>' +
       '</div>';
     });
@@ -449,9 +449,16 @@
       card.onclick = function() {
         var lid = card.dataset.labelId;
         if (!lid) return;
+        card.classList.add("lbl-card-loading");
+        card.setAttribute("aria-busy", "true");
         openLabelDetail(lid, node);
       };
     });
+  }
+
+  function showLabelsOverview(node) {
+    selectedLabelId = null;
+    renderLabelsView(node);
   }
 
   function formatLabelFetchStatus(prog) {
@@ -531,17 +538,45 @@
     selectedLabelId = labelId;
     var label = liveLabels.find(function(l) { return l.id === labelId; });
     if (!label) return;
-    Promise.all([
-      window.API.getLabelReleases(labelId),
-      window.API.getLabels()
-    ]).then(function(res) {
-      var releases = (res[0].releases || []);
-      var labels = (res[1].labels || []);
+    renderLabelDetailLoading(label, node);
+    window.API.getLabels().then(function(res) {
+      if (selectedLabelId !== labelId) return;
+      var labels = (res.labels || []);
       liveLabels = labels.map(function(l) { return { id: l.id, name: l.name, matchStatus: l.matchStatus, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork, matchedName: l.matchedName, matchedProvider: l.matchedProvider }; });
+      label = liveLabels.find(function(l) { return l.id === labelId; }) || label;
+    }).catch(function() {});
+    window.API.getLabelReleases(labelId).then(function(res) {
+      if (selectedLabelId !== labelId) return;
+      var releases = (res.releases || []);
       renderLabelReleases(label, releases, node);
     }).catch(function() {
+      if (selectedLabelId !== labelId) return;
+      showLabelsOverview(node);
       BR.toast("Error", "Could not load label releases", "err");
     });
+  }
+
+  function renderLabelDetailLoading(label, node) {
+    var grid = node.querySelector("#labelsGrid");
+    if (!grid) return;
+    var labelHeader =
+      '<div class="lbl-detail-header">' +
+        '<button class="btn btn-sm btn-ghost" id="lblBack">\u2190 All labels</button>' +
+        '<h2>' + esc(label.matchedName || label.name) + '</h2>' +
+        '<span class="ct mono">Loading releases</span>' +
+      '</div>';
+    var placeholders = '<div class="rel-grid lbl-release-grid lbl-loading-grid" aria-live="polite">';
+    for (var i = 0; i < 6; i++) {
+      placeholders +=
+        '<div class="rel-card lbl-loading-card in" aria-hidden="true">' +
+          '<div class="rel-art"></div>' +
+          '<div class="rel-cap"><div class="lbl-loading-line"></div><div class="lbl-loading-line short"></div></div>' +
+        '</div>';
+    }
+    placeholders += '</div>';
+    grid.innerHTML = labelHeader + placeholders;
+    var back = grid.querySelector("#lblBack");
+    if (back) back.onclick = function() { showLabelsOverview(node); };
   }
 
   function renderLabelReleases(label, labelReleases, node, fetchedMsg) {
@@ -563,20 +598,20 @@
     var labelHeader =
       '<div class="lbl-detail-header">' +
         '<button class="btn btn-sm btn-ghost" id="lblBack">\u2190 All labels</button>' +
-        '<h2 style="font-size:20px;font-weight:600">' + esc(label.matchedName || label.name) + '</h2>' +
-        '<span class="ct mono" style="color:var(--text-4)">' + filtered.length + ' release' + (filtered.length === 1 ? '' : 's') + '</span>' +
+        '<h2>' + esc(label.matchedName || label.name) + '</h2>' +
+        '<span class="ct mono">' + filtered.length + ' release' + (filtered.length === 1 ? '' : 's') + '</span>' +
         '<button class="btn btn-sm lbl-sync-btn lbl-refresh-btn" id="lblRefresh" data-id="' + esc(label.id) + '">' + IC.sync + ' Refresh</button>' +
       '</div>';
 
     if (!filtered.length) {
       grid.innerHTML = labelHeader +
-        '<div style="text-align:center;padding:40px 20px;color:var(--text-4)">' +
+        '<div class="lbl-empty">' +
           '<p>No synced releases yet.</p>' +
-          '<p style="font-size:12px;margin-top:6px;color:var(--text-4)">Fetch more to explore the label\u2019s catalog.</p>' +
+          '<p>Fetch more to explore the label\u2019s catalog.</p>' +
         '</div>' +
         fetchMoreBtn;
       var back = grid.querySelector("#lblBack");
-      if (back) back.onclick = function() { renderLabelsView(node); };
+      if (back) back.onclick = function() { showLabelsOverview(node); };
       bindFetchMore(label, node);
       bindLabelRefresh(label, node);
       return;
@@ -596,7 +631,7 @@
     animateCards(grid);
     bindGrid(node);
     var back = grid.querySelector("#lblBack");
-    if (back) back.onclick = function() { renderLabelsView(node); };
+    if (back) back.onclick = function() { showLabelsOverview(node); };
     bindFetchMore(label, node);
     bindLabelRefresh(label, node);
   }
