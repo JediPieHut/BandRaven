@@ -1243,7 +1243,7 @@ body.dock-expanded .sheet-footer { padding-bottom: 360px; }
 }
 
 .pdock-bar { display: flex; align-items: center; gap: var(--s3); padding: 10px; }
-#playerDock.expanded .pdock-bar { display: none; }
+#playerDock.expanded.has-embed .pdock-bar { display: none; }
 
 .pdock-art {
   flex: 0 0 44px; width: 44px; height: 44px; border-radius: var(--r-sm);

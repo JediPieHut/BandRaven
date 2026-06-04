@@ -272,7 +272,7 @@ window.BR = (function () {
       this.renderMeta();
       this.setPlaying(true);
       this.show();
-      this.setExpanded(this.openSheetId === rel.id);
+      this.setExpanded(false);
     },
 
     togglePreview: function () {
@@ -282,7 +282,7 @@ window.BR = (function () {
     },
 
     syncOpen: function (id) {
-      if (this.cur && this.cur.id === id) { this.show(); this.setExpanded(true); }
+      if (this.cur && this.cur.id === id) { this.show(); this.setExpanded(this.cur.kind === "embed"); }
     },
 
     reopen: function () { if (this.cur && BR.openReleaseDetail) BR.openReleaseDetail(this.cur.id); },

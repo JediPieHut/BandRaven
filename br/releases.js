@@ -731,7 +731,7 @@
   }
 
   /* ── persistent-dock player helpers ─────────────────────────────────────
-     The live Bandcamp/Apple <iframe> lives ONLY in the dock (#pdockEmbed),
+     The live Bandcamp <iframe> lives ONLY in the dock (#pdockEmbed),
      created via BR.player.showEmbed and never reparented (reparenting reloads
      an iframe and kills playback). Opening a card just reflects player state;
      it never stops audio. Playback changes only on explicit user action. */
@@ -741,14 +741,6 @@
       'src="https://bandcamp.com/EmbeddedPlayer/album=' + esc(bcId) +
       '/size=large/bgcol=0d0d0f/linkcol=6366f1/tracklist=true/artwork=small/transparent=true/" ' +
       'seamless></iframe>';
-  }
-
-  function appleEmbedHTML(embedUrl) {
-    return '<iframe allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" ' +
-      'frameborder="0" height="450" ' +
-      'style="width:100%;overflow:hidden;border-radius:10px" ' +
-      'sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation" ' +
-      'src="' + esc(embedUrl) + '"></iframe>';
   }
 
   // Reflect the current player in the dock for the open card, without changing playback.
@@ -1234,10 +1226,9 @@
     var discogsUrl = links.discogs || "";
     var beatportUrl = links.beatport || "";
 
-    // Player: the live embed <iframe> is NEVER created inside the sheet (the sheet's
-    // innerHTML is wiped on every openDetail, and moving a live iframe reloads it).
-    // We only build the embed HTML here and hand it to the persistent dock, which owns
-    // a single iframe born in #pdockEmbed and never reparented. See applyPlayerForOpenCard.
+    // Player: Bandcamp embeds use the persistent dock so the live iframe is never
+    // reparented. Apple-only releases rely on BandRaven's preview-track player and
+    // the source link; Apple album iframes are too tall/bright for the detail sheet.
     var embedHTML = "";
     var hasEmbed = false;
     var lazyBandcampPlayer = false;
@@ -1247,9 +1238,6 @@
     } else if (bandcampUrl) {
       // bc_album_id not resolved yet — applyPlayerForOpenCard will lazily resolve it.
       lazyBandcampPlayer = true;
-      hasEmbed = true;
-    } else if (rel.amEmbedUrl || rel.am_embed_url) {
-      embedHTML = appleEmbedHTML(rel.amEmbedUrl || rel.am_embed_url);
       hasEmbed = true;
     }
 
