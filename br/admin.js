@@ -3,6 +3,7 @@
   var BR = window.BR, IC = BR.IC, state = BR.state, esc = BR.esc, $ = BR.$, $$ = BR.$$;
   var OWNER = "brookewhatnall@icloud.com";
   var overview = null;
+  var diagnostics = null;
   var users = [];
   var activeQuery = "";
 
@@ -60,6 +61,59 @@
     '</section>';
   }
 
+  function renderServiceChip(label, ok) {
+    return '<span class="chip mono ' + (ok ? 'ok' : 'err') + '"><span class="dot"></span>' + esc(label) + '</span>';
+  }
+
+  function renderDiagnostics() {
+    if (!diagnostics) return '<section class="admin-diagnostics admin-loading">Loading launch diagnostics...</section>';
+    var cfg = diagnostics.config || {};
+    var services = cfg.services || {};
+    var warnings = cfg.warnings || [];
+    var errors = cfg.errors || [];
+    var matching = diagnostics.matching || {};
+    var db = diagnostics.checks && diagnostics.checks.database;
+    var serviceRows = [
+      ["Database", db && db.ok],
+      ["CORS", services.cors],
+      ["Email", services.email],
+      ["Stripe", services.stripe],
+      ["Apple", services.appleMusic],
+      ["Discogs", services.discogs],
+    ];
+    var matchingRows = [
+      ["Lookups", matching.totalLookups],
+      ["Matched", matching.matchedCount],
+      ["Abstained", matching.abstainedCount],
+      ["Dual source", matching.dualSourceCount],
+      ["Bandcamp only", matching.bandcampOnlyCount],
+      ["Apple only", matching.appleOnlyCount],
+      ["Discogs only", matching.discogsOnlyCount],
+    ];
+    return '<section class="admin-diagnostics">' +
+      '<div class="admin-diagnostics-head">' +
+        '<div><p class="eyebrow">Launch Diagnostics</p><h2>' + (diagnostics.ok ? 'Ready' : 'Needs attention') + '</h2>' +
+          '<p>Generated ' + esc(fmtDate(diagnostics.generatedAt)) + ' · ' + esc(diagnostics.environment || "") + '</p></div>' +
+        '<span class="chip mono ' + (diagnostics.ok ? 'ok' : 'err') + '"><span class="dot"></span>' + (diagnostics.ok ? 'Ready' : 'Blocked') + '</span>' +
+      '</div>' +
+      '<div class="admin-diagnostic-services">' + serviceRows.map(function(row) {
+        return renderServiceChip(row[0], !!row[1]);
+      }).join("") + '</div>' +
+      '<div class="admin-diagnostic-grid">' +
+        '<div class="admin-sheet"><div class="admin-sheet-head"><span class="eyebrow">Matching Counters</span></div>' +
+          '<div class="admin-minirows">' + matchingRows.map(function(row) {
+            return '<div><span>' + esc(row[0]) + '</span><b>' + n(row[1]) + '</b></div>';
+          }).join("") + '</div></div>' +
+        '<div class="admin-sheet"><div class="admin-sheet-head"><span class="eyebrow">Warnings</span></div>' +
+          '<div class="admin-diagnostic-notes">' +
+            (errors.length ? errors.map(function(msg) { return '<div class="admin-note err">' + esc(msg) + '</div>'; }).join("") : '') +
+            (warnings.length ? warnings.map(function(msg) { return '<div class="admin-note warn">' + esc(msg) + '</div>'; }).join("") : '') +
+            (!errors.length && !warnings.length ? '<div class="admin-note ok">No launch readiness warnings.</div>' : '') +
+          '</div></div>' +
+      '</div>' +
+    '</section>';
+  }
+
   function renderUsersTable() {
     if (!users.length) return '<div class="admin-empty">No matching accounts.</div>';
     return '<div class="admin-table-wrap"><table class="admin-table">' +
@@ -88,6 +142,7 @@
           '<button class="btn btn-sm btn-primary" id="adminRefresh">' + (IC.sync || "") + ' Refresh</button>' +
         '</div></div>' +
       '<div id="adminOverview">' + renderOverview() + '</div>' +
+      '<div id="adminDiagnostics">' + renderDiagnostics() + '</div>' +
       '<section class="admin-users">' +
         '<div class="admin-section-head"><div><p class="eyebrow">Accounts</p><h2>Users</h2></div>' +
           '<div class="admin-search"><span>' + (IC.search || "") + '</span><input class="input" id="adminSearch" placeholder="Search users..." value="' + esc(activeQuery) + '" /></div></div>' +
@@ -128,11 +183,13 @@
     if (!isOwner()) { paint(node); return; }
     Promise.all([
       window.API.adminOverview(),
+      window.API.adminDiagnostics(),
       window.API.adminUsers(activeQuery, 100),
     ]).then(function(res) {
-      if (!res[0].ok || !res[1].ok) throw new Error("Forbidden");
+      if (!res[0].ok || res[1].status === 403 || !res[2].ok) throw new Error("Forbidden");
       overview = res[0];
-      users = res[1].users || [];
+      diagnostics = res[1];
+      users = res[2].users || [];
       paint(node);
       if (noisy) BR.toast("Admin refreshed", "", "ok");
     }).catch(function() {

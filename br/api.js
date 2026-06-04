@@ -393,6 +393,10 @@ window.API = {
     return fetch("/admin/overview", { credentials: "same-origin" })
       .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
   },
+  adminDiagnostics: function() {
+    return fetch("/admin/diagnostics", { credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });
+  },
   adminUsers: function(q, limit) {
     var params = new URLSearchParams();
     if (q) params.set("q", q);

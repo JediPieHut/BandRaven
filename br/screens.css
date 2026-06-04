@@ -1161,6 +1161,46 @@ body.dock-expanded .sheet-footer { padding-bottom: 360px; }
 .admin-head { align-items: center; }
 .admin-head-actions { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
 .admin-band { display: grid; gap: var(--s4); }
+.admin-diagnostics {
+  display: grid;
+  gap: var(--s3);
+  margin-top: var(--s4);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.admin-diagnostics.admin-loading { text-align: left; color: var(--text-3); }
+.admin-diagnostics-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.admin-diagnostics-head h2 { font-size: 18px; font-weight: 600; letter-spacing: 0; }
+.admin-diagnostics-head p:not(.eyebrow) { margin-top: 2px; color: var(--text-4); font-size: 12px; }
+.admin-diagnostic-services {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.admin-diagnostic-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, .9fr) minmax(260px, 1.1fr);
+  gap: var(--s3);
+}
+.admin-diagnostic-notes { display: grid; gap: var(--s2); }
+.admin-note {
+  padding: var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  color: var(--text-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.admin-note.ok { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok); }
+.admin-note.warn { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn); }
+.admin-note.err { border-color: var(--err-line); background: var(--err-bg); color: var(--err); }
 .admin-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -1299,6 +1339,8 @@ body.dock-expanded .sheet-footer { padding-bottom: 360px; }
 .admin-entry { margin-top: var(--s3); }
 @media (max-width: 720px) {
   .admin-section-head { align-items: stretch; flex-direction: column; }
+  .admin-diagnostics-head { flex-direction: column; }
+  .admin-diagnostic-grid { grid-template-columns: 1fr; }
   .admin-detail-grid { grid-template-columns: 1fr; }
 }
 

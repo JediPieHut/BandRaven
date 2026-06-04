@@ -42,9 +42,9 @@ Updated: 2026-06-04
    - Current state: Stripe updates are idempotent enough for subscription status, but events are not recorded.
    - Recommendation: store processed Stripe event IDs before expanding billing behavior.
 
-5. Add an authenticated admin diagnostics endpoint.
-   - Current state: admin overview exists, but launch checks are mostly global.
-   - Recommendation: expose recent sync failures and provider configuration without leaking secrets.
+5. Add deeper source-level sync diagnostics for user-visible partial results.
+   - Current state: owner-only admin diagnostics now exposes launch readiness, database health, provider configuration flags, and release matching counters without leaking secrets.
+   - Recommendation: next add recent sync failure summaries by provider once sync runs are persisted.
 
 ## Can Ship And Monitor
 

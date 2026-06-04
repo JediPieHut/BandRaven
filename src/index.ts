@@ -22,6 +22,7 @@ import { generateSecret, verifyTotp } from "./utils/twoFactor.js";
 import { getPasskeyRP } from "./utils/webauthn.js";
 import { getPlan, getPlanLimits } from "./utils/plans.js";
 import { stripe, PRICE_ID, YEARLY_PRICE_ID, WEBHOOK_SECRET, getOrCreateCustomer } from "./utils/stripe.js";
+import { getReleaseMatchingMetrics } from "./services/releaseSearch.js";
 import { sql } from "drizzle-orm";
 import type { AuthenticatorTransportFuture, VerifiedRegistrationResponse } from "@simplewebauthn/server";
 
@@ -286,6 +287,32 @@ app.get("/admin/overview", async (c) => {
     signups: (signupsRes as SqlRows).rows || [],
     recentUsers: (recentRes as SqlRows).rows || [],
   });
+});
+
+app.get("/admin/diagnostics", async (c) => {
+  if (!requireAdmin(c)) return c.json({ error: "Forbidden" }, 403);
+  const config = getLaunchReadinessStatus();
+  let databaseOk = false;
+  let databaseError: string | null = null;
+
+  try {
+    const { db } = await import("./db/index.js");
+    await db.execute(sql`SELECT 1 AS ok`);
+    databaseOk = true;
+  } catch (e) {
+    databaseError = e instanceof Error ? e.message : String(e);
+  }
+
+  return c.json({
+    ok: config.ok && databaseOk,
+    generatedAt: new Date().toISOString(),
+    environment: config.environment,
+    config,
+    checks: {
+      database: databaseOk ? { ok: true } : { ok: false, error: databaseError },
+    },
+    matching: getReleaseMatchingMetrics(),
+  }, config.ok && databaseOk ? 200 : 503);
 });
 
 /* ── Admin — user directory / CSV export ───────────────────── */
