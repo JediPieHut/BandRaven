@@ -224,12 +224,18 @@ function releaseTitleVariants(title: string): string[] {
 }
 
 function releaseTitleKeys(title: string): string[] {
-  return releaseTitleWordVariants(title).map((words) => words.join("")).filter(Boolean);
+  return releaseTitleWordVariants(title)
+    .map((words) => words.join(""))
+    .filter((key) => key && !isGenericReleaseTypeKey(key));
 }
 
 function titleHasCatalogShape(title: string): boolean {
   const words = normWords(title);
   return words.length <= 2 && /[a-z]/i.test(title) && /\d/.test(title);
+}
+
+function isGenericReleaseTypeKey(key: string): boolean {
+  return key === "album" || key === "ep" || key === "single";
 }
 
 function preferredReleaseTitleKey(title: string): string {
@@ -238,7 +244,7 @@ function preferredReleaseTitleKey(title: string): string {
       raw: variant,
       key: stripAppleTitleSuffixWords(normWords(variant)).join(""),
     }))
-    .filter((v) => v.key);
+    .filter((v) => v.key && !isGenericReleaseTypeKey(v.key));
   const preferred = variants
     .filter((v) => !titleHasCatalogShape(v.raw))
     .sort((a, b) => a.key.length - b.key.length)[0];
@@ -574,6 +580,22 @@ function bandcampUrlFromResult(r: ApiRecord): string {
   return `https://${hostname}${rawPath}`;
 }
 
+function bandcampResultRootHost(r: ApiRecord): string {
+  const raw = str(r.item_url_root) || bandcampUrlFromResult(r);
+  try {
+    return new URL(raw).hostname.split(".")[0];
+  } catch {
+    return raw.replace(/^https?:\/\//, "").split(/[/.]/)[0];
+  }
+}
+
+function labelMatchesBandcampRoot(labelName: string, rootHost: string): boolean {
+  const labelWords = normWords(labelName);
+  const hostNorm = norm(rootHost);
+  if (!labelWords.length || !hostNorm) return false;
+  return labelWords.every((word) => hostNorm.includes(word));
+}
+
 function slugifyTitle(title: string): string {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
@@ -617,6 +639,10 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
   }
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return results;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /** Search Bandcamp for band pages matching a name — used for artist URL autofill. */
@@ -1025,15 +1051,11 @@ export function buildBeatportSearchUrl(artist: string, title: string): string {
 
 // ── Bandcamp — label releases (the most reliable source for label data) ──
 
-export async function searchBandcampLabelReleases(
+async function fetchBandcampLabelReleaseRows(
   labelName: string,
   monthsBack = DEFAULT_MONTHS_BACK,
   opts: { allTime?: boolean } = {}
 ): Promise<ReleaseResult[]> {
-  const finish = (results: ReleaseResult[]) => {
-    recordReleaseLookup(results);
-    return results;
-  };
   const cutoff = opts.allTime ? null : cutoffDate(monthsBack);
   try {
     // Step 1: find the label's band_id via autocomplete
@@ -1046,13 +1068,13 @@ export async function searchBandcampLabelReleases(
         signal: AbortSignal.timeout(8000),
       }
     );
-    if (!searchRes.ok) return finish([]);
+    if (!searchRes.ok) return [];
     const searchData = await searchRes.json() as { auto?: { results?: ApiRecord[] } };
     const labelNorm = norm(labelName);
     const labelResult = (searchData.auto?.results ?? []).find((r) =>
       str(r.type) === "b" && norm(str(r.name)).includes(labelNorm)
     );
-    if (!labelResult?.id) return finish([]);
+    if (!labelResult?.id) return [];
 
     const bandId = Number(labelResult.id);
     const labelUrl = str(labelResult.item_url_root);
@@ -1062,7 +1084,7 @@ export async function searchBandcampLabelReleases(
       `https://bandcamp.com/api/mobile/24/band_details?band_id=${bandId}`,
       { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(12000) }
     );
-    if (!detailRes.ok) return finish([]);
+    if (!detailRes.ok) return [];
     const detail = await detailRes.json() as { discography?: ApiRecord[] };
     const discography = detail.discography ?? [];
 
@@ -1113,14 +1135,141 @@ export async function searchBandcampLabelReleases(
         deepLinks, tracks: [], amEmbedUrl: null,
       } as ReleaseResult;
     });
-    return finish(releases.sort((a, b) => {
+    return releases.sort((a, b) => {
       const ad = a.releaseDate || "";
       const bd = b.releaseDate || "";
       return ad < bd ? 1 : ad > bd ? -1 : 0;
-    }));
+    });
   } catch {
-    return finish([]);
+    return [];
   }
+}
+
+export async function searchBandcampLabelReleases(
+  labelName: string,
+  monthsBack = DEFAULT_MONTHS_BACK,
+  opts: { allTime?: boolean } = {}
+): Promise<ReleaseResult[]> {
+  const results = await fetchBandcampLabelReleaseRows(labelName, monthsBack, opts);
+  recordReleaseLookup(results);
+  return results;
+}
+
+async function fetchBandcampLabelReleaseRowsWithRetry(
+  labelName: string,
+  monthsBack = DEFAULT_MONTHS_BACK,
+  opts: { allTime?: boolean } = {}
+): Promise<ReleaseResult[]> {
+  const waits = [0, 750, 1500];
+  for (const wait of waits) {
+    if (wait > 0) await delay(wait);
+    const rows = await fetchBandcampLabelReleaseRows(labelName, monthsBack, opts);
+    if (rows.length > 0) return rows;
+  }
+  return [];
+}
+
+function artistAppearsOnLabelRelease(artistName: string, row: ReleaseResult): boolean {
+  if (bandcampNameMatches(artistName, row.artistName)) return true;
+  if (nameMatchesLoose(artistName, row.artistName)) return true;
+
+  const artistWords = normWords(artistName);
+  const titleWords = normWords(row.title);
+  if (!artistWords.length || !titleWords.length) return false;
+  return artistWords.every((word) => titleWords.includes(word));
+}
+
+async function findBandcampReleaseOnLabelInternal(
+  artistName: string,
+  title: string,
+  labelName: string,
+  opts: {
+    releaseDate?: string | null;
+    monthsBack?: number;
+    allTime?: boolean;
+    rows?: ReleaseResult[];
+  } = {}
+): Promise<{ url: string; albumId: string } | null> {
+  if (!artistName.trim() || !title.trim() || !labelName.trim()) return null;
+
+  const releaseDate = (opts.releaseDate || "").slice(0, 10);
+  const rows = opts.rows ?? await fetchBandcampLabelReleaseRowsWithRetry(labelName, opts.monthsBack || DEFAULT_MONTHS_BACK, {
+    allTime: opts.allTime,
+  });
+  const candidates = rows
+    .filter((row) => {
+      if (!row.deepLinks.bandcamp || !row.deepLinks.bc_album_id) return false;
+      if (!titleMatchesLoose(title, row.title)) return false;
+      if (!artistAppearsOnLabelRelease(artistName, row)) return false;
+      if (releaseDate && row.releaseDate && row.releaseDate !== releaseDate) return false;
+      return true;
+    })
+    .map((row) => {
+      let score = 0;
+      if (bandcampNameMatches(artistName, row.artistName)) score += 3;
+      else if (nameMatchesLoose(artistName, row.artistName)) score += 2;
+      if (releaseTitleKeys(title).some((key) => releaseTitleKeys(row.title).includes(key))) score += 3;
+      else score += 1;
+      if (releaseDate && row.releaseDate === releaseDate) score += 2;
+      return { row, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const best = candidates[0]?.row;
+  return best ? { url: best.deepLinks.bandcamp, albumId: best.deepLinks.bc_album_id } : null;
+}
+
+async function findBandcampReleaseOnLabelAutocomplete(
+  artistName: string,
+  title: string,
+  labelName: string
+): Promise<{ url: string; albumId: string } | null> {
+  const queries = [
+    `${artistName} ${title} ${labelName}`.trim(),
+    `${title} ${labelName}`.trim(),
+  ];
+
+  for (const query of queries) {
+    try {
+      const res = await fetch(
+        "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "User-Agent": UA },
+          body: JSON.stringify({ search_text: query, search_filter: "a", full_page: false, fan_id: null }),
+          signal: AbortSignal.timeout(6000),
+        }
+      );
+      if (!res.ok) continue;
+      const data = await res.json() as { auto?: { results?: ApiRecord[] } };
+      const match = (data.auto?.results ?? []).find((r) => {
+        if (str(r.type) !== "a" || !r.id || !r.item_url_path || !r.item_url_root) return false;
+        if (!labelMatchesBandcampRoot(labelName, bandcampResultRootHost(r))) return false;
+        if (!titleMatchesLoose(title, str(r.name))) return false;
+        return bandcampNameMatches(artistName, str(r.band_name))
+          || nameMatchesLoose(artistName, str(r.band_name));
+      });
+      if (match) return { url: bandcampUrlFromResult(match), albumId: String(match.id) };
+    } catch {
+      continue;
+    }
+  }
+
+  return null;
+}
+
+export async function findBandcampReleaseOnLabel(
+  artistName: string,
+  title: string,
+  labelName: string,
+  opts: { releaseDate?: string | null; monthsBack?: number; allTime?: boolean } = {}
+): Promise<{ url: string; albumId: string } | null> {
+  let result = await findBandcampReleaseOnLabelAutocomplete(artistName, title, labelName);
+  if (!result) {
+    result = await findBandcampReleaseOnLabelInternal(artistName, title, labelName, opts);
+  }
+  recordSingleLookup(result);
+  return result;
 }
 
 // ── Resolve canonical Bandcamp URL from album ID alone ────────
@@ -1198,6 +1347,38 @@ export async function searchAllReleases(
   await mapLimit([...apple, ...discogs], 4, async (r) => {
     if (r.deepLinks.bandcamp) return;
     const found = await findBandcampRelease(r.artistName || artistName, r.title).catch(() => null);
+    if (found) {
+      r.deepLinks.bandcamp = found.url;
+      r.deepLinks.bc_album_id = found.albumId;
+      if (r.source !== "bandcamp") r.source = "bandcamp";
+    }
+  });
+
+  const labelRowsCache = new Map<string, Promise<ReleaseResult[]>>();
+  await mapLimit([...apple, ...discogs].filter((r) => !r.deepLinks.bandcamp && r.label), 2, async (r) => {
+    if (!r.label) return;
+    let found = await findBandcampReleaseOnLabelAutocomplete(r.artistName || artistName, r.title, r.label).catch(() => null);
+    if (found) {
+      r.deepLinks.bandcamp = found.url;
+      r.deepLinks.bc_album_id = found.albumId;
+      if (r.source !== "bandcamp") r.source = "bandcamp";
+      return;
+    }
+
+    const labelKey = norm(r.label);
+    let labelRows = labelRowsCache.get(labelKey);
+    if (!labelRows) {
+      labelRows = fetchBandcampLabelReleaseRowsWithRetry(r.label, monthsBack).catch(() => [] as ReleaseResult[]);
+      labelRowsCache.set(labelKey, labelRows);
+    }
+    found = await findBandcampReleaseOnLabelInternal(r.artistName || artistName, r.title, r.label, {
+      releaseDate: r.releaseDate,
+      monthsBack,
+      rows: await labelRows,
+    }).catch(() => null);
+    if (!found) {
+      found = await findBandcampReleaseOnLabelAutocomplete(r.artistName || artistName, r.title, r.label).catch(() => null);
+    }
     if (found) {
       r.deepLinks.bandcamp = found.url;
       r.deepLinks.bc_album_id = found.albumId;

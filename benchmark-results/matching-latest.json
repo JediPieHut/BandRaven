@@ -1,6 +1,6 @@
 {
-  "startedAt": "2026-06-03T21:49:03.563Z",
-  "finishedAt": "2026-06-03T21:49:53.235Z",
+  "startedAt": "2026-06-04T08:28:13.905Z",
+  "finishedAt": "2026-06-04T08:29:47.409Z",
   "fixturePath": "/Users/brooke/BandRaven/tests/fixtures/matching-benchmark.json",
   "offline": false,
   "representedGenres": [
@@ -26,15 +26,15 @@
     "uk bass"
   ],
   "counts": {
-    "pureCases": 9,
+    "pureCases": 10,
     "windowCases": 3,
-    "development": 12,
-    "holdout": 10
+    "development": 14,
+    "holdout": 11
   },
   "metrics": {
     "development": {
-      "total": 12,
-      "passed": 12,
+      "total": 14,
+      "passed": 14,
       "failed": 0,
       "top1Correctness": 1,
       "precision": 1,
@@ -42,7 +42,7 @@
       "f1": 1,
       "falsePositives": 0,
       "falseNegatives": 0,
-      "abstentionRate": 0.16666666666666666,
+      "abstentionRate": 0.21428571428571427,
       "wrongEntityRate": 0,
       "bandcampMatchAccuracy": 1,
       "appleMatchAccuracy": 1,
@@ -50,8 +50,8 @@
       "failureBuckets": {}
     },
     "holdout": {
-      "total": 10,
-      "passed": 10,
+      "total": 11,
+      "passed": 11,
       "failed": 0,
       "top1Correctness": 1,
       "precision": 1,
@@ -67,8 +67,8 @@
       "failureBuckets": {}
     },
     "combined": {
-      "total": 22,
-      "passed": 22,
+      "total": 25,
+      "passed": 25,
       "failed": 0,
       "top1Correctness": 1,
       "precision": 1,
@@ -76,7 +76,7 @@
       "f1": 1,
       "falsePositives": 0,
       "falseNegatives": 0,
-      "abstentionRate": 0.09090909090909091,
+      "abstentionRate": 0.12,
       "wrongEntityRate": 0,
       "bandcampMatchAccuracy": 1,
       "appleMatchAccuracy": 1,
@@ -296,6 +296,21 @@
           "drum & bass"
         ],
         "kind": "findBandcampRelease",
+        "passed": true,
+        "failureBucket": null,
+        "actual": null,
+        "expected": {
+          "shouldAbstain": true
+        }
+      },
+      {
+        "id": "dev_find_bandcamp_label_tim_reaper_wrong_title_abstain",
+        "tier": "brutal",
+        "genres": [
+          "jungle",
+          "drum & bass"
+        ],
+        "kind": "findBandcampReleaseOnLabel",
         "passed": true,
         "failureBucket": null,
         "actual": null,
@@ -715,12 +730,12 @@
               "artistName": "Purelink",
               "title": "Barrons Hotel / Yellow Bones - Single",
               "releaseDate": "2026-04-21",
-              "source": "apple_music",
+              "source": "bandcamp",
               "links": {
-                "bandcamp": false,
+                "bandcamp": true,
                 "apple_music": true,
                 "discogs": false,
-                "bc_album_id": null
+                "bc_album_id": "3666348615"
               }
             },
             {
@@ -821,6 +836,105 @@
           ],
           "forbiddenFuture": true
         }
+      },
+      {
+        "id": "dev_search_all_tim_reaper_label_hosted_bandcamp",
+        "tier": "brutal",
+        "genres": [
+          "jungle",
+          "drum & bass",
+          "breakbeat"
+        ],
+        "kind": "searchAllReleases",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "count": 10,
+          "matched": {
+            "artistName": "Tim Reaper",
+            "title": "Forever & A Day - EP",
+            "releaseDate": "2026-05-21",
+            "source": "bandcamp",
+            "links": {
+              "bandcamp": true,
+              "apple_music": true,
+              "discogs": false,
+              "bc_album_id": "3853918370"
+            }
+          },
+          "sample": [
+            {
+              "artistName": "Tim Reaper",
+              "title": "Phonica Mix Series 128: Tim Reaper (DJ Mix)",
+              "releaseDate": "2025-09-05",
+              "source": "apple_music",
+              "links": {
+                "bandcamp": false,
+                "apple_music": true,
+                "discogs": false,
+                "bc_album_id": null
+              }
+            },
+            {
+              "artistName": "Tim Reaper",
+              "title": "Forever & A Day - EP",
+              "releaseDate": "2026-05-21",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": true,
+                "discogs": false,
+                "bc_album_id": "3853918370"
+              }
+            },
+            {
+              "artistName": "Tim Reaper",
+              "title": "in vain",
+              "releaseDate": "2025-11-21",
+              "source": "bandcamp",
+              "links": {
+                "bandcamp": true,
+                "apple_music": true,
+                "discogs": false,
+                "bc_album_id": "2504249016"
+              }
+            },
+            {
+              "artistName": "Tim Reaper",
+              "title": "MINDGAME 10 - EP",
+              "releaseDate": "2025-12-19",
+              "source": "apple_music",
+              "links": {
+                "bandcamp": false,
+                "apple_music": true,
+                "discogs": false,
+                "bc_album_id": null
+              }
+            },
+            {
+              "artistName": "Tim Reaper",
+              "title": "Magic Tonight / Your Ting",
+              "releaseDate": "2026-01-01",
+              "source": "discogs",
+              "links": {
+                "bandcamp": false,
+                "apple_music": false,
+                "discogs": true,
+                "bc_album_id": null
+              }
+            }
+          ]
+        },
+        "expected": {
+          "titleContains": "Forever & A Day",
+          "artistName": "Tim Reaper",
+          "releaseDate": "2026-05-21",
+          "requiredLinks": [
+            "bandcamp",
+            "apple_music"
+          ],
+          "forbiddenFuture": true
+        }
       }
     ],
     "holdout": [
@@ -866,24 +980,24 @@
               "artistName": "Skee Mask",
               "title": "Best Of Micro Samples Vol. 1",
               "releaseDate": "2026-01-01",
-              "source": "bandcamp",
+              "source": "discogs",
               "links": {
-                "bandcamp": true,
+                "bandcamp": false,
                 "apple_music": false,
                 "discogs": true,
-                "bc_album_id": "3920380891"
+                "bc_album_id": null
               }
             },
             {
               "artistName": "Skee Mask",
               "title": "F",
               "releaseDate": "2026-01-01",
-              "source": "bandcamp",
+              "source": "discogs",
               "links": {
-                "bandcamp": true,
+                "bandcamp": false,
                 "apple_music": false,
                 "discogs": true,
-                "bc_album_id": "2763598302"
+                "bc_album_id": null
               }
             },
             {
@@ -1126,11 +1240,22 @@
         "passed": true,
         "failureBucket": null,
         "actual": {
-          "count": 72,
+          "count": 73,
           "hasFuture": false,
           "forbiddenHit": null,
           "missingRequired": null,
           "sample": [
+            {
+              "artistName": "SOLAH",
+              "title": "Forever",
+              "releaseDate": "2026-06-04",
+              "links": {
+                "bandcamp": true,
+                "apple_music": false,
+                "discogs": false,
+                "bc_album_id": "4069205059"
+              }
+            },
             {
               "artistName": "DJ Marky, Makoto, Vanessa Freeman",
               "title": "It's Alright, I Feel it (feat. Vanessa Freeman)",
@@ -1207,17 +1332,6 @@
                 "discogs": false,
                 "bc_album_id": "1682488672"
               }
-            },
-            {
-              "artistName": "P Money, Whiney, Lady Leshurr",
-              "title": "Burning",
-              "releaseDate": "2026-04-17",
-              "links": {
-                "bandcamp": true,
-                "apple_music": false,
-                "discogs": false,
-                "bc_album_id": "2986725771"
-              }
             }
           ]
         },
@@ -1270,12 +1384,12 @@
               "artistName": "Dopplereffekt",
               "title": "Mille Risposte (Dopplereffekt Isotopic Filter Re Structure) - Single",
               "releaseDate": "2025-11-07",
-              "source": "apple_music",
+              "source": "bandcamp",
               "links": {
-                "bandcamp": false,
+                "bandcamp": true,
                 "apple_music": true,
                 "discogs": false,
-                "bc_album_id": null
+                "bc_album_id": "1316189164"
               }
             }
           ]
@@ -1289,6 +1403,25 @@
             "apple_music"
           ],
           "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "holdout_find_bandcamp_label_dmx_krew_title_prefix",
+        "tier": "brutal",
+        "genres": [
+          "electro",
+          "idm"
+        ],
+        "kind": "findBandcampReleaseOnLabel",
+        "passed": true,
+        "failureBucket": null,
+        "actual": {
+          "url": "https://alteredcircuitsbrussels.bandcamp.com/album/dmx-krew-space-is-inside-ep",
+          "albumId": "1614449182"
+        },
+        "expected": {
+          "urlContains": "alteredcircuitsbrussels.bandcamp.com/album/dmx-krew-space-is-inside-ep",
+          "albumId": "1614449182"
         }
       },
       {

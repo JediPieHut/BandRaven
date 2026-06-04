@@ -6,6 +6,7 @@ import "dotenv/config";
 import {
   findAppleReleaseMatch,
   findBandcampRelease,
+  findBandcampReleaseOnLabel,
   searchAllReleases,
   searchBandcampLabelReleases,
 } from "../dist/services/releaseSearch.js";
@@ -143,6 +144,20 @@ async function runCase(c) {
           && (!expected.albumId || bc.albumId === expected.albumId);
       result.actual = bc;
       if (!result.passed) result.failureBucket = expected.shouldAbstain ? "should-abstain-but-matched" : bc ? "wrong-entity" : "should-match-but-missed";
+    } else if (c.kind === "findBandcampReleaseOnLabel") {
+      const bc = await findBandcampReleaseOnLabel(c.artistName, c.title, c.labelName, {
+        releaseDate: c.releaseDate,
+        monthsBack: c.monthsBack || 12,
+        allTime: Boolean(c.allTime),
+      });
+      const expected = c.expectedBandcamp || {};
+      result.passed = expected.shouldAbstain
+        ? bc === null
+        : Boolean(bc)
+          && (!expected.urlContains || bc.url.includes(expected.urlContains))
+          && (!expected.albumId || bc.albumId === expected.albumId);
+      result.actual = bc;
+      if (!result.passed) result.failureBucket = expected.shouldAbstain ? "should-abstain-but-matched" : bc ? "wrong-entity" : "should-match-but-missed";
     } else if (c.kind === "searchBandcampLabelReleases") {
       let rows = await searchBandcampLabelReleases(c.labelName, c.monthsBack || 12);
       if (rows.length === 0 && (c.expectedLabel.requiredTitles || []).length > 0) {
@@ -201,7 +216,11 @@ function metricBlock(results) {
     const expected = r.expected || {};
     return expected.requiredLinks?.includes(source)
       || (source === "apple_music" && r.kind === "findAppleReleaseMatch")
-      || (source === "bandcamp" && (r.kind === "findBandcampRelease" || r.kind === "searchBandcampLabelReleases"));
+      || (source === "bandcamp" && (
+        r.kind === "findBandcampRelease"
+        || r.kind === "findBandcampReleaseOnLabel"
+        || r.kind === "searchBandcampLabelReleases"
+      ));
   });
   const sourceAccuracy = (source) => {
     const cases = sourceCase(source);

@@ -100,6 +100,16 @@
       "expectedPreferredKey": "pulsearchive",
       "appleTitle": "Pulse Remix EP",
       "shouldAppleTitleMatch": false
+    },
+    {
+      "id": "title_label_hosted_artist_prefix_dmx_krew",
+      "tier": "brutal",
+      "genres": ["electro", "idm"],
+      "failureBucket": "label-hosted-bandcamp-title-prefix",
+      "inputTitle": "Space Is Inside EP - EP",
+      "expectedPreferredKey": "spaceisinside",
+      "appleTitle": "DMX Krew - Space Is Inside EP",
+      "shouldAppleTitleMatch": true
     }
   ],
   "windowCases": [
@@ -189,6 +199,19 @@
         "kind": "findBandcampRelease",
         "artistName": "Tim Reaper",
         "title": "Stand Upright",
+        "genres": ["jungle", "drum & bass"],
+        "tier": "brutal",
+        "expectedBandcamp": {
+          "shouldAbstain": true
+        }
+      },
+      {
+        "id": "dev_find_bandcamp_label_tim_reaper_wrong_title_abstain",
+        "kind": "findBandcampReleaseOnLabel",
+        "artistName": "Tim Reaper",
+        "title": "Stand Upright",
+        "labelName": "Steel City Dance Discs",
+        "monthsBack": 12,
         "genres": ["jungle", "drum & bass"],
         "tier": "brutal",
         "expectedBandcamp": {
@@ -295,6 +318,22 @@
           "titleContains": "No Way To Control It",
           "artistName": "DMX Krew",
           "releaseDate": "2026-03-09",
+          "requiredLinks": ["bandcamp", "apple_music"],
+          "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "dev_search_all_tim_reaper_label_hosted_bandcamp",
+        "kind": "searchAllReleases",
+        "entityType": "artist",
+        "artistName": "Tim Reaper",
+        "monthsBack": 12,
+        "genres": ["jungle", "drum & bass", "breakbeat"],
+        "tier": "brutal",
+        "expectedRelease": {
+          "titleContains": "Forever & A Day",
+          "artistName": "Tim Reaper",
+          "releaseDate": "2026-05-21",
           "requiredLinks": ["bandcamp", "apple_music"],
           "forbiddenFuture": true
         }
@@ -409,6 +448,21 @@
           "releaseDate": "2025-12-12",
           "requiredLinks": ["bandcamp", "apple_music"],
           "forbiddenFuture": true
+        }
+      },
+      {
+        "id": "holdout_find_bandcamp_label_dmx_krew_title_prefix",
+        "kind": "findBandcampReleaseOnLabel",
+        "artistName": "DMX Krew",
+        "title": "Space Is Inside EP - EP",
+        "labelName": "Altered Circuits",
+        "releaseDate": "2025-06-05",
+        "monthsBack": 12,
+        "genres": ["electro", "idm"],
+        "tier": "brutal",
+        "expectedBandcamp": {
+          "urlContains": "alteredcircuitsbrussels.bandcamp.com/album/dmx-krew-space-is-inside-ep",
+          "albumId": "1614449182"
         }
       },
       {
