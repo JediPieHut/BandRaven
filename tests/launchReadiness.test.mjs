@@ -55,3 +55,24 @@ test("launch readiness accepts complete production essentials", () => {
   assert.equal(status.services.appleMusic, true);
   assert.equal(status.services.discogs, true);
 });
+
+test("launch readiness rejects malformed Apple token encryption keys", () => {
+  const status = getLaunchReadinessStatus({
+    NODE_ENV: "production",
+    DATABASE_URL: "postgresql://example",
+    PUBLIC_HOST: "bandraven.com",
+    ALLOWED_ORIGINS: "https://bandraven.com",
+    RESEND_API_KEY: "re_example",
+    FROM_EMAIL: "BandRaven <hello@bandraven.com>",
+    STRIPE_SECRET_KEY: "sk_live_example",
+    STRIPE_WEBHOOK_SECRET: "whsec_example",
+    STRIPE_PRICE_ID_MONTHLY: "price_monthly",
+    APPLE_TEAM_ID: "TEAMID",
+    APPLE_KEY_ID: "KEYID",
+    APPLE_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\\nexample\\n-----END PRIVATE KEY-----",
+    APPLE_TOKEN_ENCRYPTION_KEY: "too-short",
+  });
+
+  assert.equal(status.ok, false);
+  assert.match(status.errors.join("\n"), /APPLE_TOKEN_ENCRYPTION_KEY/);
+});

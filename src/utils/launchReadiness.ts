@@ -27,6 +27,10 @@ function hasAll(env: Env, keys: string[]): boolean {
   return keys.every((key) => Boolean(env[key]?.trim()));
 }
 
+function hasValidHexKey(value: string | undefined, bytes: number): boolean {
+  return Boolean(value && new RegExp(`^[a-fA-F0-9]{${bytes * 2}}$`).test(value.trim()));
+}
+
 export function allowedOrigins(env: Env = process.env): string[] {
   return (env.ALLOWED_ORIGINS || "")
     .split(",")
@@ -100,6 +104,9 @@ export function getLaunchReadinessStatus(env: Env = process.env): LaunchReadines
   }
   if (isProd && appleConfigured && !env.APPLE_TOKEN_ENCRYPTION_KEY?.trim()) {
     warnings.push("APPLE_TOKEN_ENCRYPTION_KEY is not set; Apple user tokens depend on the private-key fallback.");
+  }
+  if (env.APPLE_TOKEN_ENCRYPTION_KEY?.trim() && !hasValidHexKey(env.APPLE_TOKEN_ENCRYPTION_KEY, 32)) {
+    errors.push("APPLE_TOKEN_ENCRYPTION_KEY must be a 64-character hex string for AES-256-GCM.");
   }
 
   return {

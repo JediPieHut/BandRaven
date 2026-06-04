@@ -2,6 +2,13 @@
 
 Updated: 2026-06-04
 
+## Current Snapshot
+
+- Main branch contains the matching, player, release-card, library-toolbar, purchase-list, and launch-readiness hardening work.
+- Production `/health` and `/ready` are publicly reachable.
+- Production `/ready` currently reports one warning: `APPLE_TOKEN_ENCRYPTION_KEY` is not set.
+- Launch operating docs are now split into `docs/launch-checklist.md`, `docs/rollback-runbook.md`, `docs/support-faq.md`, `docs/monitoring-known-issues.md`, and `docs/legal-and-onboarding-copy.md`.
+
 ## Must Fix Before Launch
 
 1. Production CORS must fail closed.
@@ -14,7 +21,7 @@ Updated: 2026-06-04
 
 3. Required production secrets/config must be validated at startup.
    - Risk: broken auth email, billing, or CORS can remain invisible until first user action.
-   - Status: fixed in this branch for core launch essentials: database, public host, CORS, email, Stripe checkout, and Stripe webhooks.
+   - Status: fixed for core launch essentials: database, public host, CORS, email, Stripe checkout, Stripe webhooks, and Apple token encryption key format.
 
 4. Stripe webhook coverage must be verified in the deployment environment.
    - Risk: checkout can succeed while subscription state does not update, breaking paid access.
@@ -42,7 +49,7 @@ Updated: 2026-06-04
    - Current state: Stripe updates are idempotent enough for subscription status, but events are not recorded.
    - Recommendation: store processed Stripe event IDs before expanding billing behavior.
 
-5. Add deeper source-level sync diagnostics for user-visible partial results.
+5. Add deeper admin diagnostics for recent sync failures.
    - Current state: owner-only admin diagnostics now exposes launch readiness, database health, provider configuration flags, and release matching counters without leaking secrets.
    - Recommendation: next add recent sync failure summaries by provider once sync runs are persisted.
 
