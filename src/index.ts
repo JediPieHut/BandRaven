@@ -17,6 +17,7 @@ import { sessionMiddleware } from "./middleware/session.js";
 import { checkRate } from "./utils/rateLimit.js";
 import { sendPasswordReset } from "./utils/email.js";
 import { startDigestScheduler } from "./services/digest.js";
+import { assertLaunchReady, corsOriginForRequest, getLaunchReadinessStatus } from "./utils/launchReadiness.js";
 import { generateSecret, verifyTotp } from "./utils/twoFactor.js";
 import { getPasskeyRP } from "./utils/webauthn.js";
 import { getPlan, getPlanLimits } from "./utils/plans.js";
@@ -46,17 +47,35 @@ const ADMIN_EMAIL = "brookewhatnall@icloud.com";
 // In production, lock down via ALLOWED_ORIGINS env var.
 app.use("*", cors({
   origin: (origin) => {
-    if (!origin) return "";
-    const allowed = (process.env.ALLOWED_ORIGINS || "").split(",").map(s => s.trim()).filter(Boolean);
-    if (allowed.includes(origin)) return origin;
-    if (process.env.NODE_ENV !== "production" && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
-    return allowed[0] || origin;
+    return corsOriginForRequest(origin);
   },
   credentials: true,
 }));
 
 // Health
 app.get("/health", (c) => c.json({ ok: true }));
+
+app.get("/ready", async (c) => {
+  const config = getLaunchReadinessStatus();
+  let databaseOk = false;
+  let databaseError: string | null = null;
+  try {
+    const { db } = await import("./db/index.js");
+    await db.execute(sql`SELECT 1 AS ok`);
+    databaseOk = true;
+  } catch (e) {
+    databaseError = e instanceof Error ? e.message : String(e);
+  }
+
+  const ok = config.ok && databaseOk;
+  return c.json({
+    ok,
+    config,
+    checks: {
+      database: databaseOk ? { ok: true } : { ok: false, error: databaseError },
+    },
+  }, ok ? 200 : 503);
+});
 
 // Auth routes (no session required — rate limiting applied inside auth.ts)
 app.route("/auth", authRoutes);
@@ -1598,6 +1617,8 @@ app.get("/terms", (c) => c.html(legalPage("Terms of Service", `
 const PORT = parseInt(process.env.PORT || "3000");
 
 async function start() {
+  const readiness = assertLaunchReady();
+  for (const warning of readiness.warnings) console.warn(`[launch-readiness] ${warning}`);
   await migrate();
   serve({ fetch: app.fetch, port: PORT });
   console.log(`BandRaven API listening on port ${PORT}`);
