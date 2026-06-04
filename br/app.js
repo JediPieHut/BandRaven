@@ -43,9 +43,10 @@ window.BR = (function () {
   pages.upgrade = {
     render: function() {
       return '<div class="wrap">' +
-        '<div class="page-head"><div><p class="eyebrow">Support the radar</p><h1>Go <i>Pro</i></h1></div></div>' +
+        '<div class="page-head"><div><p class="eyebrow">Support the scene</p><h1>Go <i>Pro</i></h1></div></div>' +
         '<div class="card" style="padding:20px;max-width:720px">' +
-          '<p style="margin:0 0 12px">Free keeps the essentials for focused tracking. Pro removes every limit so you can follow the music that matters without compromise.</p>' +
+          '<p style="margin:0 0 10px">BandRaven is built by one independent developer for people who care about underground music reaching the right ears. Pro keeps your own radar unlimited, and it helps fund a fairer discovery layer with more exposure for producers, labels, and scenes that do not always get served by the big platforms.</p>' +
+          '<p style="margin:0 0 14px;color:var(--text-3)">Every subscription buys development time: better matching, more sources, stronger label tools, smarter playlists, and the quiet maintenance that keeps the platform useful without ads or algorithmic pay-to-play.</p>' +
           '<table style="width:100%;margin:12px 0 16px;font-size:13px;border-collapse:collapse">' +
             '<tr style="border-bottom:1px solid var(--line)"><th style="text-align:left;padding:4px 6px"></th><th style="padding:4px 6px;text-align:center">Free</th><th style="padding:4px 6px;text-align:center;color:var(--accent)">Pro</th></tr>' +
             '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Artists tracked</td><td style="padding:4px 6px;text-align:center">10</td><td style="padding:4px 6px;text-align:center">Unlimited</td></tr>' +
@@ -57,12 +58,12 @@ window.BR = (function () {
           '</table>' +
           '<form id="upgradeCheckoutForm" action="/me/billing/checkout?redirect=1" method="post" style="margin:0">' +
             '<div style="display:flex;gap:10px;flex-wrap:wrap;max-width:520px">' +
-              '<button class="btn btn-primary btn-lg" id="upgradeCta" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:220px">Monthly — $6 / month</button>' +
-              '<button class="btn btn-lg" id="upgradeYearlyCta" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:220px">Yearly — $60 / year</button>' +
+              '<button class="btn btn-primary btn-lg" id="upgradeCta" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:220px">Support monthly — $6</button>' +
+              '<button class="btn btn-lg" id="upgradeYearlyCta" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:220px">Support yearly — $60</button>' +
             '</div>' +
             '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Yearly saves $12, about 17%.</p>' +
           '</form>' +
-          '<p style="margin-top:16px;font-size:12px;color:var(--text-3)">BandRaven is built by one indie developer for the underground music scene. No VCs, no ads — just tools that respect crate diggers and DJs. Your support keeps the radar honest and running.</p>' +
+          '<p style="margin-top:16px;font-size:12px;color:var(--text-3)">No VC playbook, no ad network, no recommendation engine selling attention back to the scene. Pro is the clearest way to help this become a durable, independent platform for DJs, collectors, labels, and producers.</p>' +
         '</div>' +
       '</div>';
     },
@@ -512,7 +513,7 @@ window.BR = (function () {
                 if (state.user) state.user.subscriptionStatus = prof.subscriptionStatus || "pro";
               }
               BR.renderRail && BR.renderRail();
-              BR.toast("Subscribed!", "Welcome to BandRaven Pro. Thank you for supporting the underground radar.", "ok");
+              BR.toast("Subscribed!", "Thank you for supporting BandRaven and the independent release radar.", "ok");
               BR.goTo("releases");
             }).catch(function() {
               BR.renderRail && BR.renderRail();
@@ -616,7 +617,7 @@ window.BR = (function () {
     function resetButton() {
       if (!button) return;
       button.disabled = false;
-      button.textContent = originalText || "Monthly — $6 / month";
+      button.textContent = originalText || "Support monthly — $6";
     }
     return window.API.startCheckout(plan).then(function(res) {
       if (res && res.url) {
@@ -636,12 +637,12 @@ window.BR = (function () {
   function showUpgradeModal(context) {
     context = context || "default";
     var messages = {
-      artist: { t: "Artist limit reached", m: "Free accounts can track up to 10 artists. Go Pro for unlimited watchlists." },
-      label: { t: "Label limit reached", m: "Free accounts can track up to 2 labels. Go Pro for unlimited." },
-      purchase: { t: "Purchase list full", m: "Free plan allows up to 10 items in your purchase list." },
-      releases: { t: "Feed truncated", m: "Free tier shows the 25 most recent releases. Upgrade for the complete feed." },
-      apple: { t: "Pro feature", m: "Writing to Apple Music playlists requires BandRaven Pro." },
-      default: { t: "Go Pro", m: "Unlock unlimited tracking, auto-sync, and Apple writes." }
+      artist: { t: "Artist limit reached", m: "Free accounts can track up to 10 artists. Pro unlocks unlimited tracking and supports the work behind a fairer release radar." },
+      label: { t: "Label limit reached", m: "Free accounts can track up to 2 labels. Pro unlocks unlimited label tracking and helps build better tools for the scene." },
+      purchase: { t: "Purchase list full", m: "Free accounts can keep up to 10 purchase items. Pro gives you more room and helps fund the platform." },
+      releases: { t: "Feed truncated", m: "Free shows the 25 most recent releases. Pro opens the complete feed and supports independent development." },
+      apple: { t: "Pro feature", m: "Apple Music playlist writing is a Pro feature because deeper integrations take real development time to keep solid." },
+      default: { t: "Go Pro", m: "Unlock unlimited tracking, auto-sync, and Apple writes while supporting one developer building fairer discovery for producers in our scene." }
     };
     var msg = messages[context] || messages.default;
     var html = '<div class="sheet-head"><h2>' + esc(msg.t) + '</h2><button class="sheet-close" onclick="BR.closeSheet()">×</button></div>' +
@@ -649,12 +650,12 @@ window.BR = (function () {
         '<p style="margin:0 0 12px">' + esc(msg.m) + '</p>' +
         '<form id="upgradeSheetCheckoutForm" action="/me/billing/checkout?redirect=1" method="post" style="margin:12px 0">' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-            '<button class="btn btn-primary" id="upCta" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:150px">Monthly — $6</button>' +
-            '<button class="btn" id="upYearlyCta" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:150px">Yearly — $60</button>' +
+            '<button class="btn btn-primary" id="upCta" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:150px">Support monthly — $6</button>' +
+            '<button class="btn" id="upYearlyCta" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:150px">Support yearly — $60</button>' +
           '</div>' +
           '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Save about 17% yearly.</p>' +
         '</form>' +
-        '<p style="font-size:12px;color:var(--text-3)">Or <a href="#" id="upToPage">view full comparison</a>. BandRaven is built by one indie developer for the underground music scene.</p>' +
+        '<p style="font-size:12px;color:var(--text-3)">Or <a href="#" id="upToPage">view full comparison</a>. Pro directly supports one developer building an independent platform for better release discovery.</p>' +
       '</div>';
     BR.openSheet(html);
     setTimeout(function() {

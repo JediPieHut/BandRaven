@@ -145,7 +145,7 @@
         '<div class="conn-logo" style="background:var(--accent-soft);color:var(--accent)">' + IC.card + '</div>' +
         '<div class="conn-meta">' +
           '<div class="conn-name">' + (isBeta ? 'Beta Access — Free' : isPro ? 'BandRaven Pro' : 'Free tier') + '</div>' +
-          '<div class="conn-sub">' + (isBeta ? 'Full access during the beta. Thank you for testing!' : isPro ? 'Pro plan active — full access to BandRaven' : 'Subscribe to unlock full access') + '</div>' +
+          '<div class="conn-sub">' + (isBeta ? 'Full access during the beta. Thank you for testing!' : isPro ? 'Pro is active — thank you for supporting independent release discovery' : 'Support BandRaven and unlock full access') + '</div>' +
         '</div>' +
         (isPro
           ? '<button class="btn btn-sm btn-ghost" id="manageSubBtn">Manage</button>'
@@ -156,11 +156,12 @@
         ? '<div style="margin-top:20px">' +
             '<form id="settingsCheckoutForm" action="/me/billing/checkout?redirect=1" method="post" style="margin:0">' +
               '<div style="display:flex;gap:10px;flex-wrap:wrap;max-width:520px">' +
-                '<button class="btn btn-primary" id="subscribeBtn" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:220px">Monthly — $6 / month</button>' +
-                '<button class="btn" id="subscribeYearlyBtn" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:220px">Yearly — $60 / year</button>' +
+                '<button class="btn btn-primary" id="subscribeBtn" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:220px">Support monthly — $6</button>' +
+                '<button class="btn" id="subscribeYearlyBtn" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:220px">Support yearly — $60</button>' +
               '</div>' +
               '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Yearly saves $12, about 17%.</p>' +
             '</form>' +
+            '<p style="margin:12px 0 0;font-size:12px;color:var(--text-3);max-width:560px">Pro keeps your own library unlimited and helps fund one developer building better tools, more integrations, and fairer exposure for producers in our scene.</p>' +
             '<div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--line)">' +
               '<div style="font-size:13px;font-weight:500;margin-bottom:8px">Have a discount code?</div>' +
               '<div style="display:flex;gap:8px;max-width:320px">' +

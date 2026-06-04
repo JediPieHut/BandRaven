@@ -196,9 +196,9 @@
               <div class="landing-section-head">
                 <div>
                   <div class="eyebrow">Pricing</div>
-                  <h2 id="pricingTitle">Start free. Go Pro when the radar proves its worth.</h2>
+                  <h2 id="pricingTitle">Start free. Support the radar when it becomes part of your workflow.</h2>
                 </div>
-                <p>Try it with a handful of artists first. Upgrade to Pro when your watchlist outgrows the free tier and you want the full workflow.</p>
+                <p>Try it with a handful of artists first. Go Pro when you want unlimited tools and want to help fund a fairer discovery platform for producers, labels, and DJs in our scene.</p>
               </div>
               <div class="pricing-grid">
                 <article class="price-card">
@@ -216,12 +216,12 @@
                 <article class="price-card featured">
                   <div class="price-kicker">Pro</div>
                   <h3>$6<span>/month</span></h3>
-                  <p>For DJs, collectors, and serious fans tracking enough music to need a system.</p>
+                  <p>For DJs, collectors, and serious fans who want deeper tools while supporting one independent developer building for the scene.</p>
                   <ul>
                     <li>Expanded artist and label tracking</li>
                     <li>Upcoming release radar</li>
                     <li>Smarter filters and source context</li>
-                    <li>Advanced organization and purchase workflow</li>
+                    <li>Funds more features and fairer producer exposure</li>
                   </ul>
                   <button class="btn btn-primary btn-lg shimmer" data-m="register" data-auth-jump>Start free</button>
                 </article>
@@ -366,8 +366,8 @@
           btn.textContent = "Sent";
           document.getElementById("authCard").innerHTML =
             '<div class="auth-result"><div class="auth-result-icon">OK</div>' +
-            '<div class="auth-simple-title">Check with your admin</div>' +
-            '<p class="auth-simple-copy">A reset link has been generated. Your admin will send it to you shortly.</p>' +
+            '<div class="auth-simple-title">Check your inbox</div>' +
+            '<p class="auth-simple-copy">If that email has a BandRaven account, a reset link is on the way.</p>' +
             '<button class="btn btn-sm" id="resetDone">Back to sign in</button></div>';
           document.getElementById("resetDone").onclick = function() { forgotMode = false; draw(); };
         }).catch(function() {
