@@ -20,6 +20,7 @@ emailImportRoutes.use("/me/email-import/bandcamp*", async (c, next) => {
 });
 
 const connectSchema = z.object({
+  provider: z.string().trim().max(64).default("custom"),
   host: z.string().trim().min(3).max(255),
   port: z.number().int().min(1).max(65535).default(993),
   secure: z.boolean().default(true),
@@ -115,7 +116,7 @@ emailImportRoutes.post("/me/email-import/bandcamp/connect", zValidator("json", c
 
   if (existing) {
     await db.update(imapConnections).set({
-      provider: "custom",
+      provider: body.provider || "custom",
       host: body.host,
       port: body.port,
       secure: body.secure,
@@ -131,7 +132,7 @@ emailImportRoutes.post("/me/email-import/bandcamp/connect", zValidator("json", c
     await db.insert(imapConnections).values({
       id: crypto.randomUUID(),
       userId,
-      provider: "custom",
+      provider: body.provider || "custom",
       host: body.host,
       port: body.port,
       secure: body.secure,

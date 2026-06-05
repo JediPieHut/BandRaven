@@ -29,3 +29,14 @@ test("Bandcamp email API is owner-gated during private testing", () => {
   assert.ok(routeSource.includes('BANDCAMP_EMAIL_TESTER = "brookewhatnall@icloud.com"'), "backend gate uses the tester account");
   assert.ok(routeSource.includes('return c.json({ error: "Not found" }, 404)'), "non-testers do not see the private API");
 });
+
+test("Bandcamp email form uses provider presets and app-password links", () => {
+  assert.ok(pageSource.includes("PROVIDERS"), "provider presets are defined");
+  assert.ok(pageSource.includes('id="bcPageProvider"'), "provider dropdown is rendered");
+  assert.ok(pageSource.includes("imap.gmail.com"), "Gmail preset fills the IMAP host");
+  assert.ok(pageSource.includes("imap.mail.me.com"), "iCloud preset fills the IMAP host");
+  assert.ok(pageSource.includes("outlook.office365.com"), "Outlook preset fills the IMAP host");
+  assert.ok(pageSource.includes("imap.mail.yahoo.com"), "Yahoo preset fills the IMAP host");
+  assert.ok(pageSource.includes("myaccount.google.com/apppasswords"), "Gmail app-password link is present");
+  assert.ok(pageSource.includes("applyProvider"), "dropdown changes update server settings");
+});

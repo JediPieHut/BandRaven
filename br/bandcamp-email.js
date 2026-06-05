@@ -5,6 +5,49 @@
   var status = null;
   var lastResult = null;
 
+  var PROVIDERS = {
+    gmail: {
+      label: "Gmail / Google Workspace",
+      host: "imap.gmail.com",
+      port: 993,
+      secure: true,
+      helpUrl: "https://myaccount.google.com/apppasswords",
+      hint: "Use your full Gmail address and a Google app password.",
+    },
+    icloud: {
+      label: "iCloud Mail",
+      host: "imap.mail.me.com",
+      port: 993,
+      secure: true,
+      helpUrl: "https://support.apple.com/en-us/102654",
+      hint: "Use your iCloud email and an Apple app-specific password.",
+    },
+    outlook: {
+      label: "Outlook / Hotmail",
+      host: "outlook.office365.com",
+      port: 993,
+      secure: true,
+      helpUrl: "https://support.microsoft.com/en-gb/office/pop-imap-and-smtp-settings-for-outlook-com-d088b986-291d-42b8-9564-9c414e2aa040",
+      hint: "Enable IMAP in Outlook.com settings, then use an app password if your account requires one.",
+    },
+    yahoo: {
+      label: "Yahoo Mail",
+      host: "imap.mail.yahoo.com",
+      port: 993,
+      secure: true,
+      helpUrl: "https://help.yahoo.com/kb/new-yahoo-mail/imap-smtp-settings-article-sln4075.html",
+      hint: "Use your full Yahoo address and generate an app password if prompted.",
+    },
+    custom: {
+      label: "Custom IMAP",
+      host: "",
+      port: 993,
+      secure: true,
+      helpUrl: "",
+      hint: "Enter the IMAP settings from your email provider.",
+    },
+  };
+
   function renderStatusCard() {
     var st = status || {};
     if (!st.connected) {
@@ -52,16 +95,25 @@
 
   function renderForm() {
     var st = status || {};
+    var provider = selectedProvider(st);
+    var preset = PROVIDERS[provider] || PROVIDERS.custom;
+    var help = preset.helpUrl
+      ? '<a class="bc-help-link" id="bcPageHelpLink" href="' + esc(preset.helpUrl) + '" target="_blank" rel="noopener">Get app password</a>'
+      : '<a class="bc-help-link muted" id="bcPageHelpLink">Use your provider settings</a>';
     return '<div class="bc-import-panel">' +
       '<div class="bc-panel-head">' +
         '<div><p class="eyebrow">Mailbox</p><h2>' + (st.connected ? 'Update connection' : 'Connect email') + '</h2></div>' +
-        '<p>Use an app password where your email provider supports it. BandRaven stores the password encrypted and only searches Bandcamp-looking messages.</p>' +
+        '<p>Pick your provider, paste an app password, and BandRaven will test the mailbox before saving anything.</p>' +
       '</div>' +
       '<div class="bc-email-grid">' +
-        field("bcPageHost", "IMAP host", st.host || "", "imap.gmail.com", "text") +
-        field("bcPagePort", "Port", st.port || 993, "", "number") +
-        field("bcPageUser", "Email / username", st.username || "", "", "text") +
-        field("bcPagePass", st.connected ? "New app password" : "App password", "", "", "password") +
+        providerField(provider) +
+        field("bcPageUser", "Email address", st.username || "", "you@example.com", "email") +
+        field("bcPagePass", st.connected ? "New app password" : "App password", "", "", "password", "", help) +
+        '<div class="bc-provider-hint wide" id="bcProviderHint">' + esc(preset.hint) + '</div>' +
+        '<div class="bc-server-row wide">' +
+          field("bcPageHost", "IMAP host", st.host || preset.host, "imap.example.com", "text") +
+          field("bcPagePort", "Port", st.port || preset.port, "", "number") +
+        '</div>' +
         field("bcPageMailbox", "Mailbox", st.mailbox || "INBOX", "", "text", "wide") +
       '</div>' +
       '<div class="bc-email-checks">' +
@@ -75,11 +127,33 @@
     '</div>';
   }
 
-  function field(id, label, value, placeholder, type, extraClass) {
+  function field(id, label, value, placeholder, type, extraClass, extraHtml) {
     return '<div class="bc-email-field ' + (extraClass || '') + '">' +
-      '<label for="' + id + '">' + esc(label) + '</label>' +
+      '<div class="bc-field-head"><label for="' + id + '">' + esc(label) + '</label>' + (extraHtml || "") + '</div>' +
       '<input class="input" id="' + id + '" type="' + (type || "text") + '" value="' + esc(value == null ? "" : value) + '" placeholder="' + esc(placeholder || "") + '" />' +
     '</div>';
+  }
+
+  function providerField(value) {
+    return '<div class="bc-email-field wide">' +
+      '<label for="bcPageProvider">Email provider</label>' +
+      '<select class="input" id="bcPageProvider">' +
+        Object.keys(PROVIDERS).map(function(key) {
+          return '<option value="' + esc(key) + '"' + (key === value ? ' selected' : '') + '>' + esc(PROVIDERS[key].label) + '</option>';
+        }).join("") +
+      '</select>' +
+    '</div>';
+  }
+
+  function selectedProvider(st) {
+    var p = String((st && st.provider) || "").toLowerCase();
+    if (p && p !== "custom" && PROVIDERS[p]) return p;
+    var host = String((st && st.host) || "").toLowerCase();
+    var matched = Object.keys(PROVIDERS).find(function(key) {
+      return key !== "custom" && PROVIDERS[key].host === host;
+    });
+    if (matched) return matched;
+    return st && st.connected ? "custom" : "gmail";
   }
 
   function renderPage() {
@@ -131,6 +205,9 @@
     var connectBtn = node.querySelector("#bcPageConnect");
     if (connectBtn) connectBtn.onclick = function() { connect(node, connectBtn); };
 
+    var providerSelect = node.querySelector("#bcPageProvider");
+    if (providerSelect) providerSelect.onchange = function() { applyProvider(node, providerSelect.value); };
+
     var syncBtn = node.querySelector("#bcPageSync");
     if (syncBtn) syncBtn.onclick = function() { sync(node, syncBtn); };
 
@@ -151,6 +228,7 @@
     window.API.connectBandcampEmail({
       host: value(node, "#bcPageHost"),
       port: Math.max(1, Math.min(65535, parseInt(value(node, "#bcPagePort") || "993", 10) || 993)),
+      provider: value(node, "#bcPageProvider") || "custom",
       secure: checked(node, "#bcPageSecure"),
       username: value(node, "#bcPageUser"),
       password: password,
@@ -172,6 +250,34 @@
       btn.disabled = false;
       btn.textContent = status && status.connected ? "Update & test" : "Connect & test";
     });
+  }
+
+  function applyProvider(node, provider) {
+    var preset = PROVIDERS[provider] || PROVIDERS.custom;
+    var host = node.querySelector("#bcPageHost");
+    var port = node.querySelector("#bcPagePort");
+    var secure = node.querySelector("#bcPageSecure");
+    var hint = node.querySelector("#bcProviderHint");
+    var help = node.querySelector("#bcPageHelpLink");
+    if (host && preset.host) host.value = preset.host;
+    if (port) port.value = preset.port || 993;
+    if (secure) secure.checked = preset.secure !== false;
+    if (hint) hint.textContent = preset.hint || "";
+    if (help) {
+      if (preset.helpUrl) {
+        help.textContent = "Get app password";
+        help.setAttribute("href", preset.helpUrl);
+        help.setAttribute("target", "_blank");
+        help.setAttribute("rel", "noopener");
+        help.classList.remove("muted");
+      } else {
+        help.textContent = "Use your provider settings";
+        help.removeAttribute("href");
+        help.removeAttribute("target");
+        help.removeAttribute("rel");
+        help.classList.add("muted");
+      }
+    }
   }
 
   function sync(node, btn) {
