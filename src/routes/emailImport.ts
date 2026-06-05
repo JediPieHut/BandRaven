@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { bandcampEmailImports, imapConnections, watchlistArtists } from "../db/schema.js";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { decryptToken, encryptToken } from "../utils/apple.js";
 import { getPlan } from "../utils/plans.js";
 import { scanBandcampEmails, verifyImapConnection, type ImapImportConfig } from "../services/bandcampEmailImport.js";
@@ -58,6 +58,21 @@ function connectionPayload(row: typeof imapConnections.$inferSelect | null) {
   };
 }
 
+function importPayload(row: Pick<typeof bandcampEmailImports.$inferSelect,
+  "id" | "mailbox" | "subject" | "artistName" | "releaseTitle" | "bandcampUrl" | "receivedAt" | "importedAt"
+>) {
+  return {
+    id: row.id,
+    mailbox: row.mailbox,
+    subject: row.subject,
+    artistName: row.artistName,
+    releaseTitle: row.releaseTitle,
+    bandcampUrl: row.bandcampUrl,
+    receivedAt: row.receivedAt,
+    importedAt: row.importedAt,
+  };
+}
+
 async function getConnection(userId: string) {
   const [row] = await db.select().from(imapConnections)
     .where(eq(imapConnections.userId, userId))
@@ -84,8 +99,32 @@ emailImportRoutes.get("/me/email-import/bandcamp", async (c) => {
   const row = await getConnection(userId);
   const [stats] = await db.select({
     imports: sql<number>`count(*)::int`.as("imports"),
+    uniqueArtists: sql<number>`count(distinct ${bandcampEmailImports.normalizedArtistName})::int`.as("unique_artists"),
+    lastImportedAt: sql<Date | null>`max(${bandcampEmailImports.importedAt})`.as("last_imported_at"),
   }).from(bandcampEmailImports).where(eq(bandcampEmailImports.userId, userId));
-  return c.json({ ...connectionPayload(row), imports: Number(stats?.imports || 0) });
+  const recentRows = await db.select({
+    id: bandcampEmailImports.id,
+    mailbox: bandcampEmailImports.mailbox,
+    subject: bandcampEmailImports.subject,
+    artistName: bandcampEmailImports.artistName,
+    releaseTitle: bandcampEmailImports.releaseTitle,
+    bandcampUrl: bandcampEmailImports.bandcampUrl,
+    receivedAt: bandcampEmailImports.receivedAt,
+    importedAt: bandcampEmailImports.importedAt,
+  }).from(bandcampEmailImports)
+    .where(eq(bandcampEmailImports.userId, userId))
+    .orderBy(desc(bandcampEmailImports.importedAt))
+    .limit(25);
+  return c.json({
+    ...connectionPayload(row),
+    imports: Number(stats?.imports || 0),
+    stats: {
+      imports: Number(stats?.imports || 0),
+      uniqueArtists: Number(stats?.uniqueArtists || 0),
+      lastImportedAt: stats?.lastImportedAt || null,
+    },
+    recentImports: recentRows.map(importPayload),
+  });
 });
 
 /* ── POST /me/email-import/bandcamp/connect ─── */
@@ -181,6 +220,7 @@ emailImportRoutes.post("/me/email-import/bandcamp/sync", zValidator("json", sync
   let addedArtists = 0;
   let duplicates = 0;
   let limitHit = false;
+  const importedItems: ReturnType<typeof importPayload>[] = [];
 
   await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`bandcamp-email:${userId}`}))`);
@@ -228,7 +268,7 @@ emailImportRoutes.post("/me/email-import/bandcamp/sync", zValidator("json", sync
         addedArtists++;
       }
 
-      await tx.insert(bandcampEmailImports).values({
+      const importRow = {
         id: crypto.randomUUID(),
         userId,
         connectionId: connection.id,
@@ -241,7 +281,10 @@ emailImportRoutes.post("/me/email-import/bandcamp/sync", zValidator("json", sync
         releaseTitle: item.releaseTitle,
         bandcampUrl: item.bandcampUrl,
         receivedAt: item.receivedAt,
-      });
+        importedAt: new Date(),
+      };
+      await tx.insert(bandcampEmailImports).values(importRow);
+      importedItems.push(importPayload(importRow));
       imported++;
     }
   });
@@ -261,6 +304,15 @@ emailImportRoutes.post("/me/email-import/bandcamp/sync", zValidator("json", sync
     duplicates,
     limitHit,
     maxArtists: plan.maxArtists === Infinity ? null : plan.maxArtists,
+    items: scan.purchases.slice(0, 100).map((item) => ({
+      uid: item.uid,
+      mailbox: connection.mailbox,
+      artistName: item.artistName,
+      releaseTitle: item.releaseTitle,
+      bandcampUrl: item.bandcampUrl,
+      receivedAt: item.receivedAt,
+    })),
+    importedItems,
   }, limitHit ? 207 : 200);
 });
 

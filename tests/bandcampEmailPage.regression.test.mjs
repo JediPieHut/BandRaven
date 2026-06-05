@@ -42,3 +42,19 @@ test("Bandcamp email form uses provider presets and app-password links", () => {
   assert.ok(pageSource.includes("myaccount.google.com/apppasswords"), "Gmail app-password link is present");
   assert.ok(pageSource.includes("applyProvider"), "dropdown changes update server settings");
 });
+
+test("Bandcamp email page explains mailbox scope and shows import details", () => {
+  assert.ok(pageSource.includes("Mailbox / folder to scan"), "mailbox field explains folders");
+  assert.ok(pageSource.includes("INBOX scans only your inbox"), "page clarifies INBOX scope");
+  assert.ok(pageSource.includes("renderScanScope"), "scan scope summary is rendered");
+  assert.ok(pageSource.includes("renderStoredStats"), "stored import stats are rendered");
+  assert.ok(pageSource.includes("renderRecentImports"), "recent imported emails are rendered");
+  assert.ok(pageSource.includes("renderImportDetails"), "last-run import details are rendered");
+});
+
+test("Bandcamp email API returns stats and recent imports for the dashboard", () => {
+  assert.ok(routeSource.includes("uniqueArtists"), "API returns unique artist count");
+  assert.ok(routeSource.includes("lastImportedAt"), "API returns last imported timestamp");
+  assert.ok(routeSource.includes("recentImports"), "API returns recent import rows");
+  assert.ok(routeSource.includes("importedItems"), "sync returns newly saved receipt rows");
+});

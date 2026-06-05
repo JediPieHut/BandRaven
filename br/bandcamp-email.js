@@ -80,13 +80,17 @@
 
   function renderResult() {
     if (!lastResult) return "";
-    return '<div class="bc-result-grid">' +
+    return '<div class="bc-detail-block">' +
+      '<div class="bc-section-title"><span>Last import</span><strong>' + esc(lastResult.found || 0) + ' found</strong></div>' +
+      '<div class="bc-result-grid">' +
       stat("Scanned", lastResult.scanned || 0) +
       stat("Bandcamp hits", lastResult.found || 0) +
       stat("Receipts saved", lastResult.imported || 0) +
       stat("Artists added", lastResult.addedArtists || 0) +
-    '</div>' +
-    (lastResult.limitHit ? '<div class="bc-page-note warn">Artist limit reached before every discovered artist could be added.</div>' : '');
+      '</div>' +
+      (lastResult.limitHit ? '<div class="bc-page-note warn">Artist limit reached before every discovered artist could be added.</div>' : '') +
+      renderImportDetails(lastResult.importedItems || lastResult.items || [], lastResult.importedItems && lastResult.importedItems.length ? "Newly saved receipts" : "Found receipts") +
+    '</div>';
   }
 
   function stat(label, value) {
@@ -103,7 +107,7 @@
     return '<div class="bc-import-panel">' +
       '<div class="bc-panel-head">' +
         '<div><p class="eyebrow">Mailbox</p><h2>' + (st.connected ? 'Update connection' : 'Connect email') + '</h2></div>' +
-        '<p>Pick your provider, paste an app password, and BandRaven will test the mailbox before saving anything.</p>' +
+        '<p>Pick your provider, paste an app password, and choose which mailbox folder to scan.</p>' +
       '</div>' +
       '<div class="bc-email-grid">' +
         providerField(provider) +
@@ -114,7 +118,8 @@
           field("bcPageHost", "IMAP host", st.host || preset.host, "imap.example.com", "text") +
           field("bcPagePort", "Port", st.port || preset.port, "", "number") +
         '</div>' +
-        field("bcPageMailbox", "Mailbox", st.mailbox || "INBOX", "", "text", "wide") +
+        field("bcPageMailbox", "Mailbox / folder to scan", st.mailbox || "INBOX", "INBOX", "text", "wide") +
+        '<div class="bc-provider-hint wide">INBOX scans only your inbox. If Bandcamp receipts are archived or filtered, enter that folder name instead, such as an All Mail or Bandcamp folder.</div>' +
       '</div>' +
       '<div class="bc-email-checks">' +
         '<label><input id="bcPageSecure" type="checkbox" ' + (st.secure === false ? '' : 'checked') + ' /> TLS</label>' +
@@ -168,11 +173,67 @@
       '<div class="bc-page-grid">' +
         '<div>' +
           renderStatusCard() +
-          '<div class="bc-page-note">BandRaven reads matching Bandcamp receipt messages, extracts artist names, and adds new artists through the same library limits and duplicate checks as manual imports.</div>' +
+          renderScanScope() +
+          renderStoredStats() +
           renderResult() +
+          renderRecentImports() +
         '</div>' +
         renderForm() +
       '</div>' +
+    '</div>';
+  }
+
+  function renderScanScope() {
+    var st = status || {};
+    var mailbox = st.mailbox || "INBOX";
+    return '<div class="bc-scope-card">' +
+      '<div class="bc-section-title"><span>Scan scope</span><strong>' + esc(mailbox) + '</strong></div>' +
+      '<p>BandRaven scans one IMAP mailbox folder at a time. <b>' + esc(mailbox) + '</b> means it will only look inside that folder, not every folder in the email account.</p>' +
+      '<p>During import it searches for Bandcamp-looking messages, extracts artist and release names, saves a receipt record, and adds new artists to your library.</p>' +
+    '</div>';
+  }
+
+  function renderStoredStats() {
+    var st = status || {};
+    var stats = st.stats || {};
+    var last = stats.lastImportedAt ? new Date(stats.lastImportedAt).toLocaleString() : "Never";
+    return '<div class="bc-result-grid bc-stored-grid">' +
+      stat("Saved receipts", stats.imports || st.imports || 0) +
+      stat("Unique artists", stats.uniqueArtists || 0) +
+      stat("Mailbox", st.mailbox || "INBOX") +
+      stat("Last saved", last) +
+    '</div>';
+  }
+
+  function renderRecentImports() {
+    var rows = (status && status.recentImports) || [];
+    if (!rows.length) {
+      return '<div class="bc-detail-block"><div class="bc-section-title"><span>Imported emails</span><strong>0 saved</strong></div>' +
+        '<div class="bc-empty-list">No Bandcamp receipts have been saved yet. Connect email, then run Import now.</div></div>';
+    }
+    return renderImportDetails(rows, "Imported emails");
+  }
+
+  function renderImportDetails(rows, title) {
+    rows = rows || [];
+    if (!rows.length) return "";
+    return '<div class="bc-detail-block">' +
+      '<div class="bc-section-title"><span>' + esc(title) + '</span><strong>' + rows.length + '</strong></div>' +
+      '<div class="bc-import-list">' + rows.slice(0, 25).map(renderImportRow).join("") + '</div>' +
+    '</div>';
+  }
+
+  function renderImportRow(row) {
+    var received = row.receivedAt ? new Date(row.receivedAt).toLocaleDateString() : "";
+    var imported = row.importedAt ? new Date(row.importedAt).toLocaleDateString() : "";
+    var title = row.releaseTitle ? ' · ' + esc(row.releaseTitle) : "";
+    return '<div class="bc-import-row">' +
+      '<div class="bc-import-row-main">' +
+        '<strong>' + esc(row.artistName || "Unknown artist") + '</strong>' +
+        '<span>' + title + '</span>' +
+        '<small>' + esc(row.mailbox || (status && status.mailbox) || "INBOX") + (received ? ' · received ' + esc(received) : '') + (imported ? ' · saved ' + esc(imported) : '') + '</small>' +
+      '</div>' +
+      (row.bandcampUrl ? '<a class="btn btn-sm btn-ghost" href="' + esc(row.bandcampUrl) + '" target="_blank" rel="noopener">Open</a>' : '<span class="chip"><span class="dot"></span>No link</span>') +
     '</div>';
   }
 
