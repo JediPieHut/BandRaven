@@ -209,3 +209,45 @@ export const passkeys = pgTable("passkeys", {
   uniqueIndex("idx_passkeys_cred_id").on(t.credentialId),
   index("idx_passkeys_user").on(t.userId),
 ]);
+
+/* ══ imap_connections (email imports) ═════════ */
+export const imapConnections = pgTable("imap_connections", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull().default("custom"),
+  host: text("host").notNull(),
+  port: integer("port").notNull().default(993),
+  secure: boolean("secure").notNull().default(true),
+  username: text("username").notNull(),
+  passwordEncrypted: text("password_encrypted").notNull(),
+  mailbox: text("mailbox").notNull().default("INBOX"),
+  enabled: boolean("enabled").notNull().default(true),
+  autoSync: boolean("auto_sync").notNull().default(false),
+  lastSyncedAt: timestamp("last_synced_at"),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("idx_imap_connections_user").on(t.userId),
+  index("idx_imap_connections_enabled").on(t.enabled, t.autoSync),
+]);
+
+/* ══ bandcamp_email_imports (dedupe + audit) ══ */
+export const bandcampEmailImports = pgTable("bandcamp_email_imports", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  connectionId: text("connection_id").references(() => imapConnections.id, { onDelete: "set null" }),
+  mailbox: text("mailbox").notNull().default("INBOX"),
+  messageUid: integer("message_uid").notNull(),
+  messageId: text("message_id"),
+  subject: text("subject"),
+  artistName: text("artist_name").notNull(),
+  normalizedArtistName: text("normalized_artist_name").notNull(),
+  releaseTitle: text("release_title"),
+  bandcampUrl: text("bandcamp_url"),
+  receivedAt: timestamp("received_at"),
+  importedAt: timestamp("imported_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("idx_bc_email_user_msg").on(t.userId, t.mailbox, t.messageUid),
+  index("idx_bc_email_user_artist").on(t.userId, t.normalizedArtistName),
+]);

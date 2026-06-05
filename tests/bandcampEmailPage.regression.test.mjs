@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const html = await readFile(resolve(root, "BandRaven.html"), "utf8");
+const appSource = await readFile(resolve(root, "br/app.js"), "utf8");
+const pageSource = await readFile(resolve(root, "br/bandcamp-email.js"), "utf8");
+const settingsSource = await readFile(resolve(root, "br/settings.js"), "utf8");
+const routeSource = await readFile(resolve(root, "src/routes/emailImport.ts"), "utf8");
+
+test("Bandcamp email import is loaded but owner-gated in navigation", () => {
+  assert.ok(html.includes('src="br/bandcamp-email.js"'), "page module is loaded by the app shell");
+  assert.ok(appSource.includes('id: "bandcamp-email"'), "Bandcamp route exists for private testing");
+  assert.ok(appSource.includes('ownerOnly: true'), "Bandcamp route is hidden from non-owner users");
+  assert.ok(appSource.includes('isFeatureOwner'), "navigation and route access use the owner gate");
+  assert.ok(pageSource.includes('BR.pages["bandcamp-email"]'), "page registers with the SPA router");
+});
+
+test("Settings links to the Bandcamp page only through the gated card", () => {
+  assert.ok(settingsSource.includes("BR.isFeatureOwner"), "Settings card is hidden for non-owner users");
+  assert.ok(settingsSource.includes('BR.goTo("bandcamp-email")'), "Settings card opens the dedicated page");
+  assert.equal(settingsSource.includes('id="bcEmailHost"'), false, "Settings no longer renders the IMAP connection form");
+});
+
+test("Bandcamp email API is owner-gated during private testing", () => {
+  assert.ok(routeSource.includes('BANDCAMP_EMAIL_TESTER = "brookewhatnall@icloud.com"'), "backend gate uses the tester account");
+  assert.ok(routeSource.includes('return c.json({ error: "Not found" }, 404)'), "non-testers do not see the private API");
+});

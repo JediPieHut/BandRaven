@@ -94,15 +94,20 @@ window.BR = (function () {
   const ravenMark = `<span style="display:grid;place-items:center;width:100%;height:100%;color:var(--accent)">${IC.raven}</span>`;
 
   /* ── rail ──────────────────────────────────── */
+  const OWNER_EMAIL = "brookewhatnall@icloud.com";
+  function isFeatureOwner() {
+    return String((state.user && state.user.email) || "").toLowerCase() === OWNER_EMAIL;
+  }
   const BASE_NAV = [
     { id: "releases", label: "Releases", icon: IC.releases, count: () => state.liveReleaseCount || 0 },
     { id: "library", label: "Library", icon: IC.library, count: () => state.libArtists.length + state.libLabels.length },
+    { id: "bandcamp-email", label: "Bandcamp", icon: IC.bandcamp || IC.link, count: () => null, ownerOnly: true },
     { id: "purchase", label: "Purchase", icon: IC.purchase, count: () => state.purchase.filter(p => p.lane === "buy").length },
     { id: "apple-sync", label: "Playlists", icon: IC.apple, count: () => null },
     { id: "settings", label: "Settings", icon: IC.settings, count: () => null },
   ];
   function getNavItems() {
-    const items = [...BASE_NAV];
+    const items = BASE_NAV.filter(n => !n.ownerOnly || isFeatureOwner());
     const sub = (state.user && state.user.subscriptionStatus) || "free";
     if (sub === "free") {
       // insert before settings
@@ -159,6 +164,10 @@ window.BR = (function () {
   /* ── router ────────────────────────────────── */
   function goTo(route) {
     if (!pages[route]) return;
+    if (route === "bandcamp-email" && !isFeatureOwner()) {
+      toast("Unavailable", "Bandcamp email import is not available yet.", "err");
+      route = "releases";
+    }
     state.route = route;
     closeSheet();
     renderRail();
@@ -448,6 +457,7 @@ window.BR = (function () {
   // upstream music APIs on every page load.
   function maybeAutoSync() {
     if (!window.API || !window.API.startReleaseSync || !state.user) return;
+    maybeAutoSyncBandcampEmail();
     var plan = state.user.subscriptionStatus || "free";
     if (plan !== "pro" && plan !== "beta") return;
     window.API.getPreferences().then(function(prefs) {
@@ -458,6 +468,28 @@ window.BR = (function () {
       if (now - last < 12 * 3600 * 1000) return;
       localStorage.setItem(KEY, String(now));
       window.API.startReleaseSync().catch(function() {});
+    }).catch(function() {});
+  }
+
+  function maybeAutoSyncBandcampEmail() {
+    if (!window.API.getBandcampEmailImport || !window.API.syncBandcampEmail) return;
+    window.API.getBandcampEmailImport().then(function(status) {
+      if (!status || !status.connected || !status.autoSync) return;
+      var KEY = "br_bandcamp_email_autosync_at";
+      var last = parseInt(localStorage.getItem(KEY) || "0", 10) || 0;
+      var now = Date.now();
+      if (now - last < 12 * 3600 * 1000) return;
+      localStorage.setItem(KEY, String(now));
+      window.API.syncBandcampEmail({ maxMessages: 50, sinceDays: 30 }).then(function(res) {
+        if (res && res.ok && res.addedArtists && window.API.getArtists) {
+          window.API.getArtists().then(function(a) {
+            if (Array.isArray(a.artists)) {
+              state.libArtists = a.artists;
+              renderRail();
+            }
+          }).catch(function() {});
+        }
+      }).catch(function() {});
     }).catch(function() {});
   }
 
@@ -674,5 +706,6 @@ window.BR = (function () {
     state, pages, NAV: BASE_NAV, getNavItems: getNavItems, boot, goTo, toast, openSheet, closeSheet, countUp, enterApp,
     persist, persistSettings, setAccent, prefersReduced, esc, $, $$, IC, DATA, vinylSVG, ravenMark, renderRail, player,
     startCheckout: startCheckout, showUpgradeModal: showUpgradeModal, loadPurchaseList: loadPurchaseList,
+    isFeatureOwner: isFeatureOwner,
   };
 })();

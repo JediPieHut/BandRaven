@@ -34,6 +34,50 @@ async function ensurePasskeysSchema(client: pg.PoolClient) {
   }
 }
 
+async function ensureBandcampEmailImportSchema(client: pg.PoolClient) {
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS imap_connections (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL DEFAULT 'custom',
+      host TEXT NOT NULL,
+      port INTEGER NOT NULL DEFAULT 993,
+      secure BOOLEAN NOT NULL DEFAULT true,
+      username TEXT NOT NULL,
+      password_encrypted TEXT NOT NULL,
+      mailbox TEXT NOT NULL DEFAULT 'INBOX',
+      enabled BOOLEAN NOT NULL DEFAULT true,
+      auto_sync BOOLEAN NOT NULL DEFAULT false,
+      last_synced_at TIMESTAMPTZ,
+      last_error TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_imap_connections_user ON imap_connections(user_id)`);
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_imap_connections_enabled ON imap_connections(enabled, auto_sync)`);
+
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS bandcamp_email_imports (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      connection_id TEXT REFERENCES imap_connections(id) ON DELETE SET NULL,
+      mailbox TEXT NOT NULL DEFAULT 'INBOX',
+      message_uid INTEGER NOT NULL,
+      message_id TEXT,
+      subject TEXT,
+      artist_name TEXT NOT NULL,
+      normalized_artist_name TEXT NOT NULL,
+      release_title TEXT,
+      bandcamp_url TEXT,
+      received_at TIMESTAMPTZ,
+      imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_bc_email_user_msg ON bandcamp_email_imports(user_id, mailbox, message_uid)`);
+  await client.query(`CREATE INDEX IF NOT EXISTS idx_bc_email_user_artist ON bandcamp_email_imports(user_id, normalized_artist_name)`);
+}
+
 export async function migrate() {
   const client = await pool.connect();
   try {
@@ -238,6 +282,7 @@ export async function migrate() {
 
     // Passkeys: separate step so a partial table never blocks column adds
     await ensurePasskeysSchema(client);
+    await ensureBandcampEmailImportSchema(client);
 
     // oauth_states.kind — only add when missing (NOT NULL + DEFAULT on existing rows is safe)
     await client.query(`

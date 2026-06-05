@@ -210,6 +210,28 @@ window.API = {
     return fetch("/me/apple/disconnect", { method: "POST", credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
+  getBandcampEmailImport: function() {
+    return fetch("/me/email-import/bandcamp", { credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
+  },
+  connectBandcampEmail: function(fields) {
+    return fetch("/me/email-import/bandcamp/connect", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(fields)
+    }).then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
+  },
+  syncBandcampEmail: function(fields) {
+    return fetch("/me/email-import/bandcamp/sync", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(fields || {})
+    }).then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
+  },
+  disconnectBandcampEmail: function() {
+    return fetch("/me/email-import/bandcamp", { method: "DELETE", credentials: "same-origin" })
+      .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, statusCode: r.status }, data); }); });
+  },
   getAppleDeveloperToken: function() {
     return fetch("/me/apple/developer-token", { credentials: "same-origin" })
       .then(function(r) { return r.json().then(function(data) { return Object.assign({ ok: r.ok, status: r.status }, data); }); });

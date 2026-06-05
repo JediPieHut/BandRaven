@@ -13,6 +13,7 @@ import type { HonoVariables } from "./types.js";
 import { migrate } from "./db/migrate.js";
 import { authRoutes } from "./routes/auth.js";
 import { libraryRoutes } from "./routes/library.js";
+import { emailImportRoutes } from "./routes/emailImport.js";
 import { sessionMiddleware } from "./middleware/session.js";
 import { checkRate } from "./utils/rateLimit.js";
 import { sendPasswordReset } from "./utils/email.js";
@@ -229,6 +230,7 @@ app.use("/me/*", sessionMiddleware);
 app.use("/library/*", sessionMiddleware);
 app.use("/admin/*", sessionMiddleware);
 app.route("/", libraryRoutes);
+app.route("/", emailImportRoutes);
 
 function requireAdmin(c: Context<{ Variables: HonoVariables }>): boolean {
   const user = c.var.user;

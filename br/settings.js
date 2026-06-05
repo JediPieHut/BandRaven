@@ -21,6 +21,7 @@
   var _sessions = null;
   var _billing = null;
   var _passkeys = null;
+  var _bcEmail = null;
   var OWNER_EMAIL = "brookewhatnall@icloud.com";
 
   function isOwner() {
@@ -52,6 +53,36 @@
       '<div class="conn-meta"><div class="conn-name">Apple Music</div>' +
         '<div class="conn-sub">Apple Music integration requires server-side MusicKit setup</div></div>' +
       '<span class="chip"><span class="dot" style="background:var(--text-4)"></span>Unavailable</span>' +
+    '</div>';
+  }
+
+  function bandcampEmailCard() {
+    if (!BR.isFeatureOwner || !BR.isFeatureOwner()) return "";
+    var st = _bcEmail || {};
+    var icon = IC.bandcamp || IC.link;
+    if (st.connected) {
+      var last = st.lastSyncedAt ? new Date(st.lastSyncedAt).toLocaleString() : "Never";
+      var imports = Number(st.imports || 0);
+      return '<div class="conn-card">' +
+        '<div class="conn-logo" style="background:var(--accent-soft);color:var(--accent)">' + icon + '</div>' +
+        '<div class="conn-meta"><div class="conn-name">Bandcamp email import</div>' +
+          '<div class="conn-sub">' + esc(st.username || "") + ' · ' + imports + ' imported receipt' + (imports === 1 ? '' : 's') + ' · Last sync: ' + esc(last) + '</div>' +
+          (st.lastError ? '<div class="conn-sub" style="color:var(--warn)">Last issue: ' + esc(st.lastError) + '</div>' : '') +
+        '</div>' +
+        '<div class="conn-actions">' +
+          (st.autoSync ? '<span class="chip ok"><span class="dot"></span>Auto</span>' : '<span class="chip"><span class="dot" style="background:var(--text-4)"></span>Manual</span>') +
+          '<button class="btn btn-sm btn-primary" id="bcEmailManage">Manage import</button>' +
+        '</div>' +
+      '</div>';
+    }
+    return '<div class="conn-card">' +
+      '<div class="conn-logo" style="background:var(--accent-soft);color:var(--accent)">' + icon + '</div>' +
+      '<div class="conn-meta"><div class="conn-name">Bandcamp email import</div>' +
+        '<div class="conn-sub">Connect IMAP to find Bandcamp purchase emails and add discovered artists to your library</div></div>' +
+      '<div class="conn-actions">' +
+        '<span class="chip"><span class="dot" style="background:var(--text-4)"></span>Not connected</span>' +
+        '<button class="btn btn-sm btn-primary" id="bcEmailManage">Set up import</button>' +
+      '</div>' +
     '</div>';
   }
 
@@ -258,6 +289,7 @@
     connections: function() {
       return '<div class="set-block"><h3>Services</h3><p class="desc">Configure integrations for richer release data.</p>' +
         appleCard(_status) +
+        bandcampEmailCard() +
       '</div>';
     },
     security: function() { return securitySection(); },
@@ -367,9 +399,12 @@
       // Load service status
       window.API.getStatus().then(function(s) {
         _status = s;
-        var sec = node.querySelector('.set-section[data-sec="connections"]');
-        if (sec) sec.innerHTML = SECTIONS.connections();
-        bindAppleDisco(node);
+        renderConnectionsSection(node);
+      }).catch(function() {});
+
+      window.API.getBandcampEmailImport().then(function(s) {
+        _bcEmail = s;
+        renderConnectionsSection(node);
       }).catch(function() {});
 
       // Load 2FA status
@@ -404,6 +439,7 @@
       }).catch(function() {});
 
       bindAppleDisco(node);
+      bindBandcampEmail(node);
       bindSecurity(node);
       bindBilling(node);
       bindProfile(node);
@@ -458,6 +494,14 @@
     window.API.savePreferences(patch).catch(function() {});
   }
 
+  function renderConnectionsSection(node) {
+    var sec = node.querySelector('.set-section[data-sec="connections"]');
+    if (!sec) return;
+    sec.innerHTML = SECTIONS.connections();
+    bindAppleDisco(node);
+    bindBandcampEmail(node);
+  }
+
   function bindToggles(node) {
     $$(".toggle[data-toggle]", node).forEach(function(t) {
       t.onclick = function() {
@@ -479,9 +523,7 @@
         discoBtn.disabled = true; discoBtn.textContent = "Disconnecting…";
         window.API.disconnectApple().then(function() {
           if (_status) _status.appleMusicConnected = false;
-          var sec = node.querySelector('.set-section[data-sec="connections"]');
-          if (sec) sec.innerHTML = SECTIONS.connections();
-          bindAppleDisco(node);
+          renderConnectionsSection(node);
           BR.toast("Disconnected", "Apple Music disconnected", "ok");
         }).catch(function() {
           discoBtn.disabled = false; discoBtn.textContent = "Disconnect";
@@ -498,9 +540,7 @@
         window.API.connectApple().then(function(res) {
           if (res && res.ok) {
             if (_status) _status.appleMusicConnected = true;
-            var sec = node.querySelector('.set-section[data-sec="connections"]');
-            if (sec) sec.innerHTML = SECTIONS.connections();
-            bindAppleDisco(node);
+            renderConnectionsSection(node);
             BR.toast("Apple Music connected", "Your account is now linked", "ok");
             return;
           }
@@ -513,6 +553,11 @@
         });
       };
     }
+  }
+
+  function bindBandcampEmail(node) {
+    var manageBtn = node.querySelector("#bcEmailManage");
+    if (manageBtn) manageBtn.onclick = function() { BR.goTo("bandcamp-email"); };
   }
 
   function bindSecurity(node) {
