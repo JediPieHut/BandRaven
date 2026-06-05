@@ -94,9 +94,9 @@ window.BR = (function () {
   const ravenMark = `<span style="display:grid;place-items:center;width:100%;height:100%;color:var(--accent)">${IC.raven}</span>`;
 
   /* ── rail ──────────────────────────────────── */
-  const OWNER_EMAIL = "brookewhatnall@icloud.com";
+  const FEATURE_TESTERS = ["brookewhatnall@icloud.com", "marcos.alonso@me.com"];
   function isFeatureOwner() {
-    return String((state.user && state.user.email) || "").toLowerCase() === OWNER_EMAIL;
+    return FEATURE_TESTERS.indexOf(String((state.user && state.user.email) || "").toLowerCase()) > -1;
   }
   const BASE_NAV = [
     { id: "releases", label: "Releases", icon: IC.releases, count: () => state.liveReleaseCount || 0 },

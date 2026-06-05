@@ -11,11 +11,11 @@ import { getPlan } from "../utils/plans.js";
 import { scanBandcampEmails, verifyImapConnection, type ImapImportConfig } from "../services/bandcampEmailImport.js";
 
 export const emailImportRoutes = new Hono<{ Variables: HonoVariables }>();
-const BANDCAMP_EMAIL_TESTER = "brookewhatnall@icloud.com";
+const BANDCAMP_EMAIL_TESTERS = new Set(["brookewhatnall@icloud.com", "marcos.alonso@me.com"]);
 
 emailImportRoutes.use("/me/email-import/bandcamp*", async (c, next) => {
   const email = String(c.var.user?.email || "").toLowerCase();
-  if (email !== BANDCAMP_EMAIL_TESTER) return c.json({ error: "Not found" }, 404);
+  if (!BANDCAMP_EMAIL_TESTERS.has(email)) return c.json({ error: "Not found" }, 404);
   await next();
 });
 

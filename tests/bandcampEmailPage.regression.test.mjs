@@ -16,6 +16,7 @@ test("Bandcamp email import is loaded but owner-gated in navigation", () => {
   assert.ok(appSource.includes('id: "bandcamp-email"'), "Bandcamp route exists for private testing");
   assert.ok(appSource.includes('ownerOnly: true'), "Bandcamp route is hidden from non-owner users");
   assert.ok(appSource.includes('isFeatureOwner'), "navigation and route access use the owner gate");
+  assert.ok(appSource.includes("marcos.alonso@me.com"), "Marcos can access the private page");
   assert.ok(pageSource.includes('BR.pages["bandcamp-email"]'), "page registers with the SPA router");
 });
 
@@ -26,7 +27,8 @@ test("Settings links to the Bandcamp page only through the gated card", () => {
 });
 
 test("Bandcamp email API is owner-gated during private testing", () => {
-  assert.ok(routeSource.includes('BANDCAMP_EMAIL_TESTER = "brookewhatnall@icloud.com"'), "backend gate uses the tester account");
+  assert.ok(routeSource.includes("BANDCAMP_EMAIL_TESTERS"), "backend gate uses a tester allowlist");
+  assert.ok(routeSource.includes("marcos.alonso@me.com"), "Marcos can access the private API");
   assert.ok(routeSource.includes('return c.json({ error: "Not found" }, 404)'), "non-testers do not see the private API");
 });
 
