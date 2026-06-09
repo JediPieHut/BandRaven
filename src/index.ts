@@ -508,6 +508,17 @@ app.get("/me", async (c) => {
 // Delete account
 app.delete("/me", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
+  const user = c.var.user;
+  // Stop billing before the account row disappears — an orphaned Stripe
+  // subscription would keep charging someone who can no longer log in.
+  if (stripe && user.stripeSubscriptionId) {
+    try {
+      await stripe.subscriptions.cancel(user.stripeSubscriptionId);
+      console.log(`[billing] cancelled subscription ${user.stripeSubscriptionId} on account deletion (user ${userId})`);
+    } catch (e) {
+      console.error(`[billing] failed to cancel subscription ${user.stripeSubscriptionId} on account deletion:`, e);
+    }
+  }
   const { db } = await import("./db/index.js");
   const { users } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
@@ -1348,12 +1359,23 @@ app.post("/webhooks/stripe", async (c) => {
   }
 
   const { db } = await import("./db/index.js");
-  const { users } = await import("./db/schema.js");
+  const { users, stripeWebhookEvents } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
+
+  // Idempotency: Stripe retries delivery, and a replayed event must never
+  // re-run billing state changes. Claim each event id exactly once.
+  const claimed = await db.insert(stripeWebhookEvents)
+    .values({ id: event.id, type: event.type })
+    .onConflictDoNothing()
+    .returning({ id: stripeWebhookEvents.id });
+  if (!claimed.length) {
+    return c.json({ received: true, duplicate: true });
+  }
 
   const obj = event.data.object as unknown as ApiRecord;
   const customerId = obj.customer as string | undefined;
   const metadata = obj.metadata as ApiRecord | undefined;
+  let summary: string | null = null;
 
   async function userByCustomer(cid: string) {
     const [row] = await db.select({ id: users.id }).from(users).where(eq(users.stripeCustomerId, cid)).limit(1);
@@ -1368,6 +1390,7 @@ app.post("/webhooks/stripe", async (c) => {
         await db.update(users)
           .set({ subscriptionStatus: "pro", stripeSubscriptionId: subId || null })
           .where(eq(users.id, userId));
+        summary = `user ${userId} → pro`;
         console.log(`[stripe] checkout.session.completed → user ${userId} → pro`);
       }
       break;
@@ -1379,6 +1402,7 @@ app.post("/webhooks/stripe", async (c) => {
           await db.update(users)
             .set({ subscriptionStatus: "free", stripeSubscriptionId: null })
             .where(eq(users.id, row.id));
+          summary = `user ${row.id} → free`;
           console.log(`[stripe] subscription.deleted → user ${row.id} → free`);
         }
       }
@@ -1388,9 +1412,14 @@ app.post("/webhooks/stripe", async (c) => {
       if (customerId) {
         const row = await userByCustomer(customerId);
         if (row) {
-          const status = obj.status === "active" ? "pro" : "free";
+          // Stripe retries failed payments for days before cancelling. Keep
+          // past_due subscribers on pro until the subscription actually ends —
+          // an instant downgrade over one bounced card reads as a billing bug.
+          const entitled = ["active", "trialing", "past_due"].includes(String(obj.status));
+          const status = entitled ? "pro" : "free";
           await db.update(users).set({ subscriptionStatus: status }).where(eq(users.id, row.id));
-          console.log(`[stripe] subscription.updated → user ${row.id} → ${status}`);
+          summary = `user ${row.id} → ${status} (stripe status: ${String(obj.status)})`;
+          console.log(`[stripe] subscription.updated → ${summary}`);
         }
       }
       break;
@@ -1398,10 +1427,19 @@ app.post("/webhooks/stripe", async (c) => {
     case "invoice.payment_failed": {
       if (customerId) {
         const row = await userByCustomer(customerId);
-        if (row) console.warn(`[stripe] payment failed for user ${row.id}`);
+        if (row) {
+          summary = `payment failed for user ${row.id}`;
+          console.warn(`[stripe] ${summary}`);
+        }
       }
       break;
     }
+  }
+
+  if (summary) {
+    try {
+      await db.update(stripeWebhookEvents).set({ summary }).where(eq(stripeWebhookEvents.id, event.id));
+    } catch { /* audit-only — never fail the webhook over it */ }
   }
 
   return c.json({ received: true });

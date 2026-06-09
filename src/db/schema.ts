@@ -185,6 +185,14 @@ export const releaseCatalog = pgTable("release_catalog", {
   uniqueIndex("idx_catalog_artist_title").on(t.artistNormalized, t.titleNormalized),
 ]);
 
+/* ══ stripe_webhook_events (idempotency + billing audit) ══ */
+export const stripeWebhookEvents = pgTable("stripe_webhook_events", {
+  id: text("id").primaryKey(), // Stripe event id (evt_…)
+  type: text("type").notNull(),
+  summary: text("summary"),
+  receivedAt: timestamp("received_at").notNull().defaultNow(),
+});
+
 /* ══ digest_runs (weekly digest scheduler dedup) ══ */
 export const digestRuns = pgTable("digest_runs", {
   runKey: text("run_key").primaryKey(),

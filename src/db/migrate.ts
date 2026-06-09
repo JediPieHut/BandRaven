@@ -278,6 +278,13 @@ export async function migrate() {
         sent INTEGER NOT NULL DEFAULT 0,
         skipped INTEGER NOT NULL DEFAULT 0
       );
+
+      CREATE TABLE IF NOT EXISTS stripe_webhook_events (
+        id TEXT PRIMARY KEY,
+        type TEXT NOT NULL,
+        summary TEXT,
+        received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
     `);
 
     // Passkeys: separate step so a partial table never blocks column adds
