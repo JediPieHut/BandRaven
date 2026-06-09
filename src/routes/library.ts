@@ -11,7 +11,7 @@ import type { InferSelectModel } from "drizzle-orm";
 type WatchlistArtistRow = InferSelectModel<typeof watchlistArtists>;
 type LibraryLabelRow = InferSelectModel<typeof libraryLabels>;
 type ReleaseRow = InferSelectModel<typeof releases>;
-import { getPlan, releasesQueryLimit } from "../utils/plans.js";
+import { getPlan, maxMonthsBack, releasesQueryLimit } from "../utils/plans.js";
 import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, findAppleReleaseMatch, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, searchDiscogsLabels, resolveBandcampLabelIdentity, resolveBandcampUrlFromAlbumId, UA, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 import { type ApiRecord, str, rec } from "../utils/apiRecord.js";
@@ -558,7 +558,7 @@ library.post("/library/artists/:id/sync", async (c) => {
   }
 
   const rawMonths = c.req.query("months") || "12";
-  const monthsBack = clampMonths(rawMonths);
+  const monthsBack = clampMonths(rawMonths, maxMonthsBack(c.var.user.subscriptionStatus || "free"));
 
   await cleanupMismatchedArtistBandcampRows(userId, artist);
 
@@ -613,8 +613,8 @@ library.get("/library/releases", async (c) => {
   const userId = c.var.userId;
   const user = c.var.user;
   const max = releasesQueryLimit(user.subscriptionStatus || "free");
-  // Honor the user's sync window (Settings › Library › Sync Window).
-  const cutoffStr = cutoffString(clampMonths(c.req.query("months")));
+  // Honor the user's sync window (Settings › Library › Sync Window), capped by plan.
+  const cutoffStr = cutoffString(clampMonths(c.req.query("months"), maxMonthsBack(user.subscriptionStatus || "free")));
   const result = await db.select().from(releases)
     .where(and(
       eq(releases.userId, userId),
@@ -881,7 +881,7 @@ library.post("/library/releases/sync", async (c) => {
 
   const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
   const rawMonths = body?.months ?? c.req.query("months");
-  const monthsBack = clampMonths(rawMonths);
+  const monthsBack = clampMonths(rawMonths, maxMonthsBack(c.var.user.subscriptionStatus || "free"));
 
   // Sync all artists
   const artists = await db.select().from(watchlistArtists)
@@ -983,11 +983,11 @@ async function processLabelSync(userId: string, labels: LibraryLabelRow[], month
   }
 }
 
-/** Parse + clamp a months value to the supported 1–12 range. */
-function clampMonths(raw: unknown): number {
+/** Parse + clamp a months value to 1–maxMonths (plan-enforced server-side). */
+function clampMonths(raw: unknown, maxMonths = 12): number {
   const n = parseInt(String(raw ?? ""), 10);
-  if (!Number.isFinite(n) || n < 1) return DEFAULT_MONTHS_BACK;
-  return Math.min(12, n);
+  if (!Number.isFinite(n) || n < 1) return Math.min(DEFAULT_MONTHS_BACK, maxMonths);
+  return Math.min(maxMonths, n);
 }
 
 /** Start-of-day cutoff date string (YYYY-MM-DD) `monthsBack` months ago. */
@@ -1003,7 +1003,7 @@ function normCatalog(s: string): string {
   return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, "");
 }
 
-async function searchCatalogReleases(artistName: string, cutoffStr: string): Promise<ReleaseResult[]> {
+async function searchCatalogReleases(artistName: string, cutoffStr: string): Promise<{ results: ReleaseResult[]; freshestAt: Date | null }> {
   const artistNorm = normCatalog(artistName);
   const rows = await db.select().from(releaseCatalog)
     .where(and(
@@ -1011,7 +1011,11 @@ async function searchCatalogReleases(artistName: string, cutoffStr: string): Pro
       gte(releaseCatalog.releaseDate, cutoffStr)
     ))
     .limit(50);
-  return rows.map(r => ({
+  let freshestAt: Date | null = null;
+  for (const r of rows) {
+    if (r.updatedAt && (!freshestAt || r.updatedAt > freshestAt)) freshestAt = r.updatedAt;
+  }
+  const results = rows.map(r => ({
     artistName: r.artistName,
     title: r.title,
     releaseDate: r.releaseDate || "",
@@ -1024,7 +1028,11 @@ async function searchCatalogReleases(artistName: string, cutoffStr: string): Pro
     tracks: (r.tracks || []) as Array<{ n: number; name: string; dur?: string; previewUrl?: string }>,
     amEmbedUrl: r.amEmbedUrl || null,
   }));
+  return { results, freshestAt };
 }
+
+/** How long shared catalog rows may stand in for a live provider search. */
+const CATALOG_FRESH_MS = 24 * 3600 * 1000;
 
 async function saveToCatalog(results: ReleaseResult[]) {
   for (const r of results) {
@@ -1214,16 +1222,24 @@ async function processReleases(userId: string, artists: WatchlistArtistRow[], mo
 
       await cleanupMismatchedArtistBandcampRows(userId, artist);
 
-      // Catalog-first: check shared DB before scraping
+      // Catalog-first: reuse the shared cache only while it's fresh. A stale
+      // hit set silently hides anything released after the last live search —
+      // for a release radar, that's worse than a slower sync.
       let results: ReleaseResult[];
-      const catalogHits = await searchCatalogReleases(artist.name, cutoffStr);
-      if (catalogHits.length > 0) {
-        results = catalogHits;
-        setProgress(userId, { done: i, current: artist.name, sources: "Catalog · " + catalogHits.length + " releases", added: addedCount });
+      const catalog = await searchCatalogReleases(artist.name, cutoffStr);
+      const catalogFresh = catalog.results.length > 0
+        && catalog.freshestAt !== null
+        && Date.now() - catalog.freshestAt.getTime() < CATALOG_FRESH_MS;
+      if (catalogFresh) {
+        results = catalog.results;
+        setProgress(userId, { done: i, current: artist.name, sources: "Catalog · " + catalog.results.length + " releases", added: addedCount });
       } else {
         results = await searchAllReleases(artist.name, { appleArtistId, discogsArtistId, monthsBack });
         // Populate the catalog so other users benefit
         if (results.length > 0) saveToCatalog(results).catch(() => {});
+        // Live search abstained or the provider was down — stale catalog rows
+        // are still real matches, so fall back rather than show nothing.
+        else if (catalog.results.length > 0) results = catalog.results;
       }
 
       // Final guard: only keep releases with a real date inside the window.
@@ -1456,9 +1472,12 @@ library.post("/library/labels/:id/sync", async (c) => {
     startedAt: Date.now(),
   });
   const rawMonths = c.req.query("months") || "12";
-  // Allow up to 120 months (10 years) for label deep-dives — standard artist sync stays capped at 12
+  // Allow up to 120 months (10 years) for Pro label deep-dives — standard artist
+  // sync stays capped at 12, and free accounts stay inside their plan window.
+  const planMax = maxMonthsBack(c.var.user.subscriptionStatus || "free");
+  const deepMax = planMax >= 12 ? 120 : planMax;
   const parsedMonths = parseInt(String(rawMonths), 10);
-  const monthsBack = Number.isFinite(parsedMonths) && parsedMonths >= 1 ? Math.min(parsedMonths, 120) : 12;
+  const monthsBack = Number.isFinite(parsedMonths) && parsedMonths >= 1 ? Math.min(parsedMonths, deepMax) : Math.min(12, deepMax);
   const rawCount = c.req.query("count");
   const parsedCount = parseInt(String(rawCount ?? ""), 10);
   const targetCount = Number.isFinite(parsedCount) && parsedCount >= 1 ? Math.min(parsedCount, 50) : null;
