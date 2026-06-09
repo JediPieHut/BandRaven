@@ -1,6 +1,6 @@
 # BandRaven Known Issues And Monitoring
 
-Updated: 2026-06-04
+Updated: 2026-06-09
 
 ## Known Issues
 
@@ -19,10 +19,10 @@ Updated: 2026-06-04
    - Risk: process restarts can lose detailed progress context.
    - Action: add persisted sync run records with source-level errors.
 
-4. Stripe webhook event IDs are not persisted
-   - Status: current subscription updates are idempotent enough for simple plan state.
-   - Risk: harder incident diagnosis as billing behavior grows.
-   - Action: store processed Stripe event IDs before adding more billing complexity.
+4. Stripe webhook event IDs are not persisted — RESOLVED 2026-06-09
+   - Event IDs are stored in `stripe_webhook_events` with per-event summaries;
+     replayed deliveries are skipped. `past_due` no longer downgrades instantly,
+     and account deletion cancels the Stripe subscription.
 
 ## Daily Launch Monitoring
 
