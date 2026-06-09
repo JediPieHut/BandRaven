@@ -80,17 +80,17 @@
           <main id="top">
             <section class="landing-hero" aria-labelledby="landingHeroTitle">
               <div class="landing-hero-copy">
-                <div class="eyebrow">An unfiltered release radar for music lovers</div>
+                <div class="eyebrow">A release radar for the artists and labels you actually follow</div>
                 <h1 id="landingHeroTitle">Stop finding out about releases two months after they <span class="serif">dropped.</span></h1>
-                <p class="landing-lede">BandRaven is a personal project I built after missing too many releases from artists I love — because streaming algorithms decided it wasn&rsquo;t worth surfacing to me. It watches every artist and label you follow and shows you everything, unfiltered. No algorithm deciding what&rsquo;s important. No promoted content. Just every new release, in one place.</p>
+                <p class="landing-lede">I kept missing records from artists I love, so I built BandRaven to do the boring checking for me. It watches every artist and label on your list across Bandcamp, Apple Music, and Discogs, and puts every new release in one dated feed — with source links on every card so you can see exactly where a match came from. No recommendations, no ranking. Just what actually came out.</p>
                 <div class="landing-hero-actions">
                   <button class="btn btn-primary btn-lg shimmer" data-m="register" data-auth-jump>Start following</button>
                   <a class="btn btn-lg" href="#preview">See how it works</a>
                 </div>
                 <div class="landing-proof">
-                  <span><b>No</b> algorithmic filtering</span>
-                  <span><b>Every</b> artist you follow</span>
-                  <span><b>Apple Music</b> · Bandcamp · Discogs</span>
+                  <span><b>Artists + labels</b> on one watchlist</span>
+                  <span><b>Source links</b> on every card</span>
+                  <span><b>Bandcamp</b> · Apple Music · Discogs</span>
                 </div>
               </div>
 
@@ -171,8 +171,8 @@
                 </article>
                 <article>
                   <span class="benefit-icon">${IC.purchase}</span>
-                  <h3>From discovery to action</h3>
-                  <p>Flag releases for your purchase list, queue them for listening. Keep the workflow moving without losing your place or rebuilding context.</p>
+                  <h3>From radar to record bag</h3>
+                  <p>Preview on Bandcamp or Apple Music, flag releases for your purchase list, and queue them for your next order. The Friday check, without the tab pile.</p>
                 </article>
               </div>
             </section>
@@ -198,7 +198,7 @@
                   <div class="eyebrow">Pricing</div>
                   <h2 id="pricingTitle">Start free. Support the radar when it becomes part of your workflow.</h2>
                 </div>
-                <p>Try it with a handful of artists first. Go Pro when you want unlimited tools and want to help fund a fairer discovery platform for producers, labels, and DJs in our scene.</p>
+                <p>Track up to 10 artists and 2 labels free, with a 3-month window. Go Pro for an unlimited watchlist, the full 12-month lookback, auto-sync, and Apple Music playlist export — and to keep a one-person project running.</p>
               </div>
               <div class="pricing-grid">
                 <article class="price-card">
@@ -206,24 +206,26 @@
                   <h3>$0</h3>
                   <p>For testing the radar with a tight circle of artists.</p>
                   <ul>
-                    <li>Limited tracked artists</li>
-                    <li>Basic new release feed</li>
-                    <li>Basic notifications</li>
-                    <li>Clean artist and label library</li>
+                    <li>10 artists and 2 labels</li>
+                    <li>3-month release window</li>
+                    <li>Weekly email digest</li>
+                    <li>Purchase list (10 items)</li>
                   </ul>
                   <button class="btn btn-lg" data-m="register" data-auth-jump>Start free</button>
                 </article>
                 <article class="price-card featured">
                   <div class="price-kicker">Pro</div>
                   <h3>$6<span>/month</span></h3>
-                  <p>For DJs, collectors, and serious fans who want deeper tools while supporting one independent developer building for the scene.</p>
+                  <p>For DJs, collectors, and label-followers who check for new music every week — and want the checking done for them.</p>
                   <ul>
-                    <li>Expanded artist and label tracking</li>
-                    <li>Upcoming release radar</li>
-                    <li>Smarter filters and source context</li>
-                    <li>Funds more features and fairer producer exposure</li>
+                    <li>Unlimited artists and labels</li>
+                    <li>12-month lookback and label deep-dives</li>
+                    <li>Auto-sync on every visit</li>
+                    <li>Apple Music playlist export</li>
+                    <li>Unlimited purchase list</li>
                   </ul>
                   <button class="btn btn-primary btn-lg shimmer" data-m="register" data-auth-jump>Start free</button>
+                  <p style="margin-top:10px;font-size:12px;color:var(--text-3)">or $60/year — two months free</p>
                 </article>
               </div>
             </section>
@@ -236,7 +238,7 @@
               <div class="faq-list">
                 <details open>
                   <summary>Who is BandRaven for?</summary>
-                  <p>Anyone who takes music seriously and wants to stay on top of releases from artists they love. DJs, collectors, label followers, dedicated fans. If you&rsquo;ve ever found out about a release weeks after it dropped and wished you&rsquo;d known sooner, this is for you.</p>
+                  <p>DJs, crate-diggers, collectors, and people who follow labels as closely as artists. If you&rsquo;ve ever found out about a release weeks after it dropped and wished you&rsquo;d known sooner, this is for you.</p>
                 </details>
                 <details>
                   <summary>Why not just use streaming app notifications?</summary>
@@ -254,9 +256,9 @@
             </section>
 
             <section class="landing-final" aria-labelledby="finalTitle">
-              <div class="eyebrow">No filters. No algorithm. Just your artists.</div>
-              <h2 id="finalTitle">You chose the artists. You deserve to know when they release music.</h2>
-              <p>Add the artists that matter to you. BandRaven watches them and shows you everything they put out.</p>
+              <div class="eyebrow">Your artists. Your labels. Every week.</div>
+              <h2 id="finalTitle">You chose the artists. The checking should be automatic.</h2>
+              <p>Add your watchlist, run a sync, and see what you&rsquo;ve missed. Takes about two minutes.</p>
               <button class="btn btn-primary btn-lg shimmer" data-m="register" data-auth-jump>Start following</button>
             </section>
           </main>

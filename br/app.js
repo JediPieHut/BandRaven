@@ -45,14 +45,15 @@ window.BR = (function () {
       return '<div class="wrap">' +
         '<div class="page-head"><div><p class="eyebrow">Support the scene</p><h1>Go <i>Pro</i></h1></div></div>' +
         '<div class="card" style="padding:20px;max-width:720px">' +
-          '<p style="margin:0 0 10px">BandRaven is built by one independent developer for people who care about underground music reaching the right ears. Pro keeps your own radar unlimited, and it helps fund a fairer discovery layer with more exposure for producers, labels, and scenes that do not always get served by the big platforms.</p>' +
-          '<p style="margin:0 0 14px;color:var(--text-3)">Every subscription buys development time: better matching, more sources, stronger label tools, smarter playlists, and the quiet maintenance that keeps the platform useful without ads or algorithmic pay-to-play.</p>' +
+          '<p style="margin:0 0 10px">BandRaven is built and run by one person. Pro removes every limit on your own radar: unlimited artists and labels, the full 12-month window, label deep-dives, auto-sync, and Apple Music playlist export.</p>' +
+          '<p style="margin:0 0 14px;color:var(--text-3)">It also pays for the unglamorous work — better matching, more sources, and the maintenance that keeps a one-person service reliable. No ads, no investors, no pay-to-play.</p>' +
           '<table style="width:100%;margin:12px 0 16px;font-size:13px;border-collapse:collapse">' +
             '<tr style="border-bottom:1px solid var(--line)"><th style="text-align:left;padding:4px 6px"></th><th style="padding:4px 6px;text-align:center">Free</th><th style="padding:4px 6px;text-align:center;color:var(--accent)">Pro</th></tr>' +
             '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Artists tracked</td><td style="padding:4px 6px;text-align:center">10</td><td style="padding:4px 6px;text-align:center">Unlimited</td></tr>' +
             '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Labels tracked</td><td style="padding:4px 6px;text-align:center">2</td><td style="padding:4px 6px;text-align:center">Unlimited</td></tr>' +
             '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Purchase list items</td><td style="padding:4px 6px;text-align:center">10</td><td style="padding:4px 6px;text-align:center">Unlimited</td></tr>' +
             '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Releases shown</td><td style="padding:4px 6px;text-align:center">25 latest</td><td style="padding:4px 6px;text-align:center">Everything</td></tr>' +
+            '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Lookback window</td><td style="padding:4px 6px;text-align:center">3 months</td><td style="padding:4px 6px;text-align:center">12 months</td></tr>' +
             '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Auto-sync</td><td style="padding:4px 6px;text-align:center">—</td><td style="padding:4px 6px;text-align:center">✓</td></tr>' +
             '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Apple Music playlist writes</td><td style="padding:4px 6px;text-align:center">—</td><td style="padding:4px 6px;text-align:center">✓</td></tr>' +
           '</table>' +
@@ -63,7 +64,7 @@ window.BR = (function () {
             '</div>' +
             '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Yearly saves $12, about 17%.</p>' +
           '</form>' +
-          '<p style="margin-top:16px;font-size:12px;color:var(--text-3)">No VC playbook, no ad network, no recommendation engine selling attention back to the scene. Pro is the clearest way to help this become a durable, independent platform for DJs, collectors, labels, and producers.</p>' +
+          '<p style="margin-top:16px;font-size:12px;color:var(--text-3)">If BandRaven has become part of your weekly check, Pro is what keeps it running — for you and for the DJs, collectors, and label-followers it was built for.</p>' +
         '</div>' +
       '</div>';
     },
@@ -669,12 +670,12 @@ window.BR = (function () {
   function showUpgradeModal(context) {
     context = context || "default";
     var messages = {
-      artist: { t: "Artist limit reached", m: "Free accounts can track up to 10 artists. Pro unlocks unlimited tracking and supports the work behind a fairer release radar." },
-      label: { t: "Label limit reached", m: "Free accounts can track up to 2 labels. Pro unlocks unlimited label tracking and helps build better tools for the scene." },
-      purchase: { t: "Purchase list full", m: "Free accounts can keep up to 10 purchase items. Pro gives you more room and helps fund the platform." },
-      releases: { t: "Feed truncated", m: "Free shows the 25 most recent releases. Pro opens the complete feed and supports independent development." },
-      apple: { t: "Pro feature", m: "Apple Music playlist writing is a Pro feature because deeper integrations take real development time to keep solid." },
-      default: { t: "Go Pro", m: "Unlock unlimited tracking, auto-sync, and Apple writes while supporting one developer building fairer discovery for producers in our scene." }
+      artist: { t: "Artist limit reached", m: "Free accounts track up to 10 artists. Pro removes the cap so your whole watchlist fits on one radar." },
+      label: { t: "Label limit reached", m: "Free accounts track up to 2 labels. Pro unlocks unlimited label tracking and label deep-dives." },
+      purchase: { t: "Purchase list full", m: "Free accounts keep up to 10 purchase items. Pro removes the cap so your record bag never has to drop anything." },
+      releases: { t: "Feed truncated", m: "Free shows the 25 most recent releases over 3 months. Pro opens the complete feed with a 12-month window." },
+      apple: { t: "Pro feature", m: "Apple Music playlist export is a Pro feature because deeper integrations take real development time to keep solid." },
+      default: { t: "Go Pro", m: "Unlimited artists and labels, a 12-month window, auto-sync, and Apple Music playlist export — from one person building tools for people who follow music seriously." }
     };
     var msg = messages[context] || messages.default;
     var html = '<div class="sheet-head"><h2>' + esc(msg.t) + '</h2><button class="sheet-close" onclick="BR.closeSheet()">×</button></div>' +
@@ -687,7 +688,7 @@ window.BR = (function () {
           '</div>' +
           '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Save about 17% yearly.</p>' +
         '</form>' +
-        '<p style="font-size:12px;color:var(--text-3)">Or <a href="#" id="upToPage">view full comparison</a>. Pro directly supports one developer building an independent platform for better release discovery.</p>' +
+        '<p style="font-size:12px;color:var(--text-3)">Or <a href="#" id="upToPage">view full comparison</a>. Pro directly supports the one person who builds and runs BandRaven.</p>' +
       '</div>';
     BR.openSheet(html);
     setTimeout(function() {

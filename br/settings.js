@@ -176,7 +176,7 @@
         '<div class="conn-logo" style="background:var(--accent-soft);color:var(--accent)">' + IC.card + '</div>' +
         '<div class="conn-meta">' +
           '<div class="conn-name">' + (isBeta ? 'Beta Access — Free' : isPro ? 'BandRaven Pro' : 'Free tier') + '</div>' +
-          '<div class="conn-sub">' + (isBeta ? 'Full access during the beta. Thank you for testing!' : isPro ? 'Pro is active — thank you for supporting independent release discovery' : 'Support BandRaven and unlock full access') + '</div>' +
+          '<div class="conn-sub">' + (isBeta ? 'Full access during the beta. Thank you for testing!' : isPro ? 'Pro is active — thanks for keeping a one-person project running' : 'Support BandRaven and unlock full access') + '</div>' +
         '</div>' +
         (isPro
           ? '<button class="btn btn-sm btn-ghost" id="manageSubBtn">Manage</button>'
@@ -192,7 +192,7 @@
               '</div>' +
               '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Yearly saves $12, about 17%.</p>' +
             '</form>' +
-            '<p style="margin:12px 0 0;font-size:12px;color:var(--text-3);max-width:560px">Pro keeps your own library unlimited and helps fund one developer building better tools, more integrations, and fairer exposure for producers in our scene.</p>' +
+            '<p style="margin:12px 0 0;font-size:12px;color:var(--text-3);max-width:560px">Pro keeps your own library unlimited — and keeps one person able to maintain the matching, the sources, and the radar you check every week.</p>' +
             '<div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--line)">' +
               '<div style="font-size:13px;font-weight:500;margin-bottom:8px">Have a discount code?</div>' +
               '<div style="display:flex;gap:8px;max-width:320px">' +
