@@ -3,7 +3,7 @@ export const PLANS = {
     maxArtists: 10,
     maxLabels: 2,
     maxPurchaseItems: 10,
-    releaseLookbackDays: 30,
+    releaseLookbackDays: 90,
     maxReleasesShown: 25,
     autoSync: false,
     appleMusicWrite: false,
@@ -46,6 +46,11 @@ export interface PlanLimits {
   autoSync: boolean;
   appleMusicWrite: boolean;
   bulkExport: boolean;
+}
+
+/** Largest sync/feed window in months the plan allows (free: 3, pro/beta: 12). */
+export function maxMonthsBack(status: string): number {
+  return Math.max(1, Math.round(getPlan(status).releaseLookbackDays / 30));
 }
 
 /** Postgres LIMIT must be a finite integer — Infinity is truthy so avoid `||` fallbacks. */
