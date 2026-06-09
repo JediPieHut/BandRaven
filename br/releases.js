@@ -362,7 +362,44 @@
   function emptyHTML() {
     return '<div class="rel-empty">' +
       '<div class="radar"><svg viewBox="0 0 180 180" fill="none"><circle cx="90" cy="90" r="78" stroke="var(--line-2)"/><circle cx="90" cy="90" r="52" stroke="var(--line)"/><circle cx="90" cy="90" r="26" stroke="var(--line)"/><line x1="90" y1="90" x2="90" y2="12" stroke="var(--line-2)"/><line x1="90" y1="90" x2="168" y2="90" stroke="var(--line-2)"/><g class="sweep"><path d="M90 90 L90 12 A78 78 0 0 1 158 52 Z" fill="url(#rg)"/></g><circle class="ping" cx="128" cy="58" r="2" fill="var(--accent)"/><defs><radialGradient id="rg" cx="90" cy="90" r="78" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="var(--accent)" stop-opacity="0.35"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></radialGradient></defs></svg></div>' +
-      '<h2>All quiet.</h2><p>Select the Artists or Labels tab, type a name in the search bar, and click Add to library. Once you\'ve added some, hit Check for new music to fetch their latest releases.</p></div>';
+      (((state.libArtists || []).length || (state.libLabels || []).length)
+        ? '<h2>All quiet.</h2>' +
+          '<p>No releases in your current window. Run a check to scan your artists and labels, or widen the sync window in Settings &rsaquo; Library.</p>' +
+          '<button class="btn btn-primary" id="emptySync" style="margin-top:12px">Check for new music</button>'
+        : '<h2>Start your radar.</h2>' +
+          '<p>Paste a few artists you follow — one per line. BandRaven checks Bandcamp, Apple Music, and Discogs and builds your release feed. Labels can be added from the Labels tab.</p>' +
+          '<textarea class="input" id="emptySeed" rows="5" placeholder="Four Tet\nKettama\nObjekt" style="width:min(360px,100%);margin:14px auto 10px;display:block;resize:vertical;font-family:var(--mono);font-size:13px;line-height:1.6"></textarea>' +
+          '<button class="btn btn-primary" id="emptyAddSync">Add and check for releases</button>') +
+      '</div>';
+  }
+
+  function bindEmptySeed(scope) {
+    var syncBtn = scope.querySelector("#emptySync");
+    if (syncBtn) syncBtn.onclick = function() { doSync(scope); };
+    var btn = scope.querySelector("#emptyAddSync");
+    if (!btn) return;
+    btn.onclick = function() {
+      var ta = scope.querySelector("#emptySeed");
+      var names = ((ta && ta.value) || "").split(/[\n,]+/).map(function(s) { return s.trim(); }).filter(Boolean);
+      if (!names.length) { BR.toast("Add artists", "Paste at least one artist name first", ""); if (ta) ta.focus(); return; }
+      btn.disabled = true; btn.textContent = "Adding…";
+      window.API.ingestArtists(names).then(function(res) {
+        if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) {
+          BR.toast("Free limit", "Added " + ((res && res.added) || 0) + " — the free tier tracks 10 artists", "");
+        }
+        return refreshArtistsFromAPI();
+      }).then(function() {
+        // Kick off identity matching in the background, then run the release
+        // sync — name-based search works before matching completes.
+        return window.API.syncArtists().catch(function() { return null; });
+      }).then(function() {
+        btn.disabled = false;
+        doSync(scope);
+      }).catch(function() {
+        btn.disabled = false; btn.textContent = "Add and check for releases";
+        BR.toast("Error", "Could not add artists — try again", "err");
+      });
+    };
   }
 
   function monthSepHTML(k, count, isFirst) {
@@ -814,7 +851,7 @@
       bindGrid(node);
       var fab = $("#relSyncBtn", node);
       if (fab) fab.onclick = function() { doSync(node); };
-      var es = document.querySelector("#emptySync"); if (es) es.onclick = function() { doSync(node); };
+      bindEmptySeed(node);
 
       if (!liveReleases.length) loadReleases().then(function() { renderGrid(node); });
     },
@@ -998,8 +1035,7 @@
     animateCards(scope); bindGrid(scope);
     var cnt = scope.querySelector("#relCount");
     if (cnt) cnt.textContent = liveReleases.length;
-    var es = scope.querySelector("#emptySync");
-    if (es) es.onclick = function() { doSync(scope); };
+    bindEmptySeed(scope);
     maybeShowUpgradePrompt(scope);
   }
 
