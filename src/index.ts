@@ -685,8 +685,13 @@ app.patch("/me/preferences", sessionMiddleware, async (c) => {
 });
 
 // Digest — send a test digest to this user immediately (bypasses the schedule).
+// Rate-limited per user, and the digest only ever sends to the verified account
+// address, so this can't be abused as an email relay.
 app.post("/me/digest/test", sessionMiddleware, async (c) => {
   const user = c.var.user;
+  if (!checkRate(`digest-test:${user.id}`, 5, 60 * 60_000)) {
+    return c.json({ error: "Too many test sends — try again later." }, 429);
+  }
   try {
     const { sendDigestForUser } = await import("./services/digest.js");
     const { added } = await sendDigestForUser(user);

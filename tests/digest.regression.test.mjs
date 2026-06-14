@@ -24,15 +24,24 @@ test("digest config reads preferences.digest with a legacy weekly fallback", () 
 
 test("scheduler claims a per-user occurrence key (no global single-claim)", () => {
   assert.ok(digestSource.includes("digest:${u.id}:"), "per-user occurrence claim key is used");
-  assert.ok(digestSource.includes("cfg.dayOfWeek !== day") && digestSource.includes("cfg.hour !== hour"),
-    "scheduler gates each user on their own day/hour slot");
+  // Claims the most-recent due slot (≤ now), so a slot missed during downtime is
+  // still caught up on the next tick — not gated on an exact current-hour match.
+  assert.ok(digestSource.includes("function mostRecentSlot"), "scheduler computes each user's most-recent due slot");
 });
 
-test("test-send route is registered and protected", () => {
+test("digest only ever sends to the verified account email (no arbitrary relay)", () => {
+  assert.ok(digestSource.includes("sendWeeklyDigest(u.email"), "send target is the account email, not a custom address");
+  assert.equal(digestSource.includes("sendWeeklyDigest(cfg.email"), false, "custom recipient is not used as the send target");
+  // Legacy opt-in still respects the account-email master switch.
+  assert.ok(digestSource.includes("prefs.email !== false"), "legacy fallback honours the email master switch");
+});
+
+test("test-send route is protected and rate-limited", () => {
   assert.ok(indexSource.includes('app.post("/me/digest/test"'), "POST /me/digest/test exists");
   const routeIdx = indexSource.indexOf('"/me/digest/test"');
   const mwIdx = indexSource.indexOf("sessionMiddleware", routeIdx);
   assert.ok(routeIdx > -1 && mwIdx > -1 && mwIdx - routeIdx < 120, "route is guarded by sessionMiddleware");
+  assert.ok(indexSource.includes("digest-test:"), "test send is rate-limited per user");
   assert.ok(indexSource.includes("sendDigestForUser"), "test route delegates to sendDigestForUser");
 });
 

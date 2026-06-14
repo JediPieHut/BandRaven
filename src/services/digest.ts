@@ -50,17 +50,22 @@ function clampInt(raw: unknown, dflt: number, min: number, max: number): number 
 export function getDigestConfig(u: Pick<UserRow, "email" | "preferences">): DigestConfig {
   const prefs = (u.preferences as Record<string, unknown>) || {};
   const d = (prefs.digest as Record<string, unknown>) || null;
+  // The digest is always sent to the verified account address. Custom
+  // recipients are intentionally NOT honoured — letting a user point the send
+  // at any address would turn this into an arbitrary-recipient email relay.
   if (d) {
     return {
       enabled: !!d.enabled,
       dayOfWeek: clampInt(d.dayOfWeek, DIGEST_DAY, 0, 6),
       hour: clampInt(d.hour, DIGEST_HOUR, 0, 23),
-      email: typeof d.email === "string" && d.email ? d.email : u.email,
+      email: u.email,
     };
   }
-  // Legacy fallback — `preferences.weekly` is the old boolean opt-in.
+  // Legacy fallback — honour both the old `weekly` opt-in AND the account-email
+  // master switch (`prefs.email`), matching the original behaviour, so a user
+  // who turned off all email doesn't silently start receiving digests again.
   return {
-    enabled: !!prefs.weekly,
+    enabled: !!prefs.weekly && prefs.email !== false,
     dayOfWeek: DIGEST_DAY,
     hour: DIGEST_HOUR,
     email: u.email,
@@ -73,7 +78,6 @@ export function getDigestConfig(u: Pick<UserRow, "email" | "preferences">): Dige
  * failures. Does not check the day/hour slot — callers gate on that.
  */
 export async function sendDigestForUser(u: UserRow): Promise<{ added: number }> {
-  const cfg = getDigestConfig(u);
   // Never email an unverified address.
   if (u.emailVerified === false) return { added: 0 };
 
@@ -116,7 +120,7 @@ export async function sendDigestForUser(u: UserRow): Promise<{ added: number }> 
   }
 
   if (!items.length) return { added: 0 };
-  await sendWeeklyDigest(cfg.email, u.displayName, items);
+  await sendWeeklyDigest(u.email, u.displayName, items);
   return { added: items.length };
 }
 
@@ -152,25 +156,37 @@ async function claimRun(runKey: string): Promise<boolean> {
   return claimed.length > 0;
 }
 
+/** The most recent UTC occurrence of (dayOfWeek @ hour) at or before `now`, within the last week. */
+function mostRecentSlot(dayOfWeek: number, hour: number, now: Date): Date | null {
+  const d = new Date(now);
+  d.setUTCHours(hour, 0, 0, 0);
+  for (let i = 0; i < 8; i++) {
+    if (d.getUTCDay() === dayOfWeek && d.getTime() <= now.getTime()) return d;
+    d.setUTCDate(d.getUTCDate() - 1);
+    d.setUTCHours(hour, 0, 0, 0);
+  }
+  return null;
+}
+
 /**
- * Hourly tick: for every user whose configured digest slot matches the current
- * UTC weekday + hour, claim a per-user occurrence key (so each user is sent at
- * most once per scheduled occurrence, surviving restarts) and send.
+ * Hourly tick: for every enabled user, find their most-recent due slot (≤ now,
+ * within the last week) and claim a per-user occurrence key. Claiming the most
+ * recent slot rather than requiring an exact current-hour match means a slot
+ * missed while the server was down is still sent on the next tick / at boot —
+ * and the per-user key keeps it at most once per occurrence across restarts.
  */
 async function tick(): Promise<void> {
   try {
     const now = new Date();
-    const day = now.getUTCDay();
-    const hour = now.getUTCHours();
-    const occurrence = now.toISOString().slice(0, 10); // YYYY-MM-DD of this slot
     const allUsers = await db.select().from(users);
-    let sent = 0, skipped = 0;
+    let sent = 0;
     for (const u of allUsers) {
       const cfg = getDigestConfig(u);
-      if (!cfg.enabled || cfg.dayOfWeek !== day || cfg.hour !== hour) continue;
-      // One claim per user per occurrence date — idempotent across restarts.
-      const runKey = `digest:${u.id}:${occurrence}`;
-      if (!(await claimRun(runKey))) { skipped++; continue; }
+      if (!cfg.enabled) continue;
+      const slot = mostRecentSlot(cfg.dayOfWeek, cfg.hour, now);
+      if (!slot) continue;
+      const runKey = `digest:${u.id}:${slot.toISOString().slice(0, 13)}`; // …:YYYY-MM-DDTHH
+      if (!(await claimRun(runKey))) continue;
       try {
         const { added } = await sendDigestForUser(u);
         if (added > 0) sent++;
@@ -180,9 +196,7 @@ async function tick(): Promise<void> {
       }
       await new Promise((r) => setTimeout(r, 200));
     }
-    if (sent > 0 || skipped > 0) {
-      console.log(`[digest] tick ${occurrence} ${String(hour).padStart(2, "0")}:00 UTC — sent=${sent} alreadyClaimed=${skipped}`);
-    }
+    if (sent > 0) console.log(`[digest] tick — sent ${sent} digest(s)`);
   } catch (e) {
     console.error("[digest] scheduler tick error:", e);
   }

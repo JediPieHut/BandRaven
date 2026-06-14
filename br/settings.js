@@ -117,8 +117,8 @@
             '<select class="input" id="digestDay" style="width:auto">' + selOpts(DIGEST_DAYS, digest.dayOfWeek) + '</select>' +
             '<select class="input" id="digestHour" style="width:auto">' + selOpts(DIGEST_HOURS, digest.hour) + '</select>' +
           '</div></div>' +
-        '<div class="set-row"><div class="set-row-meta"><div class="t">Send to</div><div class="d">Email address for the digest</div></div>' +
-          '<input class="input" id="digestEmail" type="email" placeholder="your@email.com" value="' + esc(digest.email || "") + '" style="width:200px" /></div>' +
+        '<div class="set-row"><div class="set-row-meta"><div class="t">Sent to</div><div class="d">Your verified account email</div></div>' +
+          '<input class="input" id="digestEmail" type="email" value="' + esc((state.user && state.user.email) || digest.email || "") + '" style="width:200px" readonly aria-readonly="true" /></div>' +
         '<div class="set-row" style="border-bottom:none;justify-content:flex-end">' +
           '<div style="display:flex;gap:8px">' +
             '<button class="btn btn-sm btn-primary" id="digestSave">Save</button>' +
@@ -480,6 +480,15 @@
           } else {
             digest.enabled = !!prefs.weekly;
             digest.email = acctEmail;
+          }
+          // Snap an out-of-range hour to the nearest offered option so the
+          // <select> reflects the stored value instead of silently defaulting
+          // to the first option (and overwriting it on the next save).
+          var allowedHours = DIGEST_HOURS.map(function(h) { return h[0]; });
+          if (allowedHours.indexOf(digest.hour) === -1) {
+            digest.hour = allowedHours.reduce(function(best, h) {
+              return Math.abs(h - digest.hour) < Math.abs(best - digest.hour) ? h : best;
+            }, allowedHours[0]);
           }
           state._digest = digest;
           BR.persist();
