@@ -771,6 +771,40 @@
 .rel-src { font-family: var(--mono); font-size: 9px; letter-spacing: 0.05em; padding: 2px 5px; border-radius: var(--r-xs); border: 1px solid var(--line-2); background: var(--surface-3); color: var(--text-2); }
 .rel-card-new { border-color: var(--accent-line) !important; }
 
+/* type badge — top-right of the artwork (New badge owns top-left) */
+.rel-type-badge {
+  position: absolute; top: var(--s2); right: var(--s2); z-index: 3;
+  font-family: var(--mono); font-size: 9px; font-weight: 600; letter-spacing: 0.05em;
+  padding: 2px 5px; border-radius: var(--r-xs);
+  background: rgba(5, 5, 5, 0.72); border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-3); text-transform: uppercase; pointer-events: none;
+  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+}
+
+/* filter + sort toolbar */
+.rel-filter-bar {
+  display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap;
+  padding: 0 0 var(--s3);
+}
+.rel-filter-group {
+  display: inline-flex; align-items: center; gap: 1px; padding: 2px;
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-sm);
+}
+.rel-filter-sort { padding: 0; background: none; border: none; }
+.rel-fpill {
+  font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  padding: 3px 10px; border-radius: var(--r-xs); border: none; background: transparent;
+  color: var(--text-3); cursor: pointer; transition: color 140ms var(--ease), background 140ms var(--ease);
+}
+.rel-fpill:hover { color: var(--text); }
+.rel-fpill.active { color: var(--text); background: var(--surface-3); }
+.rel-sort-select {
+  font-family: var(--mono); font-size: 11px; background: var(--surface); color: var(--text-2);
+  border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 4px 8px; cursor: pointer;
+}
+.rel-filter-empty { text-align: center; padding: 48px 16px; color: var(--text-3); }
+.rel-filter-empty p { margin-bottom: 12px; }
+
 /* thumbnail actions */
 .rel-save-actions {
   display: grid;

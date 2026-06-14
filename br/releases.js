@@ -318,6 +318,16 @@
     return liveReleases.concat(liveLabelReleases || []).find(function(r) { return String(r.id || "") === String(id || ""); }) || null;
   }
 
+  function typeBadgeLabel(rel) {
+    var t = String(releaseTypeValue(rel)).toUpperCase();
+    if (t.indexOf("EP") > -1) return "EP";
+    if (t.indexOf("SINGLE") > -1) return "SINGLE";
+    if (t.indexOf("COMP") > -1) return "COMP";
+    if (t.indexOf("REMIX") > -1) return "REMIX";
+    if (t.indexOf("ALBUM") > -1 || t.indexOf("LP") > -1) return "LP";
+    return t.slice(0, 6);
+  }
+
   /* ── card ────────────────────────────────────── */
   function cardHTML(rel, idx) {
     var date = releaseDateValue(rel);
@@ -333,6 +343,7 @@
     return '<div class="rel-card' + (isNew ? " rel-card-new" : "") + '" data-id="' + esc(rel.id) + '" data-artist-id="' + esc(artistId) + '" data-artist-name="' + esc(artist) + '" style="animation-delay:' + ((idx % 5) * 40) + 'ms">' +
       artHTML(rel) +
       (isNew ? '<span class="rel-new mono">New</span>' : '') +
+      '<span class="rel-type-badge mono">' + esc(typeBadgeLabel(rel)) + '</span>' +
       '<div class="rel-danger-actions" aria-label="Remove actions">' +
         '<button type="button" class="rel-act rel-del" title="Delete release" aria-label="Delete release" data-tip="Delete release">' + (IC.trash || IC.x || "\u00d7") + '</button>' +
         '<button type="button" class="rel-act rel-unfollow" title="Unfollow artist and delete artist releases" aria-label="Unfollow artist and delete all releases from this artist" data-tip="Unfollow artist">' + (IC.userX || IC.user || IC.trash) + '</button>' +
@@ -409,6 +420,97 @@
     '</div>';
   }
 
+  /* ── filter + sort toolbar ───────────────────── */
+  // Pill → release-type tokens to match (case-insensitive substring). "LP" also
+  // matches "Album" since most sources label full-lengths that way.
+  var TYPE_MATCH = {
+    LP: ["LP", "ALBUM"], EP: ["EP"], SINGLE: ["SINGLE"],
+    COMPILATION: ["COMPILATION", "COMP"], REMIX: ["REMIX"],
+  };
+  var TYPE_PILLS = [["LP", "LP"], ["EP", "EP"], ["SINGLE", "SINGLE"], ["COMPILATION", "COMP"], ["REMIX", "REMIX"]];
+  var SRC_PILLS = [["BANDCAMP", "BC"], ["APPLE", "AM"], ["DISCOGS", "DC"]];
+
+  function lsGet(key, dflt) { try { var v = localStorage.getItem(key); return v == null ? dflt : v; } catch (e) { return dflt; } }
+  function lsGetArr(key) { try { return JSON.parse(localStorage.getItem(key) || "[]") || []; } catch (e) { return []; } }
+  var relSort = lsGet("br_rel_sort", "newest");
+  var relTypes = lsGetArr("br_rel_types");   // e.g. ["LP","EP"]
+  var relSrcs = lsGetArr("br_rel_srcs");     // e.g. ["BANDCAMP"]
+
+  function persistFilters() {
+    try {
+      localStorage.setItem("br_rel_sort", relSort);
+      localStorage.setItem("br_rel_types", JSON.stringify(relTypes));
+      localStorage.setItem("br_rel_srcs", JSON.stringify(relSrcs));
+    } catch (e) {}
+  }
+
+  function matchesType(rel, pill) {
+    var t = String(releaseTypeValue(rel)).toUpperCase();
+    return (TYPE_MATCH[pill] || [pill]).some(function (x) { return t.indexOf(x) > -1; });
+  }
+  // Source pill (BANDCAMP/APPLE/DISCOGS) → canonical deepLinks key.
+  var SRC_KEY = { BANDCAMP: "bandcamp", APPLE: "apple_music", DISCOGS: "discogs" };
+  function matchesSrc(rel, pill) {
+    return !!releaseLinks(rel)[SRC_KEY[pill]];
+  }
+
+  function filterAndSort(list) {
+    var out = list;
+    if (relTypes.length) out = out.filter(function (r) { return relTypes.some(function (p) { return matchesType(r, p); }); });
+    if (relSrcs.length) out = out.filter(function (r) { return relSrcs.some(function (p) { return matchesSrc(r, p); }); });
+    out = out.slice();
+    out.sort(function (a, b) {
+      if (relSort === "artist") {
+        var an = releaseArtistName(a).toLowerCase(), bn = releaseArtistName(b).toLowerCase();
+        if (an !== bn) return an < bn ? -1 : 1;
+        return (releaseDateValue(b) || "").localeCompare(releaseDateValue(a) || "");
+      }
+      var da = releaseDateValue(a) || "", db = releaseDateValue(b) || "";
+      return relSort === "oldest" ? da.localeCompare(db) : db.localeCompare(da);
+    });
+    return out;
+  }
+
+  function pillHTML(cls, val, label, active) {
+    return '<button type="button" class="rel-fpill ' + cls + (active ? " active" : "") + '" data-val="' + esc(val) + '">' + esc(label) + '</button>';
+  }
+  function filterBarHTML() {
+    if (!liveReleases.length) return "";
+    var sortOpts = [["newest", "Newest first"], ["oldest", "Oldest first"], ["artist", "Artist A–Z"]];
+    var types = '<div class="rel-filter-group">' +
+      pillHTML("rel-type-pill", "ALL", "ALL", !relTypes.length) +
+      TYPE_PILLS.map(function (p) { return pillHTML("rel-type-pill", p[0], p[1], relTypes.indexOf(p[0]) > -1); }).join("") + '</div>';
+    var srcs = '<div class="rel-filter-group">' +
+      pillHTML("rel-src-pill", "ALL", "ALL", !relSrcs.length) +
+      SRC_PILLS.map(function (p) { return pillHTML("rel-src-pill", p[0], p[1], relSrcs.indexOf(p[0]) > -1); }).join("") + '</div>';
+    var sort = '<div class="rel-filter-group rel-filter-sort"><select class="rel-sort-select" id="relSortSelect" aria-label="Sort releases">' +
+      sortOpts.map(function (o) { return '<option value="' + o[0] + '"' + (relSort === o[0] ? " selected" : "") + '>' + o[1] + '</option>'; }).join("") + '</select></div>';
+    return '<div class="rel-filter-bar">' + sort + types + srcs + '</div>';
+  }
+  function filterEmptyHTML() {
+    return '<div class="rel-filter-empty"><p>No releases match your filters.</p>' +
+      '<button type="button" class="btn btn-sm" id="relFilterClear">Clear filters</button></div>';
+  }
+
+  function togglePill(arr, val) {
+    if (val === "ALL") { arr.length = 0; return; }
+    var i = arr.indexOf(val);
+    if (i > -1) arr.splice(i, 1); else arr.push(val);
+  }
+
+  function bindFilterBar(scope) {
+    var sel = scope.querySelector("#relSortSelect");
+    if (sel) sel.onchange = function () { relSort = sel.value; persistFilters(); renderGrid(scope); };
+    $$(".rel-type-pill", scope).forEach(function (p) {
+      p.onclick = function () { togglePill(relTypes, p.dataset.val); persistFilters(); renderGrid(scope); };
+    });
+    $$(".rel-src-pill", scope).forEach(function (p) {
+      p.onclick = function () { togglePill(relSrcs, p.dataset.val); persistFilters(); renderGrid(scope); };
+    });
+    var clear = scope.querySelector("#relFilterClear");
+    if (clear) clear.onclick = function () { relTypes.length = 0; relSrcs.length = 0; persistFilters(); renderGrid(scope); };
+  }
+
   function gridHTML() {
     if (!liveReleases.length) return emptyHTML();
     var threeMonthsAgo = new Date();
@@ -424,19 +526,32 @@
       return d >= cutoffStr;
     });
     if (!visible.length) return emptyHTML();
+    var bar = filterBarHTML();
+    var filtered = filterAndSort(visible);
+    // Filters can produce zero matches even when the radar has releases — show
+    // an inline message, NOT the empty-state activation flow.
+    if (!filtered.length) return bar + filterEmptyHTML();
+
+    // Artist sort is a flat A–Z grid (month separators don't apply).
+    if (relSort === "artist") {
+      var fi = 0;
+      return bar + '<div class="rel-grid">' + filtered.map(function(r) { return cardHTML(r, fi++); }).join("") + '</div>';
+    }
+
     var groups = {};
-    visible.forEach(function(r) {
+    filtered.forEach(function(r) {
       var k = monthKey(r.releaseDate || r.release_date);
       (groups[k] = groups[k] || []).push(r);
     });
-    // Sort dated groups newest-first; put undated group ("0000-00") first
-    // since those are freshly synced Bandcamp releases with no date metadata
+    // Undated group ("0000-00") first (freshly synced Bandcamp w/ no date);
+    // remaining months ordered by the chosen sort direction.
     var keys = Object.keys(groups).sort(function(a, b) {
       if (a === "0000-00") return -1;
       if (b === "0000-00") return 1;
+      if (relSort === "oldest") return a < b ? -1 : a > b ? 1 : 0;
       return a < b ? 1 : a > b ? -1 : 0;
     });
-    var i = 0, html = '<div class="rel-grid">';
+    var i = 0, html = bar + '<div class="rel-grid">';
     keys.forEach(function(k, ki) {
       html += monthSepHTML(k, groups[k].length, ki === 0);
       html += groups[k].map(function(r) { return cardHTML(r, i++); }).join("");
@@ -1253,6 +1368,7 @@
         showUnfollowArtistConfirm(rel);
       };
     });
+    bindFilterBar(node);
   }
 
   function dismissCard(id, card) {
