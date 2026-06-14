@@ -3,6 +3,7 @@
   var BR = window.BR, IC = BR.IC, DATA = BR.DATA, state = BR.state, $ = BR.$, $$ = BR.$$, esc = BR.esc;
 
   var liveReleases = [];
+  var _loadedOnce = false; // false until the first release fetch resolves — drives skeletons
   var sheetAudio = null; // module-scoped so playback survives sheet swaps
   function normName(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim(); }
   function normReleaseTitle(s) { return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, ""); }
@@ -904,7 +905,7 @@
         '<div class="wrap" style="padding-top:var(--s4)">' +
         '<div id="relArtistsView"' + (tab === "labels" ? ' style="display:none"' : '') + '>' +
           '<div id="syncPanel" style="display:none"></div>' +
-          '<div id="relGrid">' + (state.relView === "loading" ? skeletonHTML() : gridHTML()) + '</div>' +
+          '<div id="relGrid">' + (state.relView === "loading" || !_loadedOnce ? skeletonHTML() : gridHTML()) + '</div>' +
         '</div>' +
         '<div id="relLabelsView"' + (tab === "artists" ? ' style="display:none"' : '') + '>' +
           '<div id="labelsGrid">' +
@@ -1148,7 +1149,7 @@
   function renderGrid(node) {
     var scope = (node && node.isConnected) ? node : document;
     var g = scope.querySelector("#relGrid"); if (!g) return;
-    g.innerHTML = gridHTML();
+    g.innerHTML = (state.relView === "loading" || !_loadedOnce) ? skeletonHTML() : gridHTML();
     animateCards(scope); bindGrid(scope);
     var cnt = scope.querySelector("#relCount");
     if (cnt) cnt.textContent = liveReleases.length;
@@ -1602,6 +1603,7 @@
       if (res.releases) state.liveReleaseCount = res.releases.length;
       window.BR._liveReleases = liveReleases;
     } catch (e) { console.error("loadReleases", e); }
+    finally { _loadedOnce = true; }
   }
 
   /* ── detail sheet ────────────────────────────── */

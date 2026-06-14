@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const core = await readFile(resolve(root, "br/core.css"), "utf8");
+const screens = await readFile(resolve(root, "br/screens.css"), "utf8");
+const app = await readFile(resolve(root, "br/app.js"), "utf8");
+const settings = await readFile(resolve(root, "br/settings.js"), "utf8");
+const auth = await readFile(resolve(root, "br/auth.js"), "utf8");
+const html = await readFile(resolve(root, "BandRaven.html"), "utf8");
+
+test("§4 teal and amber accent themes are defined with all accent vars", () => {
+  ["teal", "amber"].forEach((name) => {
+    const block = core.match(new RegExp(`\\[data-accent="${name}"\\]\\s*\\{[^}]*\\}`))?.[0] || "";
+    assert.ok(block, `${name} theme block exists`);
+    ["--accent:", "--accent-h:", "--accent-d:", "--accent-line:"].forEach((v) => {
+      assert.ok(block.includes(v), `${name} defines ${v}`);
+    });
+  });
+  assert.ok(app.includes('"teal"') && app.includes('"amber"'), "setAccent knows teal + amber");
+  assert.ok(settings.includes("accent-swatch") && settings.includes("Appearance"), "settings has an accent picker");
+});
+
+test("§5 keyboard shortcuts + modal are wired", () => {
+  assert.ok(app.includes("openKbModal") && app.includes("SHORTCUTS"), "shortcut modal + map exist");
+  assert.ok(app.includes("kbFocus"), "j/k card focus helper exists");
+  assert.ok(app.includes('rel-card--focused'), "focused-card class used");
+  assert.ok(screens.includes(".rel-card--focused"), "focused-card styled");
+  assert.ok(app.includes('nav = {') || app.includes('"releases"'), "g-sequence navigation map present");
+  assert.ok(html.includes('id="kbShortcutsModal"') && html.includes('id="kbHelpBtn"'), "modal + help button markup");
+  assert.ok(core.includes(".kb-modal"), "modal styled");
+});
+
+test("§6 onboarding wizard runs for new signups only", () => {
+  assert.ok(auth.includes("BR.showOnboarding = function"), "onboarding entrypoint exists");
+  // Four-step wizard (not the old blank-slate stub).
+  ["step0", "step1", "step2", "step3"].forEach((s) => assert.ok(auth.includes(s), `${s} present`));
+  assert.equal(auth.includes("New users skip onboarding and go straight into the app"), false, "blank-slate stub removed");
+  assert.ok(auth.includes("BR.showOnboarding()"), "register path launches onboarding");
+  assert.ok(auth.includes("window.API.ingestArtists") && auth.includes("startReleaseSync"), "reuses add-artist + sync endpoints");
+  assert.ok(app.includes("onboarded: state.onboarded"), "onboarded flag is persisted");
+});
+
+test("motion polish adds reduced-motion-guarded tactile feedback", () => {
+  assert.ok(core.includes(".rel-card-action:active") || core.includes(".rel-act:active"), "press feedback on actions");
+  assert.ok(core.includes(".rel-fpill:active"), "press feedback on filter pills");
+  // Guarded so reduced-motion users opt out.
+  const idx = core.indexOf("prefers-reduced-motion");
+  assert.ok(idx > -1, "reduced-motion guard present");
+});

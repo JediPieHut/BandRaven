@@ -91,6 +91,32 @@
   --accent-line: rgba(215, 90, 115, 0.50);
 }
 
+/* teal alternate — calmer */
+[data-accent="teal"] {
+  --accent:      #0d9488;
+  --accent-h:    #14b8a6;
+  --accent-d:    #0a7568;
+  --accent-rgb:  13, 148, 136;
+  --accent-soft: rgba(13, 148, 136, 0.10);
+  --accent-ghost:rgba(13, 148, 136, 0.06);
+  --accent-glow: rgba(13, 148, 136, 0.15);
+  --accent-ring: rgba(13, 148, 136, 0.25);
+  --accent-line: rgba(13, 148, 136, 0.50);
+}
+
+/* amber alternate — warmer */
+[data-accent="amber"] {
+  --accent:      #d97706;
+  --accent-h:    #f59e0b;
+  --accent-d:    #b45309;
+  --accent-rgb:  217, 119, 6;
+  --accent-soft: rgba(217, 119, 6, 0.10);
+  --accent-ghost:rgba(217, 119, 6, 0.06);
+  --accent-glow: rgba(217, 119, 6, 0.15);
+  --accent-ring: rgba(217, 119, 6, 0.25);
+  --accent-line: rgba(217, 119, 6, 0.50);
+}
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 html, body { height: 100%; }
@@ -528,4 +554,58 @@ body {
 @keyframes installIn { from { opacity: 0; transform: translateY(100%); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .install-banner.show { animation: none; }
+}
+
+/* keyboard shortcuts help button (rail footer) */
+.rail-help {
+  width: 28px; height: 28px; margin: 0 0 var(--s2) 6px;
+  border-radius: var(--r-sm); border: 1px solid var(--line-2);
+  background: var(--surface); color: var(--text-3);
+  font-family: var(--mono); font-size: 13px; cursor: pointer;
+  display: grid; place-items: center;
+  transition: color 140ms var(--ease), border-color 140ms var(--ease);
+}
+.rail-help:hover { color: var(--text); border-color: var(--text-3); }
+
+/* keyboard shortcuts modal */
+.kb-modal {
+  position: fixed; inset: 0; z-index: 320;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex; align-items: center; justify-content: center;
+}
+.kb-modal[hidden] { display: none; }
+.kb-modal-panel {
+  background: var(--surface); border: 1px solid var(--line-2);
+  border-radius: var(--r-lg); width: 460px; max-width: 90vw; max-height: 80vh; overflow-y: auto;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+}
+.kb-modal-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 18px; border-bottom: 1px solid var(--line);
+  font-size: 13px; font-weight: 600; color: var(--text);
+}
+.kb-modal-close { background: none; border: none; color: var(--text-3); cursor: pointer; font-size: 14px; padding: 4px; }
+.kb-modal-close:hover { color: var(--text); }
+.kb-modal-body { padding: 14px 18px; display: grid; grid-template-columns: auto 1fr; gap: 10px 18px; align-items: center; }
+.kb-row-keys { display: flex; align-items: center; gap: 6px; }
+.kb-key {
+  font-family: var(--mono); font-size: 11px; padding: 2px 7px;
+  background: var(--surface-2); border: 1px solid var(--line-2); border-radius: var(--r-xs);
+  color: var(--text-2); white-space: nowrap;
+}
+.kb-then { font-size: 10px; color: var(--text-4); }
+.kb-desc { font-size: 13px; color: var(--text-2); }
+
+/* ── micro-interactions: tactile press feedback ──────────────────────── */
+.rel-act, .rel-card-action, .rel-fpill, .accent-swatch, .btn-install, .rail-help,
+.rel-header-pills .pill, .cookie-btn { transition: transform 80ms var(--ease), color 140ms var(--ease), background 140ms var(--ease), border-color 140ms var(--ease); }
+.rel-act:active, .rel-card-action:active { transform: scale(0.92); }
+.rel-fpill:active, .accent-swatch:active, .btn-install:active, .rail-help:active,
+.rel-header-pills .pill:active, .cookie-btn:active { transform: scale(0.96); }
+.rail-item { transition: color 160ms var(--ease), background 160ms var(--ease), padding-left 140ms var(--ease); }
+.rail.pinned .rail-item:hover, .rail:hover .rail-item:hover { padding-left: 11px; }
+@media (prefers-reduced-motion: reduce) {
+  .rel-act:active, .rel-card-action:active, .rel-fpill:active, .accent-swatch:active,
+  .btn-install:active, .rail-help:active, .rel-header-pills .pill:active, .cookie-btn:active { transform: none; }
+  .rail.pinned .rail-item:hover, .rail:hover .rail-item:hover { padding-left: 8px; }
 }

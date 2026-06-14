@@ -407,7 +407,12 @@
       if (mode === "register") {
         var username = email.split("@")[0].replace(/[^a-z0-9]/gi, "").slice(0, 20).toLowerCase() || "user";
         window.API.register(email, username, pass, email.split("@")[0]).then(function(res) {
-          if (res.ok) { BR.state.user = res.data.user; BR.toast("Welcome to BandRaven", "", "ok"); BR.enterApp(); }
+          if (res.ok) {
+            BR.state.user = res.data.user; BR.toast("Welcome to BandRaven", "", "ok");
+            // New signups go through the first-run onboarding wizard; existing
+            // users reach the app via login and never see it.
+            if (!BR.state.onboarded) BR.showOnboarding(); else BR.enterApp();
+          }
           else { showErr(err, res.data.error); }
           if (btn) { btn.disabled = false; btn.textContent = authButtonText(); }
         }).catch(function() { showErr(err, "Connection error"); if (btn) { btn.disabled = false; btn.textContent = authButtonText(); } });
@@ -507,9 +512,149 @@
     };
   }
 
-  /* ══ ONBOARDING — blank slate, go straight in ═ */
+  /* ══ ONBOARDING — 4-step first-run wizard (new signups only) ═══════════════
+     Gated on the register path, so existing users (who log in) never see it.
+     Every step is skippable. Reuses the existing add-artist search + ingest and
+     the release sync/progress endpoints. */
   BR.showOnboarding = function () {
-    // New users skip onboarding and go straight into the app — blank slate.
-    BR.enterApp();
+    var state = BR.state, esc = BR.esc, IC = BR.IC || {};
+    var onb = document.getElementById("onbScreen");
+    if (!onb) { BR.enterApp(); return; }
+    document.getElementById("authScreen").classList.add("hidden");
+    document.getElementById("appStage").classList.add("hidden");
+    onb.classList.remove("hidden");
+
+    var SPINE = ["Follow", "Add artists", "Sync", "Done"];
+    var added = [];          // artist names added
+    var followMode = "artists";
+    var foundCount = 0;
+    var searchTimer = null;
+
+    function spineHTML(active) {
+      var steps = SPINE.map(function (lbl, i) {
+        var cls = i < active ? "done" : (i === active ? "active" : "");
+        return '<div class="spine-step ' + cls + '"><span class="spine-dot">' + (IC.check || "") + '</span><span class="spine-label">' + esc(lbl) + '</span></div>';
+      }).join("");
+      var fillPct = SPINE.length > 1 ? (active / (SPINE.length - 1)) * 100 : 0;
+      return '<div class="onb-spine"><div class="auth-word"><b>band</b><i>Raven</i></div>' +
+        '<div class="spine-steps"><div class="spine-line"></div><div class="spine-fill" style="height:' + fillPct + '%"></div>' + steps + '</div></div>';
+    }
+    function shell(active, inner) {
+      onb.innerHTML = spineHTML(active) + '<div class="onb-main"><div class="onb-stage">' + inner + '</div></div>';
+      var step = onb.querySelector(".onb-step");
+      requestAnimationFrame(function () { if (step) step.classList.add("in"); });
+    }
+    function finish() {
+      state.onboarded = true; if (BR.persist) BR.persist();
+      onb.classList.add("hidden"); onb.innerHTML = "";
+      BR.enterApp();
+      if (BR.goTo) BR.goTo("releases");
+      BR.toast("Welcome", foundCount ? (foundCount + " new release" + (foundCount === 1 ? "" : "s") + " waiting.") : "Your radar is live.", "ok");
+    }
+
+    function svc(mode, name, sub) {
+      return '<div class="svc' + (followMode === mode ? " sel" : "") + '" data-mode="' + mode + '">' +
+        '<div class="svc-ico" style="background:var(--accent-soft);color:var(--accent)">' + (IC.user || "") + '</div>' +
+        '<div><div class="svc-name">' + name + '</div><div class="svc-sub">' + sub + '</div></div>' +
+        '<span class="svc-check">' + (IC.check || "") + '</span></div>';
+    }
+    function step0() {
+      shell(0, '<div class="onb-step">' +
+        '<h2 class="onb-q">What do you <i>follow</i>?</h2>' +
+        '<p class="onb-sub">BandRaven finds new releases from the artists and labels you care about.</p>' +
+        '<div class="svc-grid">' + svc("artists", "Artists", "Track individual artists") + svc("labels", "Labels", "Track whole labels") + svc("both", "Both", "Artists and labels") + '</div>' +
+        '<div class="onb-foot"><button class="btn btn-primary" id="onbNext0">Continue &rarr;</button></div>' +
+      '</div>');
+      onb.querySelectorAll(".svc").forEach(function (c) {
+        c.onclick = function () { followMode = c.dataset.mode; onb.querySelectorAll(".svc").forEach(function (x) { x.classList.toggle("sel", x === c); }); };
+      });
+      onb.querySelector("#onbNext0").onclick = step1;
+    }
+
+    function step1() {
+      shell(1, '<div class="onb-step">' +
+        '<h2 class="onb-q">Add your first <i>artists</i></h2>' +
+        '<p class="onb-sub">Search and add a few — we&rsquo;ll find their latest releases.</p>' +
+        '<div class="search"><span>' + (IC.search || "") + '</span><input class="input" id="onbSearch" placeholder="Search artists…" autocomplete="off" /></div>' +
+        '<div id="onbResults" class="seed-chips" style="margin-top:12px"></div>' +
+        '<p class="onb-sub" style="margin-top:14px"><span id="onbCount">0</span> added</p>' +
+        '<div class="onb-foot"><button class="btn btn-primary" id="onbNext1"' + (added.length ? "" : " disabled") + '>Continue &rarr;</button>' +
+        '<button class="link onb-skip" id="onbSkip1">Skip for now</button></div>' +
+      '</div>');
+      var input = onb.querySelector("#onbSearch");
+      var results = onb.querySelector("#onbResults");
+      function refreshCount() {
+        onb.querySelector("#onbCount").textContent = added.length;
+        onb.querySelector("#onbNext1").disabled = added.length === 0;
+      }
+      function renderResults(list) {
+        results.innerHTML = (list || []).slice(0, 8).map(function (a) {
+          var on = added.indexOf(a.name) > -1;
+          return '<button type="button" class="seed-chip' + (on ? " sel" : "") + '" data-name="' + esc(a.name) + '">' + esc(a.name) + '</button>';
+        }).join("");
+        results.querySelectorAll(".seed-chip").forEach(function (chip) {
+          chip.onclick = function () {
+            var name = chip.dataset.name;
+            if (added.indexOf(name) > -1) return;
+            added.push(name); chip.classList.add("sel"); refreshCount();
+            if (window.API.ingestArtists) window.API.ingestArtists([name]).catch(function () {});
+          };
+        });
+      }
+      input.oninput = function () {
+        clearTimeout(searchTimer);
+        var q = input.value.trim();
+        if (q.length < 2) { results.innerHTML = ""; return; }
+        searchTimer = setTimeout(function () {
+          if (window.API.searchArtists) window.API.searchArtists(q).then(function (res) { renderResults(res && res.results); }).catch(function () {});
+        }, 300);
+      };
+      onb.querySelector("#onbNext1").onclick = step2;
+      onb.querySelector("#onbSkip1").onclick = step2;
+    }
+
+    function step2() {
+      shell(2, '<div class="onb-step">' +
+        '<h2 class="onb-q">Finding <i>releases</i>…</h2>' +
+        '<p class="onb-sub">Scanning Bandcamp, Apple Music and Discogs for your artists.</p>' +
+        '<div class="onb-counter"><span id="onbFound" class="onb-found">0</span> releases found</div>' +
+        '<div class="onb-foot"><button class="btn btn-primary" id="onbNext2" disabled>See my releases &rarr;</button></div>' +
+      '</div>');
+      var cta = onb.querySelector("#onbNext2");
+      var foundEl = onb.querySelector("#onbFound");
+      if (!added.length) { cta.disabled = false; cta.onclick = step3; return; }
+
+      var poll = null, done = false;
+      function complete(n) {
+        if (done) return; done = true;
+        clearInterval(poll); foundCount = n || foundCount;
+        if (foundEl) foundEl.textContent = foundCount;
+        cta.disabled = false;
+      }
+      var startSync = window.API.syncArtists ? window.API.syncArtists().catch(function () { return null; }) : Promise.resolve();
+      startSync.then(function () { return window.API.startReleaseSync ? window.API.startReleaseSync().catch(function () { return null; }) : null; });
+      poll = setInterval(function () {
+        if (!window.API.getSyncProgress) { complete(0); return; }
+        window.API.getSyncProgress().then(function (p) {
+          if (!p) return;
+          if (foundEl && typeof p.added === "number") { foundEl.textContent = p.added; foundCount = p.added; }
+          if (p.phase === "done") complete(p.added || foundCount);
+        }).catch(function () {});
+      }, 1500);
+      // Fallback so the user is never stuck if progress never reports done.
+      setTimeout(function () { complete(foundCount); }, 25000);
+      cta.onclick = step3;
+    }
+
+    function step3() {
+      shell(3, '<div class="onb-step">' +
+        '<h2 class="onb-q">Your radar is <i>live</i>.</h2>' +
+        '<p class="onb-sub">' + foundCount + ' release' + (foundCount === 1 ? "" : "s") + ' found across ' + added.length + ' artist' + (added.length === 1 ? "" : "s") + '.</p>' +
+        '<div class="onb-foot"><button class="btn btn-primary btn-lg" id="onbDone">Open BandRaven</button></div>' +
+      '</div>');
+      onb.querySelector("#onbDone").onclick = finish;
+    }
+
+    step0();
   };
 })();
