@@ -378,6 +378,11 @@ window.API = {
       body: JSON.stringify(prefs)
     }).then(function(r) { return r.json(); });
   },
+  sendDigestTest: function() {
+    return fetch("/me/digest/test", {
+      method: "POST", credentials: "same-origin"
+    }).then(function(r) { return r.json(); });
+  },
   getBilling: function() {
     return fetch("/me/billing", { credentials: "same-origin" }).then(function(r) { return r.json(); });
   },

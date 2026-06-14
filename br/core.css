@@ -500,3 +500,32 @@ body {
   .cookie-banner-actions { width: 100%; }
   .cookie-btn { flex: 1; }
 }
+
+/* PWA install banner — mirrors the cookie banner, a compact bottom bar. */
+.install-banner {
+  position: fixed; left: 0; right: 0; bottom: 14px; z-index: 290;
+  margin: 0 auto; max-width: 460px;
+  display: flex; align-items: center; gap: 10px;
+  background: var(--surface-2); border: 1px solid var(--line-2);
+  border-radius: var(--r-md); padding: 10px 12px;
+  box-shadow: 0 12px 44px rgba(0, 0, 0, 0.5);
+  font-size: 13px; color: var(--text-2);
+}
+.install-banner[hidden] { display: none; }
+.install-banner.show { animation: installIn 300ms var(--ease) both; }
+.install-banner-text { flex: 1; min-width: 0; }
+.btn-install {
+  font: inherit; font-size: 12px; font-weight: 600; padding: 6px 14px;
+  border-radius: var(--r-sm); cursor: pointer; flex-shrink: 0;
+  background: var(--accent); border: 1px solid var(--accent); color: var(--accent-ink);
+}
+.btn-install:hover { filter: brightness(1.08); }
+.btn-dismiss {
+  font: inherit; background: transparent; border: none; cursor: pointer;
+  color: var(--text-3); padding: 4px 6px; line-height: 1; flex-shrink: 0;
+}
+.btn-dismiss:hover { color: var(--text); }
+@keyframes installIn { from { opacity: 0; transform: translateY(100%); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .install-banner.show { animation: none; }
+}

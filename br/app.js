@@ -521,10 +521,68 @@ window.BR = (function () {
     }).catch(function() { return null; });
   }
 
+  function initInstallBanner() {
+    var banner = document.getElementById("installBanner");
+    if (!banner) return;
+    var textEl = banner.querySelector(".install-banner-text");
+    var installBtn = document.getElementById("installBtn");
+    var dismissBtn = document.getElementById("installDismiss");
+    var DISMISS_KEY = "br_install_dismissed";
+    var SESSION_KEY = "br_sessions";
+
+    function dismissed() { try { return localStorage.getItem(DISMISS_KEY) === "1"; } catch (e) { return false; } }
+    function setDismissed() { try { localStorage.setItem(DISMISS_KEY, "1"); } catch (e) {} }
+    function sessionCount() {
+      var n = 0;
+      try { n = parseInt(localStorage.getItem(SESSION_KEY) || "0", 10) || 0; } catch (e) {}
+      return n;
+    }
+    // Count this page load as a session.
+    var count = sessionCount() + 1;
+    try { localStorage.setItem(SESSION_KEY, String(count)); } catch (e) {}
+
+    // Already installed (standalone display) or previously dismissed — never show.
+    var standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
+    if (standalone || dismissed()) return;
+
+    function show(text, showInstall) {
+      if (textEl) textEl.textContent = text;
+      if (installBtn) installBtn.style.display = showInstall ? "" : "none";
+      banner.hidden = false;
+      banner.classList.add("show");
+    }
+    function hide() { banner.hidden = true; banner.classList.remove("show"); }
+    if (dismissBtn) dismissBtn.onclick = function() { setDismissed(); hide(); };
+
+    // iOS Safari never fires beforeinstallprompt — show a manual hint instead.
+    var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && window.navigator.standalone === false;
+    if (isIOS) {
+      if (count >= 2) show("To install: tap Share → Add to Home Screen", false);
+      return;
+    }
+
+    // Chromium: capture the deferred prompt and surface our own banner.
+    var deferredPrompt = null;
+    window.addEventListener("beforeinstallprompt", function(e) {
+      e.preventDefault();
+      deferredPrompt = e;
+      if (count >= 2 && !dismissed()) show("Add BandRaven to your home screen", true);
+    });
+    if (installBtn) {
+      installBtn.onclick = function() {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        deferredPrompt.userChoice.finally(function() { deferredPrompt = null; setDismissed(); hide(); });
+      };
+    }
+    window.addEventListener("appinstalled", function() { setDismissed(); hide(); });
+  }
+
   function boot() {
     setAccent(state.accent);
     bindKeys();
     initPlayer();
+    initInstallBanner();
     // Check for existing session — skip auth if logged in
     if (window.API) {
       window.API.me().then(function(res) {

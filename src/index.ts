@@ -684,6 +684,19 @@ app.patch("/me/preferences", sessionMiddleware, async (c) => {
   return c.json({ ok: true, preferences: merged });
 });
 
+// Digest — send a test digest to this user immediately (bypasses the schedule).
+app.post("/me/digest/test", sessionMiddleware, async (c) => {
+  const user = c.var.user;
+  try {
+    const { sendDigestForUser } = await import("./services/digest.js");
+    const { added } = await sendDigestForUser(user);
+    return c.json({ ok: true, added });
+  } catch (e) {
+    console.error("[digest] test send failed:", e);
+    return c.json({ error: "Could not send test digest" }, 500);
+  }
+});
+
 // 2FA — status
 app.get("/me/2fa", sessionMiddleware, (c) => {
   const user = c.var.user;
@@ -1477,6 +1490,24 @@ function versionAssets(html: string): string {
     }
   });
 }
+
+// Service worker — served from the site root so its scope can be "/" (the app
+// shell lives at /app.html). Service-Worker-Allowed lifts the default
+// path-restricted scope so the SW can control the whole origin.
+app.get("/sw.js", (c) => {
+  const js = readFileSync(resolve(publicDir, "br", "sw.js"), "utf-8");
+  return c.body(js, 200, {
+    "Content-Type": "application/javascript; charset=utf-8",
+    "Service-Worker-Allowed": "/",
+    "Cache-Control": "no-cache",
+  });
+});
+
+// PWA manifest — served with the correct MIME from a stable root URL.
+app.get("/manifest.webmanifest", (c) => {
+  const json = readFileSync(resolve(publicDir, "br", "manifest.webmanifest"), "utf-8");
+  return c.body(json, 200, { "Content-Type": "application/manifest+json; charset=utf-8" });
+});
 
 app.get("/app", (c) => c.redirect("/app.html"));
 app.get("/app.html", (c) => {

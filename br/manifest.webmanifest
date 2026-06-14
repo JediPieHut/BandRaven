@@ -1,0 +1,20 @@
+{
+  "name": "BandRaven",
+  "short_name": "BandRaven",
+  "description": "Track releases from artists and labels you love",
+  "start_url": "/app.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#050505",
+  "background_color": "#050505",
+  "icons": [
+    { "src": "/br/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/br/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ],
+  "categories": ["music", "entertainment"],
+  "shortcuts": [
+    { "name": "Releases", "url": "/app.html?view=releases", "description": "View new releases" },
+    { "name": "Library", "url": "/app.html?view=library", "description": "Manage artists and labels" }
+  ]
+}
