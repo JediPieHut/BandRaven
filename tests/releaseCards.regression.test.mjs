@@ -94,3 +94,10 @@ test("each card shows a release-type badge", () => {
   assert.ok(releasesSource.includes("function typeBadgeLabel"), "type label helper exists");
   assert.ok(screensSource.includes(".rel-type-badge"), "type badge styled");
 });
+
+test("grid visibility window follows the plan, not a hardcoded 3 months", () => {
+  assert.equal(releasesSource.includes("threeMonthsAgo"), false, "no hardcoded 3-month cutoff");
+  const grid = releasesSource.indexOf("function gridHTML");
+  const usesWindow = releasesSource.indexOf("activeMonthsBack()", grid);
+  assert.ok(grid > -1 && usesWindow > grid, "gridHTML derives its cutoff from activeMonthsBack()");
+});

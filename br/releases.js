@@ -513,10 +513,12 @@
 
   function gridHTML() {
     if (!liveReleases.length) return emptyHTML();
-    var threeMonthsAgo = new Date();
-    threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
-    threeMonthsAgo.setHours(0, 0, 0, 0);
-    var cutoffStr = threeMonthsAgo.toISOString().slice(0, 10);
+    // Honour the active plan window (Free = 3 months, Pro can widen to 12) rather
+    // than a hardcoded 3 months, so a Pro user actually sees their full window.
+    var cutoff = new Date();
+    cutoff.setMonth(cutoff.getMonth() - activeMonthsBack());
+    cutoff.setHours(0, 0, 0, 0);
+    var cutoffStr = cutoff.toISOString().slice(0, 10);
     var visible = liveReleases.filter(function(r) {
       var d = r.releaseDate || r.release_date;
       if (!d) return true;
