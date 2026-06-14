@@ -1728,4 +1728,16 @@ async function start() {
   startDigestScheduler();
 }
 
+// Process-level safety nets. A stray rejection (e.g. from the in-process digest
+// scheduler's setInterval) should be logged, not silently dropped. An uncaught
+// exception leaves the process in an undefined state, so log and exit and let
+// the platform restart cleanly.
+process.on("unhandledRejection", (reason) => {
+  console.error("[fatal] unhandledRejection:", reason);
+});
+process.on("uncaughtException", (err) => {
+  console.error("[fatal] uncaughtException:", err);
+  process.exit(1);
+});
+
 void start();

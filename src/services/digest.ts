@@ -157,7 +157,7 @@ async function claimRun(runKey: string): Promise<boolean> {
 }
 
 /** The most recent UTC occurrence of (dayOfWeek @ hour) at or before `now`, within the last week. */
-function mostRecentSlot(dayOfWeek: number, hour: number, now: Date): Date | null {
+export function mostRecentSlot(dayOfWeek: number, hour: number, now: Date): Date | null {
   const d = new Date(now);
   d.setUTCHours(hour, 0, 0, 0);
   for (let i = 0; i < 8; i++) {

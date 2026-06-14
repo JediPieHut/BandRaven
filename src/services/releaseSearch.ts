@@ -338,21 +338,6 @@ function formatMs(ms: number): string {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 }
 
-function extractAppleArtistId(url: string | null | undefined): string | null {
-  if (!url) return null;
-  // https://music.apple.com/{sf}/artist/{name}/{id}
-  const m = url.match(/\/artist\/[^/]+\/(\d+)/);
-  if (m) return m[1];
-  const m2 = url.match(/\/(\d{5,})\/?$/);
-  return m2 ? m2[1] : null;
-}
-
-function extractAppleCatalogId(embedOrAppleUrl: string | null | undefined): string | null {
-  if (!embedOrAppleUrl) return null;
-  const m = embedOrAppleUrl.match(/\/album\/(?:[^/]+\/)?(\d+)/);
-  return m ? m[1] : null;
-}
-
 function appleAttrs(album: ApiRecord): ApiRecord {
   return rec(album.attributes);
 }
