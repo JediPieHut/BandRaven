@@ -57,3 +57,47 @@ test("release card hover does not move the card", () => {
   const hoverRule = screensSource.match(/\.rel-card:hover\s*\{[^}]*\}/)?.[0] || "";
   assert.equal(hoverRule.includes("transform"), false);
 });
+
+test("loading state renders shimmer skeleton cards (not a spinner)", () => {
+  assert.ok(releasesSource.includes("function skeletonHTML"), "skeleton renderer exists");
+  assert.ok(releasesSource.includes('state.relView === "loading" ? skeletonHTML()'), "loading view renders skeletons");
+  assert.ok(screensSource.includes(".skel-art") && screensSource.includes(".shimmerbg"), "skeleton + shimmer styles present");
+  assert.ok(screensSource.includes("skelSweep"), "shimmer animation defined");
+});
+
+test("releases grid has a filter + sort toolbar", () => {
+  assert.ok(releasesSource.includes("rel-filter-bar"), "filter bar markup present");
+  assert.ok(releasesSource.includes("function filterAndSort"), "filterAndSort applied to releases");
+  assert.ok(releasesSource.includes("rel-type-pill") && releasesSource.includes("rel-src-pill"), "type and source pills present");
+  assert.ok(releasesSource.includes("rel-sort-select"), "sort control present");
+  assert.ok(screensSource.includes(".rel-filter-bar") && screensSource.includes(".rel-fpill"), "toolbar styles present");
+});
+
+test("source pills map to canonical deepLinks keys (apple_music, not apple)", () => {
+  assert.ok(releasesSource.includes('APPLE: "apple_music"'), "Apple maps to apple_music");
+  assert.ok(releasesSource.includes('BANDCAMP: "bandcamp"') && releasesSource.includes('DISCOGS: "discogs"'), "Bandcamp/Discogs mapped");
+});
+
+test("filter persistence + filter-empty is distinct from the activation flow", () => {
+  ["br_rel_sort", "br_rel_types", "br_rel_srcs"].forEach((k) => {
+    assert.ok(releasesSource.includes(k), `${k} persisted to localStorage`);
+  });
+  assert.ok(releasesSource.includes("function filterEmptyHTML"), "filter-empty message renderer exists");
+  assert.ok(releasesSource.includes("No releases match your filters"), "filter-empty copy present");
+  // The activation/empty flow must only fire when there are genuinely no releases.
+  const emptyGuard = releasesSource.indexOf("if (!liveReleases.length) return emptyHTML();");
+  assert.ok(emptyGuard > -1, "emptyHTML gated on an empty radar, not on filtered-to-zero");
+});
+
+test("each card shows a release-type badge", () => {
+  assert.ok(releasesSource.includes("rel-type-badge"), "type badge rendered on cards");
+  assert.ok(releasesSource.includes("function typeBadgeLabel"), "type label helper exists");
+  assert.ok(screensSource.includes(".rel-type-badge"), "type badge styled");
+});
+
+test("grid visibility window follows the plan, not a hardcoded 3 months", () => {
+  assert.equal(releasesSource.includes("threeMonthsAgo"), false, "no hardcoded 3-month cutoff");
+  const grid = releasesSource.indexOf("function gridHTML");
+  const usesWindow = releasesSource.indexOf("activeMonthsBack()", grid);
+  assert.ok(grid > -1 && usesWindow > grid, "gridHTML derives its cutoff from activeMonthsBack()");
+});
