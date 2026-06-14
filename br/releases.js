@@ -937,22 +937,14 @@
 
       var search = $("#relSearch", node);
       if (search) search.oninput = function() {
-        var q = search.value.toLowerCase();
-        var addBtn = node.querySelector("#relAddFromSearch");
         refreshAddButton(node);
-        $$(".rel-card", node).forEach(function(c) {
-          var a = (c.querySelector(".a") || {}).textContent || "";
-          c.style.display = (!q || a.toLowerCase().indexOf(q) >= 0) ? "" : "none";
-        });
-        // hide month separators whose section has no matching cards
-        $$(".rel-month-sep", node).forEach(function(sep) {
-          var next = sep.nextElementSibling, hasVisible = false;
-          while (next && !next.classList.contains("rel-month-sep")) {
-            if (next.classList.contains("rel-card") && next.style.display !== "none") { hasVisible = true; break; }
-            next = next.nextElementSibling;
-          }
-          sep.style.display = hasVisible ? "" : "none";
-        });
+        // When the field is cleared, reveal everything; otherwise apply the query.
+        if (!search.value) {
+          $$(".rel-card", node).forEach(function(c) { c.style.display = ""; });
+          $$(".rel-month-sep", node).forEach(function(sep) { sep.style.display = ""; });
+        } else {
+          applyRelSearch(node);
+        }
       };
       if (search) search.onkeydown = function(e) {
         if (e.key !== "Enter") return;
@@ -1146,6 +1138,28 @@
     });
   }
 
+  // Apply the current #relSearch query to the rendered cards (display toggling +
+  // month-separator hiding). Extracted so it can be re-applied after renderGrid,
+  // which rebuilds the grid and would otherwise drop an active search.
+  function applyRelSearch(scope) {
+    scope = scope || document;
+    var search = scope.querySelector("#relSearch");
+    if (!search || !search.value) return;
+    var q = search.value.toLowerCase();
+    $$(".rel-card", scope).forEach(function(c) {
+      var a = (c.querySelector(".a") || {}).textContent || "";
+      c.style.display = (!q || a.toLowerCase().indexOf(q) >= 0) ? "" : "none";
+    });
+    $$(".rel-month-sep", scope).forEach(function(sep) {
+      var next = sep.nextElementSibling, hasVisible = false;
+      while (next && !next.classList.contains("rel-month-sep")) {
+        if (next.classList.contains("rel-card") && next.style.display !== "none") { hasVisible = true; break; }
+        next = next.nextElementSibling;
+      }
+      sep.style.display = hasVisible ? "" : "none";
+    });
+  }
+
   function renderGrid(node) {
     var scope = (node && node.isConnected) ? node : document;
     var g = scope.querySelector("#relGrid"); if (!g) return;
@@ -1155,6 +1169,7 @@
     if (cnt) cnt.textContent = liveReleases.length;
     bindEmptySeed(scope);
     maybeShowUpgradePrompt(scope);
+    applyRelSearch(scope); // keep an active search applied across re-renders
   }
 
   function maybeShowUpgradePrompt(scope) {

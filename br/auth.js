@@ -409,9 +409,12 @@
         window.API.register(email, username, pass, email.split("@")[0]).then(function(res) {
           if (res.ok) {
             BR.state.user = res.data.user; BR.toast("Welcome to BandRaven", "", "ok");
-            // New signups go through the first-run onboarding wizard; existing
-            // users reach the app via login and never see it.
-            if (!BR.state.onboarded) BR.showOnboarding(); else BR.enterApp();
+            // A successful register is always a brand-new account, so onboard
+            // unconditionally. (Gating on the localStorage `onboarded` flag was
+            // browser-scoped and would wrongly skip a new signup in a browser
+            // where a previous account had already onboarded.) Existing users
+            // reach the app via login and never hit this path.
+            BR.showOnboarding();
           }
           else { showErr(err, res.data.error); }
           if (btn) { btn.disabled = false; btn.textContent = authButtonText(); }
@@ -614,6 +617,7 @@
     }
 
     function step2() {
+      clearTimeout(searchTimer); // cancel any pending step-1 search so it can't fire against a detached node
       shell(2, '<div class="onb-step">' +
         '<h2 class="onb-q">Finding <i>releases</i>…</h2>' +
         '<p class="onb-sub">Scanning Bandcamp, Apple Music and Discogs for your artists.</p>' +

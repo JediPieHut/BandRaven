@@ -11,6 +11,7 @@ const app = await readFile(resolve(root, "br/app.js"), "utf8");
 const settings = await readFile(resolve(root, "br/settings.js"), "utf8");
 const auth = await readFile(resolve(root, "br/auth.js"), "utf8");
 const html = await readFile(resolve(root, "BandRaven.html"), "utf8");
+const releases = await readFile(resolve(root, "br/releases.js"), "utf8");
 
 test("§4 teal and amber accent themes are defined with all accent vars", () => {
   ["teal", "amber"].forEach((name) => {
@@ -42,6 +43,14 @@ test("§6 onboarding wizard runs for new signups only", () => {
   assert.ok(auth.includes("BR.showOnboarding()"), "register path launches onboarding");
   assert.ok(auth.includes("window.API.ingestArtists") && auth.includes("startReleaseSync"), "reuses add-artist + sync endpoints");
   assert.ok(app.includes("onboarded: state.onboarded"), "onboarded flag is persisted");
+});
+
+test("an active release search survives a grid re-render", () => {
+  assert.ok(releases.includes("function applyRelSearch"), "search filter is reusable");
+  // renderGrid must re-apply the active search after rebuilding the grid.
+  const rg = releases.indexOf("function renderGrid");
+  const apply = releases.indexOf("applyRelSearch(scope)", rg);
+  assert.ok(rg > -1 && apply > rg, "renderGrid re-applies the search filter");
 });
 
 test("motion polish adds reduced-motion-guarded tactile feedback", () => {

@@ -432,17 +432,24 @@ window.BR = (function () {
     { keys: ["g", "l"], desc: "Go to Library" },
     { keys: ["g", "p"], desc: "Go to Purchase" },
     { keys: ["g", "s"], desc: "Go to Settings" },
+    { keys: ["\\"], desc: "Pin / unpin the sidebar" },
     { keys: ["?"], desc: "Show keyboard shortcuts" },
     { keys: ["Esc"], desc: "Close sheet or dialog" },
   ];
 
-  var _kbFocusIdx = -1;
   function kbFocus(dir) {
     var cards = $$(".rel-card");
     if (!cards.length) return;
+    // Derive the current position from the actually-focused card, not a stored
+    // index — the grid re-renders on filter/sort/search and would otherwise
+    // leave the index pointing at an arbitrary card.
+    var cur = -1;
+    for (var i = 0; i < cards.length; i++) {
+      if (cards[i].classList.contains("rel-card--focused")) { cur = i; break; }
+    }
     cards.forEach(function(c) { c.classList.remove("rel-card--focused"); });
-    _kbFocusIdx = (_kbFocusIdx + dir + cards.length) % cards.length;
-    var card = cards[_kbFocusIdx];
+    var next = cur === -1 ? (dir > 0 ? 0 : cards.length - 1) : (cur + dir + cards.length) % cards.length;
+    var card = cards[next];
     card.classList.add("rel-card--focused");
     card.scrollIntoView({ block: "nearest" });
   }
