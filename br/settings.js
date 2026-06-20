@@ -7,6 +7,7 @@
     ["connections", "Connections", IC.link],
     ["security", "Security", IC.shield],
     ["library", "Library", IC.library],
+    ["appearance", "Appearance", IC.eye],
     ["notifications", "Notifications", IC.bell],
     ["billing", "Billing", IC.card],
     ["danger", "Danger zone", IC.x],
@@ -134,6 +135,16 @@
     toggles.weekly = digest.enabled;
     state._settings = toggles;
     window.API.savePreferences({ digest: digest, weekly: digest.enabled }).catch(function() {});
+  }
+
+  function bindAppearance(node) {
+    $$(".accent-swatch", node).forEach(function(b) {
+      b.onclick = function() {
+        var val = b.dataset.accentVal;
+        if (BR.setAccent) BR.setAccent(val);
+        $$(".accent-swatch", node).forEach(function(x) { x.classList.toggle("active", x === b); });
+      };
+    });
   }
 
   function bindDigest(node) {
@@ -404,6 +415,18 @@
         '</div><button class="btn btn-sm btn-ghost" id="settingsLibraryExportBtn">' + (IC.download || "↓") + ' Export library data</button></div>' +
       '</div>';
     },
+    appearance: function() {
+      var cur = state.accent || "indigo";
+      var swatches = [["indigo", "Indigo", "#5b6df5"], ["rose", "Rose", "#d75a73"], ["teal", "Teal", "#0d9488"], ["amber", "Amber", "#d97706"]];
+      return '<div class="set-block"><h3>Appearance</h3><p class="desc">Pick the accent colour used across BandRaven.</p>' +
+        '<div class="accent-swatches" id="accentSwatches">' +
+        swatches.map(function(s) {
+          return '<button type="button" class="accent-swatch' + (cur === s[0] ? " active" : "") + '" data-accent-val="' + s[0] + '" title="' + s[1] + '">' +
+            '<span class="accent-dot" style="background:' + s[2] + '"></span>' +
+            '<span class="accent-name">' + s[1] + '</span></button>';
+        }).join("") +
+        '</div></div>';
+    },
     notifications: function() {
       return '<div class="set-block"><h3>Notifications</h3><p class="desc">Only what matters.</p>' +
         row("email", "Email", "Account emails &amp; release alerts") +
@@ -463,6 +486,7 @@
       bindPasswordChange(node);
       bindLibraryExport(node);
       bindDigest(node);
+      bindAppearance(node);
 
       // Load server-side preferences and merge into toggles
       window.API.getPreferences().then(function(prefs) {

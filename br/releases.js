@@ -3,6 +3,7 @@
   var BR = window.BR, IC = BR.IC, DATA = BR.DATA, state = BR.state, $ = BR.$, $$ = BR.$$, esc = BR.esc;
 
   var liveReleases = [];
+  var _loadedOnce = false; // false until the first release fetch resolves — drives skeletons
   var sheetAudio = null; // module-scoped so playback survives sheet swaps
   function normName(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim(); }
   function normReleaseTitle(s) { return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, ""); }
@@ -904,7 +905,7 @@
         '<div class="wrap" style="padding-top:var(--s4)">' +
         '<div id="relArtistsView"' + (tab === "labels" ? ' style="display:none"' : '') + '>' +
           '<div id="syncPanel" style="display:none"></div>' +
-          '<div id="relGrid">' + (state.relView === "loading" ? skeletonHTML() : gridHTML()) + '</div>' +
+          '<div id="relGrid">' + (state.relView === "loading" || !_loadedOnce ? skeletonHTML() : gridHTML()) + '</div>' +
         '</div>' +
         '<div id="relLabelsView"' + (tab === "artists" ? ' style="display:none"' : '') + '>' +
           '<div id="labelsGrid">' +
@@ -936,22 +937,14 @@
 
       var search = $("#relSearch", node);
       if (search) search.oninput = function() {
-        var q = search.value.toLowerCase();
-        var addBtn = node.querySelector("#relAddFromSearch");
         refreshAddButton(node);
-        $$(".rel-card", node).forEach(function(c) {
-          var a = (c.querySelector(".a") || {}).textContent || "";
-          c.style.display = (!q || a.toLowerCase().indexOf(q) >= 0) ? "" : "none";
-        });
-        // hide month separators whose section has no matching cards
-        $$(".rel-month-sep", node).forEach(function(sep) {
-          var next = sep.nextElementSibling, hasVisible = false;
-          while (next && !next.classList.contains("rel-month-sep")) {
-            if (next.classList.contains("rel-card") && next.style.display !== "none") { hasVisible = true; break; }
-            next = next.nextElementSibling;
-          }
-          sep.style.display = hasVisible ? "" : "none";
-        });
+        // When the field is cleared, reveal everything; otherwise apply the query.
+        if (!search.value) {
+          $$(".rel-card", node).forEach(function(c) { c.style.display = ""; });
+          $$(".rel-month-sep", node).forEach(function(sep) { sep.style.display = ""; });
+        } else {
+          applyRelSearch(node);
+        }
       };
       if (search) search.onkeydown = function(e) {
         if (e.key !== "Enter") return;
@@ -1145,15 +1138,38 @@
     });
   }
 
+  // Apply the current #relSearch query to the rendered cards (display toggling +
+  // month-separator hiding). Extracted so it can be re-applied after renderGrid,
+  // which rebuilds the grid and would otherwise drop an active search.
+  function applyRelSearch(scope) {
+    scope = scope || document;
+    var search = scope.querySelector("#relSearch");
+    if (!search || !search.value) return;
+    var q = search.value.toLowerCase();
+    $$(".rel-card", scope).forEach(function(c) {
+      var a = (c.querySelector(".a") || {}).textContent || "";
+      c.style.display = (!q || a.toLowerCase().indexOf(q) >= 0) ? "" : "none";
+    });
+    $$(".rel-month-sep", scope).forEach(function(sep) {
+      var next = sep.nextElementSibling, hasVisible = false;
+      while (next && !next.classList.contains("rel-month-sep")) {
+        if (next.classList.contains("rel-card") && next.style.display !== "none") { hasVisible = true; break; }
+        next = next.nextElementSibling;
+      }
+      sep.style.display = hasVisible ? "" : "none";
+    });
+  }
+
   function renderGrid(node) {
     var scope = (node && node.isConnected) ? node : document;
     var g = scope.querySelector("#relGrid"); if (!g) return;
-    g.innerHTML = gridHTML();
+    g.innerHTML = (state.relView === "loading" || !_loadedOnce) ? skeletonHTML() : gridHTML();
     animateCards(scope); bindGrid(scope);
     var cnt = scope.querySelector("#relCount");
     if (cnt) cnt.textContent = liveReleases.length;
     bindEmptySeed(scope);
     maybeShowUpgradePrompt(scope);
+    applyRelSearch(scope); // keep an active search applied across re-renders
   }
 
   function maybeShowUpgradePrompt(scope) {
@@ -1602,6 +1618,7 @@
       if (res.releases) state.liveReleaseCount = res.releases.length;
       window.BR._liveReleases = liveReleases;
     } catch (e) { console.error("loadReleases", e); }
+    finally { _loadedOnce = true; }
   }
 
   /* ── detail sheet ────────────────────────────── */

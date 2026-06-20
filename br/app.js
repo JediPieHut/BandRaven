@@ -21,6 +21,7 @@ window.BR = (function () {
     purchase: [],
     accent: saved.accent || "indigo",
     seenNew: !!saved.seenNew,
+    onboarded: !!saved.onboarded,
     relTab: "artists",
     relView: "ready", // ready | loading | empty
     liveReleaseCount: 0,
@@ -30,6 +31,7 @@ window.BR = (function () {
     localStorage.setItem(LS, JSON.stringify({
       cart: [...state.cart], queue: [...state.queue], dismissed: [...state.dismissed],
       purchase: state.purchase, accent: state.accent, seenNew: state.seenNew,
+      onboarded: state.onboarded,
       _settings: state._settings || null,
     }));
   }
@@ -419,25 +421,109 @@ window.BR = (function () {
   const prefersReduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   /* ── keyboard ──────────────────────────────── */
+  var SHORTCUTS = [
+    { keys: ["/"], desc: "Focus search" },
+    { keys: ["j"], desc: "Next release" },
+    { keys: ["k"], desc: "Previous release" },
+    { keys: ["Space"], desc: "Open focused release" },
+    { keys: ["b"], desc: "Add focused release to buy list" },
+    { keys: ["p"], desc: "Add focused release to playlist queue" },
+    { keys: ["g", "r"], desc: "Go to Releases" },
+    { keys: ["g", "l"], desc: "Go to Library" },
+    { keys: ["g", "p"], desc: "Go to Purchase" },
+    { keys: ["g", "s"], desc: "Go to Settings" },
+    { keys: ["\\"], desc: "Pin / unpin the sidebar" },
+    { keys: ["?"], desc: "Show keyboard shortcuts" },
+    { keys: ["Esc"], desc: "Close sheet or dialog" },
+  ];
+
+  function kbFocus(dir) {
+    var cards = $$(".rel-card");
+    if (!cards.length) return;
+    // Derive the current position from the actually-focused card, not a stored
+    // index — the grid re-renders on filter/sort/search and would otherwise
+    // leave the index pointing at an arbitrary card.
+    var cur = -1;
+    for (var i = 0; i < cards.length; i++) {
+      if (cards[i].classList.contains("rel-card--focused")) { cur = i; break; }
+    }
+    cards.forEach(function(c) { c.classList.remove("rel-card--focused"); });
+    var next = cur === -1 ? (dir > 0 ? 0 : cards.length - 1) : (cur + dir + cards.length) % cards.length;
+    var card = cards[next];
+    card.classList.add("rel-card--focused");
+    card.scrollIntoView({ block: "nearest" });
+  }
+
+  function kbModalOpen() { var m = $("#kbShortcutsModal"); return m && !m.hidden; }
+  function openKbModal() {
+    var m = $("#kbShortcutsModal"); if (!m) return;
+    var body = m.querySelector(".kb-modal-body");
+    if (body) body.innerHTML = SHORTCUTS.map(function(s) {
+      var keys = s.keys.map(function(k) { return '<kbd class="kb-key">' + esc(k) + '</kbd>'; }).join(s.keys.length > 1 ? ' <span class="kb-then">then</span> ' : '');
+      return '<div class="kb-row-keys">' + keys + '</div><div class="kb-desc">' + esc(s.desc) + '</div>';
+    }).join("");
+    m.hidden = false;
+  }
+  function closeKbModal() { var m = $("#kbShortcutsModal"); if (m) m.hidden = true; }
+
+  var _gPrefix = false, _gTimer = null;
   function bindKeys() {
     document.addEventListener("keydown", (e) => {
       const tag = (e.target.tagName || "").toLowerCase();
-      const typing = tag === "input" || tag === "textarea";
-      if (e.key === "Escape") { closeSheet(); return; }
-      if (typing) return;
-      if (e.key === "/") { const s = $("#view .search input"); if (s) { e.preventDefault(); s.focus(); } }
-      if (e.key === "g") { railPinToggle(); }
-      // page-level hooks (e.g. j/k in releases)
+      const typing = tag === "input" || tag === "textarea" || tag === "select" || e.target.isContentEditable;
+      if (e.key === "Escape") {
+        if (kbModalOpen()) { closeKbModal(); return; }
+        closeSheet();
+        return;
+      }
+      if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      // gmail-style "g then x" navigation sequences.
+      if (_gPrefix) {
+        _gPrefix = false; clearTimeout(_gTimer);
+        var nav = { r: "releases", l: "library", p: "purchase", s: "settings" };
+        if (nav[e.key]) { e.preventDefault(); goTo(nav[e.key]); return; }
+      }
+      if (e.key === "g") { _gPrefix = true; _gTimer = setTimeout(function() { _gPrefix = false; }, 600); return; }
+
+      if (e.key === "/") { const s = $("#view .search input"); if (s) { e.preventDefault(); s.focus(); } return; }
+      if (e.key === "?") { e.preventDefault(); openKbModal(); return; }
+      if (e.key === "\\") { railPinToggle(); return; }
+      if (e.key === "j") { e.preventDefault(); kbFocus(1); return; }
+      if (e.key === "k") { e.preventDefault(); kbFocus(-1); return; }
+      if (e.key === " " || e.key === "b" || e.key === "p") {
+        var card = $(".rel-card--focused");
+        if (card) {
+          if (e.key === " ") { e.preventDefault(); card.click(); return; }
+          if (e.key === "b") { var bb = card.querySelector(".rel-buy"); if (bb) { e.preventDefault(); bb.click(); return; } }
+          if (e.key === "p") { var pq = card.querySelector(".rel-queue"); if (pq) { e.preventDefault(); pq.click(); return; } }
+        }
+      }
+      // page-level hooks
       if (pages[state.route] && pages[state.route].onKey) pages[state.route].onKey(e);
     });
+
+    // Modal close affordances (backdrop + ✕).
+    var modal = $("#kbShortcutsModal");
+    if (modal) {
+      modal.addEventListener("click", function(e) {
+        if (e.target === modal || e.target.closest(".kb-modal-close")) closeKbModal();
+      });
+    }
+    var helpBtn = $("#kbHelpBtn");
+    if (helpBtn) helpBtn.onclick = openKbModal;
   }
   function railPinToggle() { $("#rail").classList.toggle("pinned"); }
 
   /* ── accent (Tweak) ────────────────────────── */
+  var ACCENTS = ["indigo", "rose", "teal", "amber"];
   function setAccent(v) {
+    if (ACCENTS.indexOf(v) === -1) v = "indigo";
     state.accent = v;
-    if (v === "rose") document.documentElement.setAttribute("data-accent", "rose");
-    else document.documentElement.removeAttribute("data-accent");
+    // Indigo is the :root default (no attribute); every other accent is a
+    // [data-accent="…"] block in core.css.
+    if (v === "indigo") document.documentElement.removeAttribute("data-accent");
+    else document.documentElement.setAttribute("data-accent", v);
     persist();
   }
 
@@ -657,9 +743,11 @@ window.BR = (function () {
       panel.innerHTML = `
         <div style="font-size:12px;font-weight:600;margin-bottom:10px;letter-spacing:-0.01em">Tweaks</div>
         <div style="font-size:10.5px;color:var(--text-3);font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px">Accent</div>
-        <div style="display:flex;gap:6px;margin-bottom:14px" id="twAccent">
+        <div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap" id="twAccent">
           <button data-a="indigo" style="flex:1">Indigo</button>
           <button data-a="rose" style="flex:1">Rose</button>
+          <button data-a="teal" style="flex:1">Teal</button>
+          <button data-a="amber" style="flex:1">Amber</button>
         </div>
         <div style="font-size:10.5px;color:var(--text-3);font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px">Density</div>
         <div style="display:flex;gap:6px;margin-bottom:14px" id="twDensity">

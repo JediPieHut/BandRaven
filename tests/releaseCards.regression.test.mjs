@@ -60,7 +60,8 @@ test("release card hover does not move the card", () => {
 
 test("loading state renders shimmer skeleton cards (not a spinner)", () => {
   assert.ok(releasesSource.includes("function skeletonHTML"), "skeleton renderer exists");
-  assert.ok(releasesSource.includes('state.relView === "loading" ? skeletonHTML()'), "loading view renders skeletons");
+  assert.ok(releasesSource.includes("? skeletonHTML()"), "loading view renders skeletons");
+  assert.ok(releasesSource.includes("_loadedOnce"), "skeleton shows until the first release load resolves");
   assert.ok(screensSource.includes(".skel-art") && screensSource.includes(".shimmerbg"), "skeleton + shimmer styles present");
   assert.ok(screensSource.includes("skelSweep"), "shimmer animation defined");
 });

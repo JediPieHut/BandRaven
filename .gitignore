@@ -3,4 +3,17 @@ node_modules/
 *.log
 dist/
 .env
+.env.*
+!.env.example
 .thumbnail
+
+# Secrets / credentials — never commit
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Test artifacts
+test-results/
+playwright-report/
+/playwright/.cache/
