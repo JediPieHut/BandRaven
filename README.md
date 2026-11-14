@@ -1,14 +1,10 @@
 # BandRaven
 
-BandRaven is a music release tracker for DJs and collectors. It follows the artists
-and labels you care about, aggregates new and upcoming releases from **Apple Music**,
-**Discogs**, and **Bandcamp**, and surfaces them in one library so nothing slips past
-you. It ships with a weekly email digest, Stripe-powered Pro billing, and an
-installable PWA front end so it works like an app on phone and desktop.
+![BandRaven, showing the release library for DJs and music collectors.](docs/showcase/cover.jpg)
 
-This is the codebase behind the hosted service at
-[www.bandraven.com](https://www.bandraven.com). It is open source (MIT) — you're free
-to self-host your own instance.
+I built BandRaven to keep up with new releases from the artists and labels I follow. It brings releases from Apple Music, Discogs and Bandcamp into one library, with a weekly digest for anything I missed.
+
+[See how it works](docs/showcase/GUIDE.md) · [Self-hosting](#self-hosting)
 
 ## Tech stack
 
