@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>BandRaven</title>
 <link rel="icon" type="image/svg+xml" href="/br/favicon.svg" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<meta name="theme-color" content="#050505" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="BandRaven" />
+<link rel="apple-touch-icon" href="/br/icons/icon-192.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
@@ -111,6 +118,13 @@
       </div>
     </div>
   </div>
+
+  <!-- PWA install prompt (Chromium banner / iOS Add-to-Home-Screen hint) -->
+  <div id="installBanner" class="install-banner" hidden>
+    <span class="install-banner-text"></span>
+    <button class="btn-install" id="installBtn">Install</button>
+    <button class="btn-dismiss" id="installDismiss" aria-label="Dismiss">✕</button>
+  </div>
 </div>
 
 <script src="br/icons.js"></script>
@@ -127,6 +141,14 @@
 <script src="br/settings.js"></script>
 <script src="br/apple-sync.js"></script>
 <script src="br/admin.js"></script>
+<script>
+  // Register the service worker from root scope so it controls the whole app.
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function () {});
+    });
+  }
+</script>
 <script>window.BR && window.BR.boot();</script>
 </body>
 </html>

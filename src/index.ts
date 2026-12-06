@@ -684,6 +684,24 @@ app.patch("/me/preferences", sessionMiddleware, async (c) => {
   return c.json({ ok: true, preferences: merged });
 });
 
+// Digest — send a test digest to this user immediately (bypasses the schedule).
+// Rate-limited per user, and the digest only ever sends to the verified account
+// address, so this can't be abused as an email relay.
+app.post("/me/digest/test", sessionMiddleware, async (c) => {
+  const user = c.var.user;
+  if (!checkRate(`digest-test:${user.id}`, 5, 60 * 60_000)) {
+    return c.json({ error: "Too many test sends — try again later." }, 429);
+  }
+  try {
+    const { sendDigestForUser } = await import("./services/digest.js");
+    const { added } = await sendDigestForUser(user);
+    return c.json({ ok: true, added });
+  } catch (e) {
+    console.error("[digest] test send failed:", e);
+    return c.json({ error: "Could not send test digest" }, 500);
+  }
+});
+
 // 2FA — status
 app.get("/me/2fa", sessionMiddleware, (c) => {
   const user = c.var.user;
@@ -1478,6 +1496,24 @@ function versionAssets(html: string): string {
   });
 }
 
+// Service worker — served from the site root so its scope can be "/" (the app
+// shell lives at /app.html). Service-Worker-Allowed lifts the default
+// path-restricted scope so the SW can control the whole origin.
+app.get("/sw.js", (c) => {
+  const js = readFileSync(resolve(publicDir, "br", "sw.js"), "utf-8");
+  return c.body(js, 200, {
+    "Content-Type": "application/javascript; charset=utf-8",
+    "Service-Worker-Allowed": "/",
+    "Cache-Control": "no-cache",
+  });
+});
+
+// PWA manifest — served with the correct MIME from a stable root URL.
+app.get("/manifest.webmanifest", (c) => {
+  const json = readFileSync(resolve(publicDir, "br", "manifest.webmanifest"), "utf-8");
+  return c.body(json, 200, { "Content-Type": "application/manifest+json; charset=utf-8" });
+});
+
 app.get("/app", (c) => c.redirect("/app.html"));
 app.get("/app.html", (c) => {
   const path = resolve(publicDir, "BandRaven.html");
@@ -1691,5 +1727,17 @@ async function start() {
   console.log(`BandRaven API listening on port ${PORT}`);
   startDigestScheduler();
 }
+
+// Process-level safety nets. A stray rejection (e.g. from the in-process digest
+// scheduler's setInterval) should be logged, not silently dropped. An uncaught
+// exception leaves the process in an undefined state, so log and exit and let
+// the platform restart cleanly.
+process.on("unhandledRejection", (reason) => {
+  console.error("[fatal] unhandledRejection:", reason);
+});
+process.on("uncaughtException", (err) => {
+  console.error("[fatal] uncaughtException:", err);
+  process.exit(1);
+});
 
 void start();

@@ -72,6 +72,12 @@ export function getLaunchReadinessStatus(env: Env = process.env): LaunchReadines
     if (!hasAny(env, ["STRIPE_PRICE_ID_MONTHLY", "STRIPE_PRICE_ID"])) {
       errors.push("STRIPE_PRICE_ID_MONTHLY or STRIPE_PRICE_ID is required in production.");
     }
+    // Stored Apple tokens and IMAP passwords are AES-256-GCM encrypted with a key
+    // that falls back to a built-in, publicly-known value when neither an explicit
+    // key nor an Apple private key is configured. Refuse to boot prod in that case.
+    if (!env.APPLE_TOKEN_ENCRYPTION_KEY?.trim() && !hasAny(env, ["APPLE_PRIVATE_KEY", "APPLE_PRIVATE_KEY_PATH"])) {
+      errors.push("APPLE_TOKEN_ENCRYPTION_KEY is required in production — otherwise stored credentials are encrypted with a built-in fallback key.");
+    }
   }
 
   const emailConfigured = hasAll(env, ["RESEND_API_KEY", "FROM_EMAIL"]);

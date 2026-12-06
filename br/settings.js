@@ -17,6 +17,13 @@
     autosync: true, monthsBack: 3, weekly: false, email: true,
   });
 
+  // Weekly digest config — nested under preferences.digest on the server.
+  var digest = state._digest || (state._digest = {
+    enabled: false, dayOfWeek: 1, hour: 8, email: "",
+  });
+  var DIGEST_DAYS = [[1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [0, "Sunday"]];
+  var DIGEST_HOURS = [[6, "6:00 am"], [8, "8:00 am"], [10, "10:00 am"]];
+
   var _status = null;
   var _sessions = null;
   var _billing = null;
@@ -91,6 +98,91 @@
       '<div class="set-row-meta"><div class="t">' + t + '</div><div class="d">' + d + '</div></div>' +
       (extra || '<div class="toggle ' + (toggles[key] ? "on" : "") + '" data-toggle="' + key + '" role="switch" aria-checked="' + (!!toggles[key]) + '"></div>') +
     '</div>';
+  }
+
+  function selOpts(opts, sel) {
+    return opts.map(function(o) {
+      return '<option value="' + o[0] + '"' + (o[0] === sel ? " selected" : "") + '>' + o[1] + '</option>';
+    }).join("");
+  }
+
+  function digestBlock() {
+    return '<div class="set-block" id="digestBlock" style="margin-top:24px"><h3>Weekly digest</h3>' +
+      '<p class="desc">A weekly email summary of new releases from the artists and labels on your radar.</p>' +
+      '<div class="set-row"><div class="set-row-meta"><div class="t">Enable weekly digest</div><div class="d">Get a round-up email of new releases</div></div>' +
+        '<div class="toggle ' + (digest.enabled ? "on" : "") + '" id="digestEnabled" role="switch" aria-checked="' + (!!digest.enabled) + '"></div></div>' +
+      '<div id="digestOptions" style="' + (digest.enabled ? "" : "display:none") + '">' +
+        '<div class="set-row"><div class="set-row-meta"><div class="t">Send on</div><div class="d">Day and time (UTC)</div></div>' +
+          '<div style="display:flex;gap:6px">' +
+            '<select class="input" id="digestDay" style="width:auto">' + selOpts(DIGEST_DAYS, digest.dayOfWeek) + '</select>' +
+            '<select class="input" id="digestHour" style="width:auto">' + selOpts(DIGEST_HOURS, digest.hour) + '</select>' +
+          '</div></div>' +
+        '<div class="set-row"><div class="set-row-meta"><div class="t">Sent to</div><div class="d">Your verified account email</div></div>' +
+          '<input class="input" id="digestEmail" type="email" value="' + esc((state.user && state.user.email) || digest.email || "") + '" style="width:200px" readonly aria-readonly="true" /></div>' +
+        '<div class="set-row" style="border-bottom:none;justify-content:flex-end">' +
+          '<div style="display:flex;gap:8px">' +
+            '<button class="btn btn-sm btn-primary" id="digestSave">Save</button>' +
+            '<button class="btn btn-sm btn-ghost" id="digestTest">Send test now</button>' +
+          '</div></div>' +
+      '</div></div>';
+  }
+
+  function persistDigest() {
+    state._digest = digest;
+    BR.persistSettings();
+    // Mirror the new authority back onto the legacy `weekly` flag for back-compat.
+    toggles.weekly = digest.enabled;
+    state._settings = toggles;
+    window.API.savePreferences({ digest: digest, weekly: digest.enabled }).catch(function() {});
+  }
+
+  function bindDigest(node) {
+    var enabledToggle = node.querySelector("#digestEnabled");
+    var options = node.querySelector("#digestOptions");
+    if (enabledToggle) {
+      enabledToggle.onclick = function() {
+        digest.enabled = !digest.enabled;
+        enabledToggle.classList.toggle("on", digest.enabled);
+        enabledToggle.setAttribute("aria-checked", digest.enabled);
+        if (options) options.style.display = digest.enabled ? "" : "none";
+        persistDigest();
+      };
+    }
+    var saveBtn = node.querySelector("#digestSave");
+    if (saveBtn) {
+      saveBtn.onclick = function() {
+        var dayEl = node.querySelector("#digestDay");
+        var hourEl = node.querySelector("#digestHour");
+        var emailEl = node.querySelector("#digestEmail");
+        digest.dayOfWeek = dayEl ? parseInt(dayEl.value, 10) : digest.dayOfWeek;
+        digest.hour = hourEl ? parseInt(hourEl.value, 10) : digest.hour;
+        digest.email = emailEl ? emailEl.value.trim() : digest.email;
+        persistDigest();
+        BR.toast("Saved", "Digest settings saved.", "ok");
+      };
+    }
+    var testBtn = node.querySelector("#digestTest");
+    if (testBtn) {
+      testBtn.onclick = function() {
+        if (testBtn.disabled) return;
+        testBtn.disabled = true;
+        var label = testBtn.textContent;
+        testBtn.textContent = "Sending…";
+        window.API.sendDigestTest().then(function(res) {
+          if (res && res.ok && res.added > 0) {
+            BR.toast("Test sent", "Test digest queued — check your inbox.", "ok");
+          } else if (res && res.ok) {
+            BR.toast("Nothing to send", "No releases in the last 7 days to include.", "ok");
+          } else {
+            BR.toast("Error", (res && res.error) || "Could not send test digest", "err");
+          }
+        }).catch(function() {
+          BR.toast("Error", "Could not send test digest", "err");
+        }).finally(function() {
+          setTimeout(function() { testBtn.disabled = false; testBtn.textContent = label; }, 10000);
+        });
+      };
+    }
   }
 
   function securitySection() {
@@ -306,7 +398,6 @@
           '<span style="font-size:12px;color:var(--text-3)">months</span>' +
           '<button class="btn btn-sm btn-primary" id="applyMonths" style="margin-left:8px">Apply</button>' +
         '</div></div>' +
-        row("weekly", "Weekly digest", "Sunday round-up email") +
         '<div class="set-row" style="border-bottom:none"><div class="set-row-meta">' +
           '<div class="t">Export library data</div>' +
           '<div class="d">Download your tracked artists and labels as a text file</div>' +
@@ -315,8 +406,9 @@
     },
     notifications: function() {
       return '<div class="set-block"><h3>Notifications</h3><p class="desc">Only what matters.</p>' +
-        row("email", "Email", "Weekly release digest &amp; account emails") +
-      '</div>';
+        row("email", "Email", "Account emails &amp; release alerts") +
+      '</div>' +
+      digestBlock();
     },
     billing: function() { return billingSection(); },
     danger: function() {
@@ -370,12 +462,35 @@
       bindDanger(node);
       bindPasswordChange(node);
       bindLibraryExport(node);
+      bindDigest(node);
 
       // Load server-side preferences and merge into toggles
       window.API.getPreferences().then(function(prefs) {
         if (prefs && typeof prefs === "object") {
           Object.assign(toggles, prefs);
           state._settings = toggles;
+          // Resolve weekly digest config — new preferences.digest, with the
+          // legacy `weekly` flag as the fallback so existing opt-ins are kept.
+          var acctEmail = (state.user && state.user.email) || "";
+          if (prefs.digest && typeof prefs.digest === "object") {
+            digest.enabled = !!prefs.digest.enabled;
+            if (prefs.digest.dayOfWeek != null) digest.dayOfWeek = prefs.digest.dayOfWeek;
+            if (prefs.digest.hour != null) digest.hour = prefs.digest.hour;
+            digest.email = prefs.digest.email || acctEmail;
+          } else {
+            digest.enabled = !!prefs.weekly;
+            digest.email = acctEmail;
+          }
+          // Snap an out-of-range hour to the nearest offered option so the
+          // <select> reflects the stored value instead of silently defaulting
+          // to the first option (and overwriting it on the next save).
+          var allowedHours = DIGEST_HOURS.map(function(h) { return h[0]; });
+          if (allowedHours.indexOf(digest.hour) === -1) {
+            digest.hour = allowedHours.reduce(function(best, h) {
+              return Math.abs(h - digest.hour) < Math.abs(best - digest.hour) ? h : best;
+            }, allowedHours[0]);
+          }
+          state._digest = digest;
           BR.persist();
           // Refresh toggle states in DOM
           $$(".toggle[data-toggle]", node).forEach(function(t) {
@@ -386,6 +501,9 @@
           // Update monthsBack input
           var mbInput = node.querySelector("#monthsBack");
           if (mbInput && toggles.monthsBack) mbInput.value = toggles.monthsBack;
+          // Re-render the digest block with loaded values and rebind it.
+          var nsec = node.querySelector('.set-section[data-sec="notifications"]');
+          if (nsec) { nsec.innerHTML = SECTIONS.notifications(); bindToggles(node); bindDigest(node); }
         }
       }).catch(function() {});
 
