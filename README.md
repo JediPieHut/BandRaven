@@ -10,9 +10,15 @@ As a DJ, I already had a list of the artists I wanted to hear from. It was in my
 
 BandRaven shows me new music in release date order. No recommendation algorithm decides what I see. I can filter by month or label and listen in the mini player as I browse. When I find a track I like, I can follow the label and hear what else they put out.
 
-BandRaven also syncs new releases to an Apple Music playlist. I like the tracks I want to buy on Bandcamp. Those likes become my shopping list.
+BandRaven also added new releases to an Apple Music playlist every week, until the server move broke the Apple Music link. I liked the tracks I wanted to buy on Bandcamp, and those likes became my shopping list.
 
 It worked well for me as a DJ. Given the terms of service for Bandcamp and Apple Music, I decided against pursuing it as a business. I have kept [the site](https://bandraven.com/) up as a portfolio piece.
+
+I built BandRaven with Claude and Cursor, which is why they show up as contributors. I worked out what was needed, gave the agents the build framework, and tried each build iteration in my daily digging for new tunes.
+
+If I did it again, I would check the terms first. Charging for BandRaven would have broken Bandcamp's and Apple Music's terms, and it was a good lesson in checking the terms and conditions of companies you use data from.
+
+bandraven.com runs the [`portfolio-mode`](https://github.com/JediPieHut/BandRaven/tree/portfolio-mode) branch: the June 2026 build with sign-ups, checkout and analytics switched off. It is not the same code as `main`.
 
 [See the release library](docs/showcase/GUIDE.md) · [Read the case study](https://jedipiehut.com/#bandraven-case) · [Self-hosting](#self-hosting)
 
