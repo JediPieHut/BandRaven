@@ -4,7 +4,7 @@ I kept missing new music from artists I already followed on Bandcamp. Some relea
 
 As a DJ, I already had a list of the artists I wanted to hear from. It was in my DJ software. I built BandRaven so I could import that list and see what those artists had released across Bandcamp, Discogs and Apple Music.
 
-[![BandRaven landing page with a raven wearing headphones and the headline “Stop finding out about releases two months after they dropped.”](docs/showcase/cover.jpg)](https://bandraven.com/)
+[![BandRaven’s landing page: a raven wearing headphones, a note that I am not taking new sign-ups, and a sign-in form for existing accounts.](docs/showcase/cover.jpg)](https://bandraven.com/)
 
 ## From my DJ library to my Bandcamp shopping list
 

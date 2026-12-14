@@ -1,5 +1,7 @@
 # Using BandRaven
 
+BandRaven is not taking new sign-ups. To try these steps, [run your own copy](../../README.md#self-hosting).
+
 ## Start with the artists you already play
 
 Export a track list from Rekordbox as a text file and import it into BandRaven. The [importer](../../br/library.js#L319-L381) reads the artist column, so you do not have to enter each name by hand. You can also follow artists and labels individually.
@@ -14,9 +16,9 @@ Use the mini player to listen on Bandcamp or Apple Music while you browse. If yo
 
 ## Set tracks aside to buy
 
-On a release, choose **Buy list** to save it for later. If you prefer to listen away from the computer, connect Apple Music and open **Playlist sync**. Under **Weekly new releases**, choose **Sync this week's releases**.
+On a release, choose **Buy list** to save it for later.
 
-The [playlist](../../br/apple-sync.js) gives you a week of releases to listen through. I use my Apple Music likes as a shortlist, then go back to Bandcamp to buy the tracks.
+BandRaven also added new releases to an Apple Music playlist every week, until the server move broke the Apple Music link. I used my Apple Music likes as a shortlist, then went back to Bandcamp to buy the tracks. The [playlist code](../../br/apple-sync.js) is still in the repository.
 
 ## Run your own copy
 
