@@ -6,11 +6,11 @@ Export a track list from Rekordbox as a text file and import it into BandRaven. 
 
 ## Browse by month or label
 
-The release library brings together records from Bandcamp, Discogs and Apple Music in date order. BandRaven can import Bandcamp release emails into the same grid. You can catch up on a whole month without opening each notification.
+The library shows new music from Bandcamp, Discogs and Apple Music in release date order. BandRaven can import Bandcamp release emails into the same grid. You can catch up on a whole month without opening each notification.
 
 ![BandRaven’s release library, with releases grouped by date.](../../br/assets/product-preview-releases.png)
 
-Use the mini player to listen on Bandcamp or Apple Music while you browse. Open the label on a record you like to find other artists on the same label. Follow it to see future releases in your library.
+Use the mini player to listen on Bandcamp or Apple Music while you browse. If you like a track, open the label to see who else releases music there. Follow the label to see future releases in your library.
 
 ## Set tracks aside to buy
 

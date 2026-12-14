@@ -1,6 +1,6 @@
 # BandRaven
 
-I kept missing records by artists I already followed on Bandcamp. Some releases never showed up in my feed, and getting a separate email for each one soon filled my inbox.
+I kept missing new music from artists I already followed on Bandcamp. Some releases never showed up in my feed, and getting a separate email for each one soon filled my inbox.
 
 As a DJ, I already had a list of the artists I wanted to hear from. It was in my DJ software. I built BandRaven so I could import that list and see what those artists had released across Bandcamp, Discogs and Apple Music.
 
@@ -8,7 +8,7 @@ As a DJ, I already had a list of the artists I wanted to hear from. It was in my
 
 ## From my DJ library to my Bandcamp shopping list
 
-BandRaven shows the covers in release date order. No recommendation algorithm decides which records I see. I can filter by month or label and listen in the mini player as I browse. When I find a record I like, I can follow the label and hear what else they put out.
+BandRaven shows me new music in release date order. No recommendation algorithm decides what I see. I can filter by month or label and listen in the mini player as I browse. When I find a track I like, I can follow the label and hear what else they put out.
 
 BandRaven also syncs new releases to an Apple Music playlist. I like the tracks I want to buy on Bandcamp. Those likes become my shopping list.
 
