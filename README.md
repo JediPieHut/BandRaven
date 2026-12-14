@@ -1,10 +1,20 @@
 # BandRaven
 
-![BandRaven, showing the release library for DJs and music collectors.](docs/showcase/cover.jpg)
+I kept missing records by artists I already followed on Bandcamp. Some releases never showed up in my feed, and getting a separate email for each one soon filled my inbox.
 
-I built BandRaven to keep up with new releases from the artists and labels I follow. It brings releases from Apple Music, Discogs and Bandcamp into one library, with a weekly digest for anything I missed.
+As a DJ, I already had a list of the artists I wanted to hear from. It was in my DJ software. I built BandRaven so I could import that list and see what those artists had released across Bandcamp, Discogs and Apple Music.
 
-[See how it works](docs/showcase/GUIDE.md) · [Self-hosting](#self-hosting)
+[![BandRaven landing page with a raven wearing headphones and the headline “Stop finding out about releases two months after they dropped.”](docs/showcase/cover.jpg)](https://bandraven.com/)
+
+## From my DJ library to my Bandcamp shopping list
+
+BandRaven shows the covers in release date order. No recommendation algorithm decides which records I see. I can filter by month or label and listen in the mini player as I browse. When I find a record I like, I can follow the label and hear what else they put out.
+
+BandRaven also syncs new releases to an Apple Music playlist. I like the tracks I want to buy on Bandcamp. Those likes become my shopping list.
+
+It worked well for me as a DJ. Given the terms of service for Bandcamp and Apple Music, I decided against pursuing it as a business. I have kept [the site](https://bandraven.com/) up as a portfolio piece.
+
+[See the release library](docs/showcase/GUIDE.md) · [Read the case study](https://jedipiehut.com/#bandraven-case) · [Self-hosting](#self-hosting)
 
 ## Tech stack
 
@@ -30,7 +40,7 @@ I built BandRaven to keep up with new releases from the artists and labels I fol
 
 ```bash
 # 1. Clone
-git clone https://github.com/brookewhatnall/BandRaven.git
+git clone https://github.com/JediPieHut/BandRaven.git
 cd BandRaven
 
 # 2. Install dependencies

@@ -1,14 +1,22 @@
 # Using BandRaven
 
-## Follow the music you care about
+## Start with the artists you already play
 
-Start with a few artists or labels you already follow. BandRaven brings together new and upcoming releases from Apple Music, Discogs and Bandcamp. Bandcamp imports use the release notifications sent by the service.
+Export a track list from Rekordbox as a text file and import it into BandRaven. The [importer](../../br/library.js#L319-L381) reads the artist column, so you do not have to enter each name by hand. You can also follow artists and labels individually.
 
-## Browse new releases
+## Browse by month or label
 
-Open the release library to see what’s new. Open a release for more information and links to the source. The weekly digest gives you another way to catch up when you haven’t checked the library for a few days.
+The release library brings together records from Bandcamp, Discogs and Apple Music in date order. BandRaven can import Bandcamp release emails into the same grid. You can catch up on a whole month without opening each notification.
 
 ![BandRaven’s release library, with releases grouped by date.](../../br/assets/product-preview-releases.png)
+
+Use the mini player to listen on Bandcamp or Apple Music while you browse. Open the label on a record you like to find other artists on the same label. Follow it to see future releases in your library.
+
+## Set tracks aside to buy
+
+On a release, choose **Buy list** to save it for later. If you prefer to listen away from the computer, connect Apple Music and open **Playlist sync**. Under **Weekly new releases**, choose **Sync this week's releases**.
+
+The [playlist](../../br/apple-sync.js) gives you a week of releases to listen through. I use my Apple Music likes as a shortlist, then go back to Bandcamp to buy the tracks.
 
 ## Run your own copy
 
