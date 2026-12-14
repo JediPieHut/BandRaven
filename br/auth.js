@@ -77,7 +77,7 @@
               <div class="landing-hero-copy">
                 <div class="eyebrow">A release radar for the artists and labels you actually follow</div>
                 <h1 id="landingHeroTitle">Stop finding out about releases two months after they <span class="serif">dropped.</span></h1>
-                <p class="landing-lede">I kept missing records from artists I love, so I built BandRaven to do the boring checking for me. It watches every artist and label on your list across Bandcamp, Apple Music, and Discogs, and puts every new release in one dated feed — with source links on every card so you can see exactly where a match came from. No recommendations, no ranking. Just what actually came out.</p>
+                <p class="landing-lede">I kept missing new music from artists I love, so I built BandRaven to do the boring checking for me. It watches every artist and label on your list across Bandcamp, Apple Music and Discogs, and puts every new release in one dated feed. Each card links to its source, so you can see where a match came from. There are no recommendations and no ranking.</p>
                 <div class="landing-hero-actions">
                   <a class="btn btn-primary btn-lg shimmer" href="https://jedipiehut.com/#bandraven-case">Read the case study</a>
                   <a class="btn btn-lg" href="#preview">See how it works</a>
@@ -127,7 +127,7 @@
               <div class="landing-section-head">
                 <div>
                   <div class="eyebrow">Product preview</div>
-                  <h2 id="previewTitle">A release feed built for people who actually follow music.</h2>
+                  <h2 id="previewTitle">A release feed for people who follow music closely.</h2>
                 </div>
                 <p>Month groups, source badges, cover art, label context, and upcoming dates stay readable at a glance. Open the app, see what dropped, decide what to act on.</p>
               </div>
@@ -140,7 +140,7 @@
               <div class="landing-section-head">
                 <div>
                   <div class="eyebrow">Why it works</div>
-                  <h2 id="benefitsTitle">Your artists. Every release. Nothing hidden.</h2>
+                  <h2 id="benefitsTitle">Every release from the artists you add.</h2>
                 </div>
               </div>
               <div class="benefit-grid">
@@ -152,7 +152,7 @@
                 <article>
                   <span class="benefit-icon">${IC.library}</span>
                   <h3>Your library, your choices</h3>
-                  <p>Add the artists and labels you actually care about. BandRaven doesn&rsquo;t suggest who you should follow or weight results by popularity.</p>
+                  <p>Add the artists and labels you care about. BandRaven doesn&rsquo;t suggest who you should follow or weight results by popularity.</p>
                 </article>
                 <article>
                   <span class="benefit-icon">${IC.search}</span>
@@ -161,7 +161,7 @@
                 </article>
                 <article>
                   <span class="benefit-icon">${IC.purchase}</span>
-                  <h3>From radar to record bag</h3>
+                  <h3>From radar to shopping list</h3>
                   <p>Preview on Bandcamp or Apple Music, flag releases for your purchase list, and queue them for your next order. The Friday check, without the tab pile.</p>
                 </article>
               </div>
@@ -173,11 +173,11 @@
               </div>
               <div>
                 <div class="eyebrow">How it works</div>
-                <h2 id="howTitle">Simple. You add artists, BandRaven watches them.</h2>
+                <h2 id="howTitle">You add artists, BandRaven watches them.</h2>
                 <ol class="how-list">
-                  <li><span>01</span><div><h3>Add the artists and labels you follow</h3><p>Seed the radar with the names you actually care about. No suggestions. No recommendations. Just the artists you chose.</p></div></li>
+                  <li><span>01</span><div><h3>Add the artists and labels you follow</h3><p>Start with the names you care about. BandRaven never suggests anyone.</p></div></li>
                   <li><span>02</span><div><h3>BandRaven checks for new releases</h3><p>Apple Music, Bandcamp, and Discogs are all checked. Every release surfaces, regardless of whether an algorithm thinks you should see it.</p></div></li>
-                  <li><span>03</span><div><h3>See everything, decide what to act on</h3><p>A clean dated feed, grouped by month. Everything is there. Nothing is hidden. You decide what matters.</p></div></li>
+                  <li><span>03</span><div><h3>See everything, decide what to act on</h3><p>A dated feed, grouped by month. You decide what matters.</p></div></li>
                 </ol>
               </div>
             </section>
@@ -194,11 +194,11 @@
                 </details>
                 <details>
                   <summary>Why not just use streaming app notifications?</summary>
-                  <p>Streaming apps use algorithms to decide what to surface. Even if you follow an artist, their release might not reach you if it doesn&rsquo;t fit the platform&rsquo;s priorities that week. BandRaven shows you every release from every artist you add — the decision about what matters stays with you.</p>
+                  <p>Streaming apps use algorithms to decide what to surface. Even if you follow an artist, their release might not reach you if it doesn&rsquo;t fit the platform&rsquo;s priorities that week. BandRaven shows you every release from every artist you add, and the decision about what matters stays with you.</p>
                 </details>
                 <details>
                   <summary>What sources does BandRaven check?</summary>
-                  <p>Apple Music for catalog matching and album embeds, Bandcamp for direct release links, and Discogs for catalog context. Connect Apple Music in Settings to get track previews and playlist sync.</p>
+                  <p>Apple Music for catalog matching and album embeds, Bandcamp for direct release links, and Discogs for catalog context. BandRaven built my Apple Music playlist every week until the server move broke the Apple Music link.</p>
                 </details>
               </div>
             </section>
