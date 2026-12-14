@@ -15,6 +15,8 @@ import { authRoutes } from "./routes/auth.js";
 import { libraryRoutes } from "./routes/library.js";
 import { emailImportRoutes } from "./routes/emailImport.js";
 import { sessionMiddleware } from "./middleware/session.js";
+import { permissionsFor, sessionUser } from "./utils/accessPolicy.js";
+import { publicPreferences } from "./utils/preferences.js";
 import { checkRate } from "./utils/rateLimit.js";
 import { sendPasswordReset } from "./utils/email.js";
 import { startDigestScheduler } from "./services/digest.js";
@@ -42,7 +44,6 @@ type AmListResponse = { data?: AmResource[] };
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const app = new Hono<{ Variables: HonoVariables }>();
-const ADMIN_EMAIL = "brookewhatnall@icloud.com";
 
 // ── CORS ─────────────────────────────────────────────────────
 // Reflect request origin so credentialed requests work.
@@ -54,19 +55,26 @@ app.use("*", cors({
   credentials: true,
 }));
 
+// Account responses (including admin exports) must not outlive the session in a cache.
+for (const path of ["/me/*", "/auth/*", "/admin/*"]) {
+  app.use(path, async (c, next) => {
+    c.header("Cache-Control", "private, no-store");
+    await next();
+  });
+}
+
 // Health
 app.get("/health", (c) => c.json({ ok: true }));
 
 app.get("/ready", async (c) => {
   const config = getLaunchReadinessStatus();
   let databaseOk = false;
-  let databaseError: string | null = null;
   try {
     const { db } = await import("./db/index.js");
     await db.execute(sql`SELECT 1 AS ok`);
     databaseOk = true;
-  } catch (e) {
-    databaseError = e instanceof Error ? e.message : String(e);
+  } catch {
+    // Driver error text can include database identities or connection details.
   }
 
   const ok = config.ok && databaseOk;
@@ -74,7 +82,7 @@ app.get("/ready", async (c) => {
     ok,
     config,
     checks: {
-      database: databaseOk ? { ok: true } : { ok: false, error: databaseError },
+      database: databaseOk ? { ok: true } : { ok: false, error: "Database unavailable" },
     },
   }, ok ? 200 : 503);
 });
@@ -233,8 +241,7 @@ app.route("/", libraryRoutes);
 app.route("/", emailImportRoutes);
 
 function requireAdmin(c: Context<{ Variables: HonoVariables }>): boolean {
-  const user = c.var.user;
-  return String(user?.email || "").toLowerCase() === ADMIN_EMAIL;
+  return permissionsFor(c.var.user).canAccessAdmin;
 }
 
 function csvCell(v: unknown): string {
@@ -271,7 +278,7 @@ app.get("/admin/overview", async (c) => {
   `);
   const recentRes = await db.execute(sql`
     SELECT
-      u.id, u.email, u.username, u.display_name, u.subscription_status,
+      u.id, u.username, u.display_name, u.subscription_status,
       u.is_admin, u.apple_user_token IS NOT NULL AND COALESCE(u.apple_disconnected, false) = false AS apple_connected,
       u.created_at,
       (SELECT COUNT(*)::int FROM sessions s WHERE s.user_id = u.id AND s.expires_at > NOW()) AS sessions,
@@ -295,14 +302,13 @@ app.get("/admin/diagnostics", async (c) => {
   if (!requireAdmin(c)) return c.json({ error: "Forbidden" }, 403);
   const config = getLaunchReadinessStatus();
   let databaseOk = false;
-  let databaseError: string | null = null;
 
   try {
     const { db } = await import("./db/index.js");
     await db.execute(sql`SELECT 1 AS ok`);
     databaseOk = true;
-  } catch (e) {
-    databaseError = e instanceof Error ? e.message : String(e);
+  } catch {
+    // Driver error text can include database identities or connection details.
   }
 
   return c.json({
@@ -311,7 +317,7 @@ app.get("/admin/diagnostics", async (c) => {
     environment: config.environment,
     config,
     checks: {
-      database: databaseOk ? { ok: true } : { ok: false, error: databaseError },
+      database: databaseOk ? { ok: true } : { ok: false, error: "Database unavailable" },
     },
     matching: getReleaseMatchingMetrics(),
   }, config.ok && databaseOk ? 200 : 503);
@@ -328,7 +334,7 @@ app.get("/admin/users", async (c) => {
 
   const res = await db.execute(sql`
     SELECT
-      u.id, u.email, u.username, u.display_name, u.subscription_status,
+      u.id, u.username, u.display_name, u.subscription_status,
       u.applied_discount_code, u.is_admin, u.two_factor_enabled,
       u.apple_user_token IS NOT NULL AND COALESCE(u.apple_disconnected, false) = false AS apple_connected,
       u.created_at,
@@ -337,14 +343,14 @@ app.get("/admin/users", async (c) => {
       (SELECT COUNT(*)::int FROM library_labels l WHERE l.user_id = u.id) AS labels,
       (SELECT COUNT(*)::int FROM releases r WHERE r.user_id = u.id AND COALESCE(r.dismissed, false) = false) AS releases
     FROM users u
-    WHERE ${q ? sql`LOWER(u.email || ' ' || u.username || ' ' || u.display_name) LIKE ${"%" + q + "%"}` : sql`TRUE`}
+    WHERE ${q ? sql`LOWER(u.id || ' ' || u.username || ' ' || u.display_name) LIKE ${"%" + q + "%"}` : sql`TRUE`}
     ORDER BY u.created_at DESC
     LIMIT ${limit}
   `);
   const rows = ((res as SqlRows).rows || []) as ApiRecord[];
 
   if (format === "csv") {
-    const cols = ["id", "email", "username", "display_name", "subscription_status", "applied_discount_code", "is_admin", "two_factor_enabled", "apple_connected", "active_sessions", "artists", "labels", "releases", "created_at"];
+    const cols = ["id", "username", "display_name", "subscription_status", "applied_discount_code", "is_admin", "two_factor_enabled", "apple_connected", "active_sessions", "artists", "labels", "releases", "created_at"];
     const csv = [cols.join(","), ...rows.map(r => cols.map(k => csvCell(r[k])).join(","))].join("\n");
     c.header("Content-Type", "text/csv; charset=utf-8");
     c.header("Content-Disposition", `attachment; filename="bandraven-users.csv"`);
@@ -361,7 +367,7 @@ app.get("/admin/users/:id", async (c) => {
 
   const detailRes = await db.execute(sql`
     SELECT
-      u.id, u.email, u.username, u.display_name, u.subscription_status,
+      u.id, u.username, u.display_name, u.subscription_status,
       u.applied_discount_code, u.is_admin, u.two_factor_enabled,
       u.apple_user_token IS NOT NULL AND COALESCE(u.apple_disconnected, false) = false AS apple_connected,
       u.apple_user_token_expires, u.stripe_customer_id, u.stripe_subscription_id,
@@ -491,18 +497,7 @@ app.get("/me", async (c) => {
   const [user] = await db.select().from(users).where(eq(users.id, session.userId)).limit(1);
   if (!user) return c.json({ user: null });
 
-  return c.json({
-    user: {
-      id: user.id,
-      email: user.email,
-      displayName: user.displayName,
-      username: user.username,
-      isAdmin: user.isAdmin,
-      avatarUrl: user.avatarUrl || null,
-      subscriptionStatus: user.subscriptionStatus || "free",
-      emailVerified: user.emailVerified ?? false,
-    },
-  });
+  return c.json({ user: sessionUser(user) });
 });
 
 // Delete account
@@ -550,7 +545,7 @@ app.get("/me/profile", sessionMiddleware, (c) => {
     avatarUrl: user.avatarUrl || null,
     subscriptionStatus: user.subscriptionStatus || "free",
     appliedDiscountCode: user.appliedDiscountCode || null,
-    preferences: user.preferences || {},
+    preferences: publicPreferences(user.preferences),
   });
 });
 
@@ -611,7 +606,8 @@ app.patch("/me/profile", sessionMiddleware, async (c) => {
     }
   }
 
-  await db.update(users).set(upd).where(eq(users.id, userId));
+  const [updatedUser] = await db.update(users).set(upd).where(eq(users.id, userId)).returning();
+  if (!updatedUser) return c.json({ error: "User not found" }, 404);
 
   if (emailChanged && newVerifyToken) {
     const proto = process.env.NODE_ENV === "production" ? "https" : "http";
@@ -623,7 +619,7 @@ app.patch("/me/profile", sessionMiddleware, async (c) => {
     });
   }
 
-  return c.json({ ok: true, emailChanged });
+  return c.json({ ok: true, emailChanged, user: sessionUser(updatedUser) });
 });
 
 // Profile — change password
@@ -663,7 +659,7 @@ app.post("/me/profile/avatar", sessionMiddleware, async (c) => {
 // Preferences — get/set (autosync, push, email, weekly, monthsBack)
 app.get("/me/preferences", sessionMiddleware, (c) => {
   const user = c.var.user;
-  return c.json(user.preferences || {});
+  return c.json(publicPreferences(user.preferences));
 });
 app.patch("/me/preferences", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
@@ -675,7 +671,7 @@ app.patch("/me/preferences", sessionMiddleware, async (c) => {
   const { db } = await import("./db/index.js");
   const { users } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
-  const merged = { ...(user.preferences || {}), ...body };
+  const merged = publicPreferences({ ...publicPreferences(user.preferences), ...body });
   // Guard against unbounded storage abuse — preferences are small key/value flags.
   if (JSON.stringify(merged).length > 8192) {
     return c.json({ error: "Preferences payload too large" }, 413);
@@ -1409,10 +1405,10 @@ app.post("/webhooks/stripe", async (c) => {
 });
 
 // Weekly digest — send to all users who have email + weekly prefs enabled.
-// Trigger with: POST /admin/digest  (requires ADMIN_SECRET header)
+// Trigger with: POST /admin/digest (requires an owner session and ADMIN_SECRET header)
 app.post("/admin/digest", async (c) => {
   const secret = process.env.ADMIN_SECRET;
-  if (!secret || c.req.header("x-admin-secret") !== secret) {
+  if (!requireAdmin(c) || !secret || c.req.header("x-admin-secret") !== secret) {
     return c.json({ error: "Forbidden" }, 403);
   }
   const { runWeeklyDigest } = await import("./services/digest.js");
@@ -1423,18 +1419,19 @@ app.post("/admin/digest", async (c) => {
 
 // Serve frontend SPA
 const publicDir = resolve(__dirname, "..");
+app.use("/br/*", async (c, next) => {
+  if (c.req.path.endsWith(".js")) c.header("Cache-Control", "no-store");
+  await next();
+});
 app.use("/br/*", serveStatic({ root: publicDir }));
 
-// Append a per-file version query to local br/*.js and br/*.css references so a
-// changed asset is always re-fetched by the browser (these are served with no
-// cache headers, so without this an updated file can be masked by a stale copy
-// cached from a previous visit). The query is the file's mtime — unchanged
-// files keep the same URL and stay cached.
+// Combine an explicit release generation with each asset's mtime. The
+// generation ensures old workers and edge caches cannot match pre-privacy URLs.
 function versionAssets(html: string): string {
   return html.replace(/(src|href)="(br\/[^"?]+\.(?:js|css))"/g, (match, attr, file) => {
     try {
       const v = Math.floor(statSync(resolve(publicDir, file)).mtimeMs);
-      return `${attr}="${file}?v=${v}"`;
+      return `${attr}="${file}?v=privacy1-${v}"`;
     } catch {
       return match;
     }
@@ -1449,7 +1446,7 @@ app.get("/sw.js", (c) => {
   return c.body(js, 200, {
     "Content-Type": "application/javascript; charset=utf-8",
     "Service-Worker-Allowed": "/",
-    "Cache-Control": "no-cache",
+    "Cache-Control": "no-store",
   });
 });
 
@@ -1463,7 +1460,7 @@ app.get("/app", (c) => c.redirect("/app.html"));
 app.get("/app.html", (c) => {
   const path = resolve(publicDir, "BandRaven.html");
   const html = versionAssets(readFileSync(path, "utf-8"));
-  return c.html(html);
+  return c.html(html, 200, { "Cache-Control": "no-store" });
 });
 app.get("/", (c) => {
   const url = new URL(c.req.url);

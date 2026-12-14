@@ -12,6 +12,7 @@ import { eq, or, and } from "drizzle-orm";
 import { getPasskeyRP } from "../utils/webauthn.js";
 import { checkRate } from "../utils/rateLimit.js";
 import { verifyTotp } from "../utils/twoFactor.js";
+import { sessionUser } from "../utils/accessPolicy.js";
 import { sendVerificationEmail } from "../utils/email.js";
 
 const auth = new Hono<{ Variables: HonoVariables }>();
@@ -71,7 +72,7 @@ auth.post("/login", zValidator("json", loginSchema), async (c) => {
   const { sessionId, expiresAt } = await createSession(user.id, c.req.header("User-Agent") || null, null);
   setSessionCookie(c, sessionId, expiresAt);
 
-  return c.json({ user: { id: user.id, email: user.email, displayName: user.displayName, username: user.username, avatarUrl: user.avatarUrl || null, subscriptionStatus: user.subscriptionStatus || "free" } });
+  return c.json({ user: sessionUser(user) });
 });
 
 /* ── Passkey (WebAuthn) login ───────────────── */
@@ -164,7 +165,7 @@ auth.post("/passkey/verify", async (c) => {
   const { sessionId, expiresAt } = await createSession(userRow.id, c.req.header("User-Agent") || null, null);
   setSessionCookie(c, sessionId, expiresAt);
 
-  return c.json({ ok: true, user: { id: userRow.id, email: userRow.email, displayName: userRow.displayName, username: userRow.username, avatarUrl: userRow.avatarUrl || null, subscriptionStatus: userRow.subscriptionStatus || "free" } });
+  return c.json({ ok: true, user: sessionUser(userRow) });
 });
 
 /* ── POST /auth/logout ──────────────────────── */

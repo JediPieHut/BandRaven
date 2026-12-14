@@ -1,14 +1,17 @@
 /* BandRaven — owner-only admin panel */
 (function () {
   var BR = window.BR, IC = BR.IC, state = BR.state, esc = BR.esc, $ = BR.$, $$ = BR.$$;
-  var OWNER = "brookewhatnall@icloud.com";
   var overview = null;
   var diagnostics = null;
   var users = [];
   var activeQuery = "";
 
   function isOwner() {
-    return String((state.user && state.user.email) || "").toLowerCase() === OWNER;
+    return BR.canAccessAdmin();
+  }
+
+  function accountLabel(user) {
+    return user.display_name || user.username || user.id || "this account";
   }
 
   function fmtDate(v) {
@@ -120,7 +123,7 @@
       '<thead><tr><th>Account</th><th>Plan</th><th>Library</th><th>Sessions</th><th>Apple</th><th>Created</th><th></th></tr></thead>' +
       '<tbody>' + users.map(function(u) {
         return '<tr data-user-id="' + esc(u.id) + '">' +
-          '<td><div class="admin-user-main"><b>' + esc(u.display_name || u.username || u.email) + '</b><span>' + esc(u.email) + '</span><small>' + esc(u.username || "") + '</small></div></td>' +
+          '<td><div class="admin-user-main"><b>' + esc(accountLabel(u)) + '</b><small>' + esc(u.username || u.id || "") + '</small></div></td>' +
           '<td>' + planChip(u.subscription_status) + (u.applied_discount_code ? '<div class="admin-code mono">' + esc(u.applied_discount_code) + '</div>' : '') + '</td>' +
           '<td><span class="mono">' + n(u.artists) + '</span> artists<br><span class="mono">' + n(u.labels) + '</span> labels<br><span class="mono">' + n(u.releases) + '</span> releases</td>' +
           '<td class="mono">' + n(u.active_sessions) + '</td>' +
@@ -145,7 +148,7 @@
       '<div id="adminDiagnostics">' + renderDiagnostics() + '</div>' +
       '<section class="admin-users">' +
         '<div class="admin-section-head"><div><p class="eyebrow">Accounts</p><h2>Users</h2></div>' +
-          '<div class="admin-search"><span>' + (IC.search || "") + '</span><input class="input" id="adminSearch" placeholder="Search users..." value="' + esc(activeQuery) + '" /></div></div>' +
+          '<div class="admin-search"><span>' + (IC.search || "") + '</span><input class="input" id="adminSearch" placeholder="Search name, username or ID…" value="' + esc(activeQuery) + '" /></div></div>' +
         '<div id="adminUsersTable">' + renderUsersTable() + '</div>' +
       '</section>' +
     '</div>';
@@ -219,7 +222,7 @@
       BR.openSheet(
         '<div class="admin-detail">' +
           '<button class="sheet-close" id="sheetClose">' + IC.x + '</button>' +
-          '<div class="admin-detail-head"><p class="eyebrow">Account</p><h2>' + esc(u.display_name || u.username || u.email) + '</h2><p>' + esc(u.email || "") + '</p></div>' +
+          '<div class="admin-detail-head"><p class="eyebrow">Account</p><h2>' + esc(accountLabel(u)) + '</h2><p>' + esc(u.username || u.id || "") + '</p></div>' +
           '<div class="admin-detail-grid">' +
             renderStat("Artists", n(u.artists), "") +
             renderStat("Labels", n(u.labels), "") +
@@ -234,7 +237,7 @@
                   '<option value="pro">pro — no billing required</option>' +
                 '</select>' +
               '</label>' +
-              '<label class="admin-check"><input type="checkbox" id="adminIsAdmin" /> <span>Admin flag</span></label>' +
+              '<label class="admin-check"><input type="checkbox" id="adminIsAdmin" /> <span>Legacy admin flag (does not grant access)</span></label>' +
             '</div>' +
             '<div class="admin-control-row">' +
               '<button class="btn btn-sm btn-primary" id="adminSaveUser">Save changes</button>' +
@@ -266,7 +269,7 @@
         save.disabled = true; save.textContent = "Saving...";
         window.API.adminUpdateUser(id, { subscriptionStatus: plan.value, isAdmin: !!adm.checked }).then(function(r) {
           if (!r.ok) throw new Error("Save failed");
-          BR.toast("Account updated", u.email || "", "ok");
+          BR.toast("Account updated", accountLabel(u), "ok");
           BR.closeSheet();
           var view = $("#view > .view-enter");
           if (view) load(view);
@@ -286,7 +289,7 @@
         if (!confirm("Wipe this user's artists, labels, and releases?")) return;
         window.API.adminWipeLibrary(id).then(function(r) {
           if (!r.ok) throw new Error(r.error || "Wipe failed");
-          BR.toast("Library wiped", u.email || "", "ok");
+          BR.toast("Library wiped", accountLabel(u), "ok");
           BR.closeSheet();
           var view = $("#view > .view-enter");
           if (view) load(view);
@@ -294,11 +297,11 @@
       };
       var del = $("#adminDeleteUser");
       if (del) del.onclick = function() {
-        if (!confirm("Permanently delete " + (u.email || "this account") + "?\n\nThis removes the account, all their library data, and all sessions. This cannot be undone.")) return;
+        if (!confirm("Permanently delete " + (u.username || u.id || "this account") + "?\n\nThis removes the account, all their library data, and all sessions. This cannot be undone.")) return;
         del.disabled = true; del.textContent = "Deleting…";
         window.API.adminDeleteUser(id).then(function(r) {
           if (!r.ok) throw new Error(r.error || "Delete failed");
-          BR.toast("Account deleted", u.email || "", "ok");
+          BR.toast("Account deleted", accountLabel(u), "ok");
           BR.closeSheet();
           users = users.filter(function(usr) { return usr.id !== id; });
           var view = $("#view > .view-enter");

@@ -20,8 +20,10 @@
 
   // Weekly digest config — nested under preferences.digest on the server.
   var digest = state._digest || (state._digest = {
-    enabled: false, dayOfWeek: 1, hour: 8, email: "",
+    enabled: false, dayOfWeek: 1, hour: 8,
   });
+  delete toggles.digest;
+  delete digest.email;
   var DIGEST_DAYS = [[1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [0, "Sunday"]];
   var DIGEST_HOURS = [[6, "6:00 am"], [8, "8:00 am"], [10, "10:00 am"]];
 
@@ -29,11 +31,6 @@
   var _sessions = null;
   var _passkeys = null;
   var _bcEmail = null;
-  var OWNER_EMAIL = "brookewhatnall@icloud.com";
-
-  function isOwner() {
-    return String((state.user && state.user.email) || "").toLowerCase() === OWNER_EMAIL;
-  }
 
   function appleCard(status) {
     var configured = status && status.appleMusic;
@@ -118,7 +115,7 @@
             '<select class="input" id="digestHour" style="width:auto">' + selOpts(DIGEST_HOURS, digest.hour) + '</select>' +
           '</div></div>' +
         '<div class="set-row"><div class="set-row-meta"><div class="t">Sent to</div><div class="d">Your verified account email</div></div>' +
-          '<input class="input" id="digestEmail" type="email" value="' + esc((state.user && state.user.email) || digest.email || "") + '" style="width:200px" readonly aria-readonly="true" /></div>' +
+          '<input class="input" id="digestEmail" type="email" value="' + esc((state.user && state.user.email) || "") + '" style="width:200px" readonly aria-readonly="true" /></div>' +
         '<div class="set-row" style="border-bottom:none;justify-content:flex-end">' +
           '<div style="display:flex;gap:8px">' +
             '<button class="btn btn-sm btn-primary" id="digestSave">Save</button>' +
@@ -163,10 +160,8 @@
       saveBtn.onclick = function() {
         var dayEl = node.querySelector("#digestDay");
         var hourEl = node.querySelector("#digestHour");
-        var emailEl = node.querySelector("#digestEmail");
         digest.dayOfWeek = dayEl ? parseInt(dayEl.value, 10) : digest.dayOfWeek;
         digest.hour = hourEl ? parseInt(hourEl.value, 10) : digest.hour;
-        digest.email = emailEl ? emailEl.value.trim() : digest.email;
         persistDigest();
         BR.toast("Saved", "Digest settings saved.", "ok");
       };
@@ -411,7 +406,7 @@
       const active = state._setTab || "profile";
       return '<div class="wrap">' +
         '<div class="page-head"><div><p class="eyebrow">Account</p><h1>Settings</h1></div><div class="admin-head-actions">' +
-          (isOwner() ? '<button class="btn btn-sm btn-primary" id="adminPanelBtn">Admin</button>' : '') +
+          (BR.canAccessAdmin() ? '<button class="btn btn-sm btn-primary" id="adminPanelBtn">Admin</button>' : '') +
           '<button class="btn btn-sm btn-ghost" id="signOutBtn">' + (IC.logOut || IC.x) + ' Log out</button></div></div>' +
         verifyBanner() +
         '<div class="set-layout">' +
@@ -443,18 +438,17 @@
       window.API.getPreferences().then(function(prefs) {
         if (prefs && typeof prefs === "object") {
           Object.assign(toggles, prefs);
+          // Only the digest schedule is saved locally, never a legacy recipient.
+          delete toggles.digest;
           state._settings = toggles;
           // Resolve weekly digest config — new preferences.digest, with the
           // legacy `weekly` flag as the fallback so existing opt-ins are kept.
-          var acctEmail = (state.user && state.user.email) || "";
           if (prefs.digest && typeof prefs.digest === "object") {
             digest.enabled = !!prefs.digest.enabled;
             if (prefs.digest.dayOfWeek != null) digest.dayOfWeek = prefs.digest.dayOfWeek;
             if (prefs.digest.hour != null) digest.hour = prefs.digest.hour;
-            digest.email = prefs.digest.email || acctEmail;
           } else {
             digest.enabled = !!prefs.weekly;
-            digest.email = acctEmail;
           }
           // Snap an out-of-range hour to the nearest offered option so the
           // <select> reflects the stored value instead of silently defaulting
@@ -495,10 +489,12 @@
         renderConnectionsSection(node);
       }).catch(function() {});
 
-      window.API.getBandcampEmailImport().then(function(s) {
-        _bcEmail = s;
-        renderConnectionsSection(node);
-      }).catch(function() {});
+      if (BR.isFeatureOwner()) {
+        window.API.getBandcampEmailImport().then(function(s) {
+          _bcEmail = s;
+          renderConnectionsSection(node);
+        }).catch(function() {});
+      }
 
       // Load 2FA status
       window.API.get2FAStatus().then(function(s) {
@@ -932,10 +928,31 @@
       var d = (node.querySelector("#profDisplayName") || {}).value || "";
       var em = (node.querySelector("#profEmail") || {}).value || "";
       saveBtn.textContent = "Saving…"; saveBtn.disabled = true;
-      window.API.updateProfile({ username: u, displayName: d, email: em }).then(function() {
-        state._profile = Object.assign(state._profile || {}, { username: u, displayName: d, email: em });
-        if (state.user) { state.user.displayName = d; state.user.email = em; state.user.username = u; }
+      var account = state.user;
+      window.API.updateProfile({ username: u, displayName: d, email: em }).then(async function(result) {
+        if (!result.ok) throw new Error("Profile update failed");
+        if (state.user !== account) return;
+        var previousAdmin = BR.canAccessAdmin();
+        var previousImport = BR.isFeatureOwner();
+        var updated = result.user;
+        if (!updated) {
+          // During rollout, older servers acknowledge edits without returning a
+          // session projection. Revoke stale UI access while refreshing it.
+          if (result.emailChanged && account) {
+            account.canAccessAdmin = false;
+            account.canImportBandcampEmail = false;
+            account.emailVerified = false;
+          }
+          var session = await window.API.me().catch(function() { return null; });
+          updated = (session && session.ok && session.data.user) || account;
+        }
+        if (state.user !== account || !updated || updated.id !== account?.id) return;
+        state._profile = Object.assign(state._profile || {}, updated);
+        state.user = updated;
         BR.renderRail();
+        if (node.isConnected && (previousAdmin !== BR.canAccessAdmin() || previousImport !== BR.isFeatureOwner() || result.emailChanged)) {
+          BR.goTo("settings");
+        }
         BR.toast("Profile saved", "", "ok");
         saveBtn.textContent = "Save profile"; saveBtn.disabled = false;
       }).catch(function() { BR.toast("Error", "Could not save profile", "err"); saveBtn.textContent = "Save profile"; saveBtn.disabled = false; });

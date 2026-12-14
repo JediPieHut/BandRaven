@@ -22,9 +22,9 @@ test("manifest is valid and scoped to the real shell URL", () => {
   assert.ok(m.icons.every((i) => i.src.startsWith("/br/icons/")), "icons served from /br/icons");
 });
 
-test("service worker uses network-first shell + SWR assets + offline API", () => {
+test("service worker uses a network-first shell, refreshes other assets and handles offline APIs", () => {
   assert.ok(swSource.includes('req.mode === "navigate"'), "navigations handled (network-first shell)");
-  assert.ok(swSource.includes('caches.match("/app.html")'), "falls back to cached shell offline");
+  assert.ok(swSource.includes('cache.match("/app.html")'), "falls back to the current shell cache offline");
   assert.ok(swSource.includes("offline") && swSource.includes("true"), "API failures return an offline JSON payload");
   assert.ok(swSource.includes('url.pathname.startsWith("/br/")'), "assets handled separately");
   assert.ok(swSource.includes("cache.put(req, res.clone())"), "stale-while-revalidate refreshes the cache (survives ?v= versioning)");
@@ -41,7 +41,7 @@ test("html links the manifest, icons and registers the SW at root scope", () => 
   assert.ok(htmlSource.includes('rel="manifest"'), "manifest linked");
   assert.ok(htmlSource.includes('name="theme-color"'), "theme-color meta present");
   assert.ok(htmlSource.includes('rel="apple-touch-icon"'), "apple touch icon present");
-  assert.ok(htmlSource.includes('navigator.serviceWorker.register("/sw.js", { scope: "/" })'), "SW registered at root scope");
+  assert.ok(htmlSource.includes('navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" })'), "SW registered at root scope without using the HTTP cache for updates");
   assert.ok(htmlSource.includes('id="installBanner"'), "install banner markup present");
 });
 

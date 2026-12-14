@@ -49,11 +49,14 @@ Current public deployment checks:
    - Add one release to the purchase list and open its player/action links.
 
 6. Admin owner console
-   - Sign in as `brookewhatnall@icloud.com`.
+   - Sign in as the verified owner configured in the private `BANDRAVEN_ADMIN_EMAIL` environment variable.
    - Open Admin.
    - Confirm Launch Diagnostics is visible.
    - Confirm readiness shows Ready or only accepted warnings.
-   - Export CSV once.
+   - Export CSV once; confirm it has no email column. Search by account ID, username, or display name, not email.
+   - Set `BANDRAVEN_FEATURE_TESTER_EMAILS` to a comma-separated list in the private runtime environment. Add the owner to this list only if they should also have Bandcamp import access. Missing or blank values grant no access. The legacy admin flag is not an access grant.
+   - The manual digest trigger requires the owner's session and the `ADMIN_SECRET` header. The scheduled digest is unaffected.
+   - After a privacy release, verify the edge serves the new shell and `/sw.js`; invalidate any old cached JavaScript URLs at the edge.
 
 ## Can Ship And Monitor
 

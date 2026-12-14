@@ -7,15 +7,14 @@ import { db } from "../db/index.js";
 import { bandcampEmailImports, imapConnections, watchlistArtists } from "../db/schema.js";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { decryptToken, encryptToken } from "../utils/apple.js";
+import { permissionsFor } from "../utils/accessPolicy.js";
 import { getPlan } from "../utils/plans.js";
 import { scanBandcampEmails, verifyImapConnection, type ImapImportConfig } from "../services/bandcampEmailImport.js";
 
 export const emailImportRoutes = new Hono<{ Variables: HonoVariables }>();
-const BANDCAMP_EMAIL_TESTERS = new Set(["brookewhatnall@icloud.com", "marcos.alonso@me.com"]);
 
-emailImportRoutes.use("/me/email-import/bandcamp*", async (c, next) => {
-  const email = String(c.var.user?.email || "").toLowerCase();
-  if (!BANDCAMP_EMAIL_TESTERS.has(email)) return c.json({ error: "Not found" }, 404);
+emailImportRoutes.use("/me/email-import/bandcamp/*", async (c, next) => {
+  if (!permissionsFor(c.var.user).canImportBandcampEmail) return c.json({ error: "Not found" }, 404);
   await next();
 });
 
@@ -52,19 +51,19 @@ function connectionPayload(row: typeof imapConnections.$inferSelect | null) {
     enabled: row.enabled,
     autoSync: row.autoSync,
     lastSyncedAt: row.lastSyncedAt,
-    lastError: row.lastError,
+    lastError: row.lastError === "artist_limit_reached" ? row.lastError
+      : row.lastError ? "Bandcamp email import failed" : null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
 }
 
 function importPayload(row: Pick<typeof bandcampEmailImports.$inferSelect,
-  "id" | "mailbox" | "subject" | "artistName" | "releaseTitle" | "bandcampUrl" | "receivedAt" | "importedAt"
+  "id" | "mailbox" | "artistName" | "releaseTitle" | "bandcampUrl" | "receivedAt" | "importedAt"
 >) {
   return {
     id: row.id,
     mailbox: row.mailbox,
-    subject: row.subject,
     artistName: row.artistName,
     releaseTitle: row.releaseTitle,
     bandcampUrl: row.bandcampUrl,
@@ -105,7 +104,6 @@ emailImportRoutes.get("/me/email-import/bandcamp", async (c) => {
   const recentRows = await db.select({
     id: bandcampEmailImports.id,
     mailbox: bandcampEmailImports.mailbox,
-    subject: bandcampEmailImports.subject,
     artistName: bandcampEmailImports.artistName,
     releaseTitle: bandcampEmailImports.releaseTitle,
     bandcampUrl: bandcampEmailImports.bandcampUrl,
@@ -142,9 +140,8 @@ emailImportRoutes.post("/me/email-import/bandcamp/connect", zValidator("json", c
 
   try {
     await verifyImapConnection(config);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not connect to IMAP";
-    return c.json({ ok: false, error: "imap_connect_failed", message }, 400);
+  } catch {
+    return c.json({ ok: false, error: "imap_connect_failed", message: "Could not connect to IMAP. Check the mailbox and credentials." }, 400);
   }
 
   const now = new Date();
@@ -206,8 +203,8 @@ emailImportRoutes.post("/me/email-import/bandcamp/sync", zValidator("json", sync
       maxMessages: body.maxMessages || 100,
       since,
     });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Bandcamp email import failed";
+  } catch {
+    const message = "Bandcamp email import failed";
     await db.update(imapConnections).set({
       lastError: message,
       updatedAt: new Date(),

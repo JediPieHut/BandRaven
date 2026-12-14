@@ -5,21 +5,23 @@
  * the app shell at /app.html as well as the landing page.
  *
  * Strategy:
- *   - navigations      → network-first, fall back to the cached shell offline
+ *   - shell navigation → network-first, fall back to the cached shell offline
  *   - API (/me, /library, /auth, /admin, /api) → network-first, graceful
  *                        {offline:true} JSON when the network is unavailable
- *   - /br/* assets     → stale-while-revalidate, so the mtime ?v= versioning
- *                        keeps fetching fresh copies while offline still works
+ *   - /br/*.js        → network-first, without using the browser's HTTP cache
+ *   - other /br/*     → stale-while-revalidate, with versioned CSS URLs
  */
-// Purge the old cached shell and assets that included the analytics consent UI.
-const SHELL_CACHE = "br-shell-v2";
-const RUNTIME_CACHE = "br-runtime-v2";
+// Previous versions may contain private addresses in cached JavaScript.
+const SHELL_CACHE = "br-shell-v3";
+const RUNTIME_CACHE = "br-runtime-v3";
 const SHELL = ["/app.html", "/br/icons/icon-192.png", "/br/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(SHELL_CACHE)
-      .then((cache) => cache.addAll(SHELL))
+      .then((cache) => cache.addAll(SHELL.map((path) =>
+        new Request(new URL(path, self.location.origin), { cache: "reload" })
+      )))
       .then(() => self.skipWaiting())
   );
 });
@@ -28,7 +30,8 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(
-        keys.filter((k) => k !== SHELL_CACHE && k !== RUNTIME_CACHE).map((k) => caches.delete(k))
+        keys.filter((k) => /^br-(shell|runtime)-/.test(k) && k !== SHELL_CACHE && k !== RUNTIME_CACHE)
+          .map((k) => caches.delete(k))
       ))
       .then(() => self.clients.claim())
   );
@@ -44,16 +47,20 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // App-shell navigations — network-first, cached shell when offline.
-  if (req.mode === "navigate") {
-    event.respondWith(fetch(req).catch(() => caches.match("/app.html")));
+  // App-shell navigations bypass the HTTP cache. Don't use the offline shell
+  // for legal pages, API downloads, or other non-shell browser navigations.
+  if (req.mode === "navigate" && ["/", "/app", "/app.html"].includes(url.pathname)) {
+    event.respondWith(fetch(req, { cache: "no-store" }).catch(async () => {
+      const cache = await caches.open(SHELL_CACHE);
+      return (await cache.match("/app.html")) || Response.error();
+    }));
     return;
   }
 
   // API — network-first with a graceful offline JSON payload.
   if (isApi(url.pathname)) {
     event.respondWith(
-      fetch(req).catch(() => new Response(
+      fetch(req, { cache: "no-store" }).catch(() => new Response(
         JSON.stringify({ offline: true }),
         { status: 503, headers: { "Content-Type": "application/json" } }
       ))
@@ -61,7 +68,25 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static assets under /br/* — stale-while-revalidate.
+  // No cache-first scripts online, even if an old URL was requested explicitly.
+  if (url.pathname.startsWith("/br/") && url.pathname.endsWith(".js")) {
+    event.respondWith((async () => {
+      let response;
+      try {
+        response = await fetch(req, { cache: "no-store" });
+      } catch {
+        const cache = await caches.open(RUNTIME_CACHE);
+        return (await cache.match(req)) || Response.error();
+      }
+      if (response.status === 200) {
+        await caches.open(RUNTIME_CACHE).then((cache) => cache.put(req, response.clone())).catch(() => {});
+      }
+      return response;
+    })());
+    return;
+  }
+
+  // Other static assets under /br/* — stale-while-revalidate.
   if (url.pathname.startsWith("/br/")) {
     event.respondWith(
       caches.open(RUNTIME_CACHE).then((cache) =>

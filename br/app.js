@@ -58,9 +58,11 @@ window.BR = (function () {
   const ravenMark = `<span style="display:grid;place-items:center;width:100%;height:100%;color:var(--accent)">${IC.raven}</span>`;
 
   /* ── rail ──────────────────────────────────── */
-  const FEATURE_TESTERS = ["brookewhatnall@icloud.com", "marcos.alonso@me.com"];
   function isFeatureOwner() {
-    return FEATURE_TESTERS.indexOf(String((state.user && state.user.email) || "").toLowerCase()) > -1;
+    return state.user?.canImportBandcampEmail === true;
+  }
+  function canAccessAdmin() {
+    return state.user?.canAccessAdmin === true;
   }
   const BASE_NAV = [
     { id: "releases", label: "Releases", icon: IC.releases, count: () => state.liveReleaseCount || 0 },
@@ -492,6 +494,28 @@ window.BR = (function () {
     loadLibraryCounts();
     maybeAutoSync();
     goTo("releases");
+    // Older login responses may only have a partial user. Use the authenticated
+    // session projection, not the email or a legacy isAdmin field, to fill gaps.
+    const user = state.user;
+    if (user && (typeof user.canAccessAdmin !== "boolean" || typeof user.canImportBandcampEmail !== "boolean")) {
+      window.API.me().then(function(res) {
+        const session = res.ok && res.data.user;
+        if (state.user !== user || !session || (user.id && user.id !== session.id)) return;
+        state.user = session;
+        renderRail();
+        if (state.route === "settings") goTo("settings");
+        maybeAutoSyncBandcampEmail();
+        maybeOpenAdminRedirect();
+      }).catch(function() {});
+    }
+    maybeOpenAdminRedirect();
+  }
+
+  function maybeOpenAdminRedirect() {
+    const params = new URLSearchParams(location.search);
+    if (params.get("admin") !== "1" || !canAccessAdmin()) return;
+    history.replaceState({}, "", "/app.html");
+    goTo("admin");
   }
 
   // When enabled, scan for new releases on app
@@ -513,7 +537,7 @@ window.BR = (function () {
   }
 
   function maybeAutoSyncBandcampEmail() {
-    if (!window.API.getBandcampEmailImport || !window.API.syncBandcampEmail) return;
+    if (!isFeatureOwner() || !window.API.getBandcampEmailImport || !window.API.syncBandcampEmail) return;
     window.API.getBandcampEmailImport().then(function(status) {
       if (!status || !status.connected || !status.autoSync) return;
       var KEY = "br_bandcamp_email_autosync_at";
@@ -629,12 +653,9 @@ window.BR = (function () {
         if (res.ok && res.data.user) {
           state.user = res.data.user;
           enterApp();
-          // Handle admin and email verification redirects
+          // Handle email verification redirects
           var params = new URLSearchParams(location.search);
-          if (params.get("admin") === "1" && String(state.user.email || "").toLowerCase() === "brookewhatnall@icloud.com") {
-            history.replaceState({}, "", "/app.html");
-            setTimeout(function() { BR.goTo("admin"); }, 100);
-          } else if (params.get("verify") === "ok") {
+          if (params.get("verify") === "ok") {
             history.replaceState({}, "", "/app.html");
             state.user.emailVerified = true;
             BR.toast("Email verified", "Your email address has been confirmed.", "ok");
@@ -709,6 +730,6 @@ window.BR = (function () {
     state, pages, NAV: BASE_NAV, getNavItems: getNavItems, boot, goTo, toast, openSheet, closeSheet, countUp, enterApp,
     persist, persistSettings, setAccent, prefersReduced, esc, $, $$, IC, DATA, vinylSVG, ravenMark, renderRail, player,
     loadPurchaseList: loadPurchaseList,
-    isFeatureOwner: isFeatureOwner,
+    isFeatureOwner: isFeatureOwner, canAccessAdmin: canAccessAdmin,
   };
 })();
