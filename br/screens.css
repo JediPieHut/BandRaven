@@ -229,7 +229,7 @@
 
 .landing-trust {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   background: var(--landing-veil-2);
@@ -509,7 +509,6 @@
   }
   .landing-links { display: none; }
   .landing-nav-actions { margin-left: auto; }
-  .landing-nav-actions .btn-ghost { display: none; }
   .landing-word { font-size: 20px; }
   .landing-hero {
     padding: var(--s5) var(--s4);

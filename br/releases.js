@@ -395,10 +395,7 @@
       var names = ((ta && ta.value) || "").split(/[\n,]+/).map(function(s) { return s.trim(); }).filter(Boolean);
       if (!names.length) { BR.toast("Add artists", "Paste at least one artist name first", ""); if (ta) ta.focus(); return; }
       btn.disabled = true; btn.textContent = "Adding…";
-      window.API.ingestArtists(names).then(function(res) {
-        if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) {
-          BR.toast("Free limit", "Added " + ((res && res.added) || 0) + " — the free tier tracks 10 artists", "");
-        }
+      window.API.ingestArtists(names).then(function() {
         return refreshArtistsFromAPI();
       }).then(function() {
         // Kick off identity matching in the background, then run the release
@@ -514,8 +511,7 @@
 
   function gridHTML() {
     if (!liveReleases.length) return emptyHTML();
-    // Honour the active plan window (Free = 3 months, Pro can widen to 12) rather
-    // than a hardcoded 3 months, so a Pro user actually sees their full window.
+    // Honour the configured lookback instead of forcing the default window.
     var cutoff = new Date();
     cutoff.setMonth(cutoff.getMonth() - activeMonthsBack());
     cutoff.setHours(0, 0, 0, 0);
@@ -967,12 +963,11 @@
     },
   };
 
-  function handleLimitReached(btn, kind) {
+  function handleLimitReached(btn) {
     if (btn) {
       btn.disabled = false;
       refreshAddButton(btn.closest(".view-enter") || document);
     }
-    BR.showUpgradeModal && BR.showUpgradeModal(kind || "artist");
   }
 
   /* ── persistent-dock player helpers ─────────────────────────────────────
@@ -1093,7 +1088,7 @@
 
     if (addingLabel) {
       window.API.ingestLabels([q]).then(function(res) {
-        if (res && (res.error === "free_limit_reached" || res.error === "label_limit_reached")) { handleLimitReached(btn, "label"); return; }
+        if (res && (res.error === "free_limit_reached" || res.error === "label_limit_reached")) { handleLimitReached(btn); return; }
         return refreshLabelsFromAPI().then(function(labels) {
           var label = findByName(labels, q);
           inp.value = "";
@@ -1117,7 +1112,7 @@
     }
 
       window.API.ingestArtists([q]).then(function(res) {
-        if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) { handleLimitReached(btn, "artist"); return; }
+        if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) { handleLimitReached(btn); return; }
       return refreshArtistsFromAPI().then(function() {
         inp.value = "";
         btn.disabled = false;
@@ -1168,24 +1163,7 @@
     var cnt = scope.querySelector("#relCount");
     if (cnt) cnt.textContent = liveReleases.length;
     bindEmptySeed(scope);
-    maybeShowUpgradePrompt(scope);
     applyRelSearch(scope); // keep an active search applied across re-renders
-  }
-
-  function maybeShowUpgradePrompt(scope) {
-    // soft inline prompt on releases when free feed is at the cap
-    var sub = (state.user && state.user.subscriptionStatus) || (state._profile && state._profile.subscriptionStatus) || "free";
-    if (sub !== "free") return;
-    if (!liveReleases.length || liveReleases.length < 25) return;
-    var grid = scope.querySelector("#relGrid");
-    if (!grid || grid.parentNode.querySelector(".rel-upgrade-prompt")) return;
-    var p = document.createElement("div");
-    p.className = "rel-upgrade-prompt";
-    p.style.cssText = "margin:8px 0 4px;padding:8px 10px;border:1px solid var(--line);background:var(--surface-2);border-radius:var(--r-sm);font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:8px";
-    p.innerHTML = 'Free tier shows the 25 latest releases. <button class="btn btn-sm" style="margin-left:auto">Go Pro</button>';
-    grid.parentNode.insertBefore(p, grid);
-    var btn = p.querySelector("button");
-    if (btn) btn.onclick = function() { BR.showUpgradeModal && BR.showUpgradeModal("releases"); };
   }
 
   function updateCardActionState(card, rel) {
@@ -1230,21 +1208,10 @@
       if (done) done(null);
       return Promise.resolve(null);
     }
-    var sub = (BR.state.user && BR.state.user.subscriptionStatus) || (BR.state._profile && BR.state._profile.subscriptionStatus) || "free";
-    if (sub === "free" && BR.state.purchase.length >= 10) {
-      BR.showUpgradeModal && BR.showUpgradeModal("purchase");
-      if (done) done(null);
-      return Promise.resolve(null);
-    }
     var cv = DATA.cover ? DATA.cover(releaseArtistName(rel) + rel.title + (rel.id || "")) : { bg: "var(--surface-2)", motif: "" };
     if (btn) btn.disabled = true;
     return window.API.addPurchaseItem(purchasePayload(rel)).then(function(res) {
       if (btn) btn.disabled = false;
-      if (res && (res.error === "free_limit_reached" || res.error === "purchase_limit_reached")) {
-        BR.showUpgradeModal && BR.showUpgradeModal("purchase");
-        if (done) done(null);
-        return null;
-      }
       if (!res || !res.ok || !res.item) {
         BR.toast("Error", (res && res.error) || "Could not add to buy list", "err");
         if (done) done(null);
@@ -1806,7 +1773,7 @@
       if (already) { BR.toast("Already following", nm + " is in your library", ""); return; }
       fa.disabled = true;
       window.API.ingestArtists([nm]).then(function(res) {
-        if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) { fa.disabled = false; handleLimitReached(null, "artist"); return { limited: true }; }
+        if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) { fa.disabled = false; handleLimitReached(null); return { limited: true }; }
         return refreshArtistsFromAPI().then(function() {
           if (res.added > 0) return syncMatchedArtist(nm, document);
           return null;
@@ -1830,7 +1797,7 @@
       if (already) { BR.toast("Already following", lbl + " is in your library", ""); return; }
       fl.disabled = true;
       window.API.ingestLabels([lbl]).then(function(res) {
-        if (res && (res.error === "free_limit_reached" || res.error === "label_limit_reached")) { fl.disabled = false; handleLimitReached(null, "label"); return { limited: true }; }
+        if (res && (res.error === "free_limit_reached" || res.error === "label_limit_reached")) { fl.disabled = false; handleLimitReached(null); return { limited: true }; }
         return refreshLabelsFromAPI().then(function(labels) {
           var label = findByName(labels, lbl);
           if (label && res.added > 0) return syncMatchedLabel(label, document, false);

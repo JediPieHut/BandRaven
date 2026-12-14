@@ -493,41 +493,7 @@ body {
   }
 }
 
-/* ── Cookie consent banner ─────────────────────────────────── */
-.cookie-banner {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 300;
-  display: none; padding: 14px;
-}
-.cookie-banner.show { display: block; animation: cookieIn 300ms var(--ease) both; }
-.cookie-banner-inner {
-  max-width: 920px; margin: 0 auto;
-  background: var(--surface); border: 1px solid var(--line-2);
-  border-radius: var(--r-lg); padding: 14px 18px;
-  display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
-  box-shadow: 0 12px 44px rgba(0, 0, 0, 0.5);
-}
-.cookie-banner-text { flex: 1; min-width: 240px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
-.cookie-banner-text strong { display: block; color: var(--text); font-size: 13px; margin-bottom: 2px; font-weight: 600; }
-.cookie-banner-text a { color: var(--accent); text-decoration: none; }
-.cookie-banner-text a:hover { text-decoration: underline; }
-.cookie-banner-actions { display: flex; gap: 8px; flex-shrink: 0; }
-.cookie-btn {
-  font: inherit; font-size: 13px; font-weight: 500; padding: 8px 18px;
-  border-radius: var(--r-md); cursor: pointer;
-  border: 1px solid var(--line-2); background: transparent; color: var(--text);
-  transition: color 160ms var(--ease), background 160ms var(--ease), border-color 160ms var(--ease);
-}
-.cookie-btn-ghost { color: var(--text-3); }
-.cookie-btn-ghost:hover { color: var(--text); border-color: var(--text-3); }
-.cookie-btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.cookie-btn-primary:hover { filter: brightness(1.08); }
-@keyframes cookieIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-@media (max-width: 560px) {
-  .cookie-banner-actions { width: 100%; }
-  .cookie-btn { flex: 1; }
-}
-
-/* PWA install banner — mirrors the cookie banner, a compact bottom bar. */
+/* PWA install banner — a compact bottom bar. */
 .install-banner {
   position: fixed; left: 0; right: 0; bottom: 14px; z-index: 290;
   margin: 0 auto; max-width: 460px;
@@ -598,14 +564,14 @@ body {
 
 /* ── micro-interactions: tactile press feedback ──────────────────────── */
 .rel-act, .rel-card-action, .rel-fpill, .accent-swatch, .btn-install, .rail-help,
-.rel-header-pills .pill, .cookie-btn { transition: transform 80ms var(--ease), color 140ms var(--ease), background 140ms var(--ease), border-color 140ms var(--ease); }
+.rel-header-pills .pill { transition: transform 80ms var(--ease), color 140ms var(--ease), background 140ms var(--ease), border-color 140ms var(--ease); }
 .rel-act:active, .rel-card-action:active { transform: scale(0.92); }
 .rel-fpill:active, .accent-swatch:active, .btn-install:active, .rail-help:active,
-.rel-header-pills .pill:active, .cookie-btn:active { transform: scale(0.96); }
+.rel-header-pills .pill:active { transform: scale(0.96); }
 .rail-item { transition: color 160ms var(--ease), background 160ms var(--ease), padding-left 140ms var(--ease); }
 .rail.pinned .rail-item:hover, .rail:hover .rail-item:hover { padding-left: 11px; }
 @media (prefers-reduced-motion: reduce) {
   .rel-act:active, .rel-card-action:active, .rel-fpill:active, .accent-swatch:active,
-  .btn-install:active, .rail-help:active, .rel-header-pills .pill:active, .cookie-btn:active { transform: none; }
+  .btn-install:active, .rail-help:active, .rel-header-pills .pill:active { transform: none; }
   .rail.pinned .rail-item:hover, .rail:hover .rail-item:hover { padding-left: 8px; }
 }

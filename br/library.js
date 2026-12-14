@@ -376,7 +376,6 @@
     reRender(node);
     window.API.ingestArtists(names).then(function(res) {
       if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) {
-        BR.showUpgradeModal && BR.showUpgradeModal("artist");
         loadFromAPI(node);
         if (onDone) onDone();
         return;
@@ -541,7 +540,6 @@
     if (kind === "artist") {
       window.API.ingestArtists([name]).then(function(res) {
         if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) {
-          BR.showUpgradeModal && BR.showUpgradeModal("artist");
           loadFromAPI(node);
           return;
         }
@@ -557,7 +555,6 @@
 
     window.API.ingestLabels([name]).then(function(res) {
       if (res && (res.error === "free_limit_reached" || res.error === "label_limit_reached")) {
-        BR.showUpgradeModal && BR.showUpgradeModal("label");
         loadFromAPI(node);
         return;
       }

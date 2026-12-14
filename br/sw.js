@@ -11,8 +11,9 @@
  *   - /br/* assets     → stale-while-revalidate, so the mtime ?v= versioning
  *                        keeps fetching fresh copies while offline still works
  */
-const SHELL_CACHE = "br-shell-v1";
-const RUNTIME_CACHE = "br-runtime-v1";
+// Purge the old cached shell and assets that included the analytics consent UI.
+const SHELL_CACHE = "br-shell-v2";
+const RUNTIME_CACHE = "br-runtime-v2";
 const SHELL = ["/app.html", "/br/icons/icon-192.png", "/br/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {

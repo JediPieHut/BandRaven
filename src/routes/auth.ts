@@ -17,14 +17,6 @@ import { sendVerificationEmail } from "../utils/email.js";
 const auth = new Hono<{ Variables: HonoVariables }>();
 
 // Schemas (must be before usage)
-const registerSchema = z.object({
-  email: z.string().email(),
-  username: z.string().min(3).max(32).regex(/^[a-zA-Z0-9_-]+$/),
-  password: z.string().min(8),
-  displayName: z.string().min(1).max(64).optional(),
-  inviteCode: z.string().optional(),
-});
-
 const loginSchema = z.object({
   emailOrUsername: z.string().min(1),
   password: z.string().min(1),
@@ -46,51 +38,7 @@ function setSessionCookie(c: Context<{ Variables: HonoVariables }>, sessionId: s
 }
 
 /* ── POST /auth/register ─────────────────────── */
-auth.post("/register", zValidator("json", registerSchema), async (c) => {
-  const ip = c.req.header("x-forwarded-for") || "anon";
-  if (!checkRate(`reg:${ip}`, 5, 60_000)) return c.json({ error: "Too many requests" }, 429);
-  const data = c.req.valid("json");
-  const email = data.email.toLowerCase().trim();
-  const username = data.username.toLowerCase().trim();
-  const password = data.password;
-  const displayName = data.displayName || username;
-  const inviteCode = data.inviteCode;
-
-  // Invite code check
-  const rawCodes = process.env.INVITE_CODES || process.env.INVITE_CODE || "";
-  if (rawCodes.trim()) {
-    const validCodes = new Set(rawCodes.split(",").map((c: string) => c.trim()).filter(Boolean));
-    if (!validCodes.has(inviteCode || "")) {
-      return c.json({ error: "invalid_invite_code" }, 403);
-    }
-  }
-
-  // Check duplicates
-  const [existing] = await db.select({ id: users.id, email: users.email }).from(users)
-    .where(or(eq(users.email, email), eq(users.username, username))).limit(1);
-  if (existing) {
-    return c.json({ error: existing.email === email ? "email_taken" : "username_taken" }, 409);
-  }
-
-  const id = crypto.randomUUID();
-  const passwordHash = await bcrypt.hash(password, 12);
-  const emailVerifyToken = crypto.randomBytes(32).toString("hex");
-
-  await db.insert(users).values({ id, email, username, displayName, passwordHash, emailVerifyToken });
-
-  // Send verification email (non-blocking — don't fail registration if email fails)
-  const proto = process.env.NODE_ENV === "production" ? "https" : "http";
-  const host = process.env.PUBLIC_HOST || `localhost:${process.env.PORT || 3000}`;
-  const verifyUrl = `${proto}://${host}/auth/verify-email?token=${emailVerifyToken}`;
-  sendVerificationEmail(email, verifyUrl).catch((e) => {
-    console.error("[register] verification email failed:", e);
-  });
-
-  const { sessionId, expiresAt } = await createSession(id, c.req.header("User-Agent") || null, null);
-  setSessionCookie(c, sessionId, expiresAt);
-
-  return c.json({ user: { id, email, displayName, subscriptionStatus: "free" } }, 201);
-});
+auth.post("/register", (c) => c.json({ error: "BandRaven is not taking new sign-ups." }, 403));
 
 /* ── POST /auth/login ───────────────────────── */
 auth.post("/login", zValidator("json", loginSchema), async (c) => {

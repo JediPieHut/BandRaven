@@ -3,22 +3,19 @@
   const BR = window.BR, IC = BR.IC, $ = BR.$, $$ = BR.$$;
 
   /* ══ AUTH ════════════════════════════════════ */
-  BR.showAuth = function (opts) {
-    opts = opts || {};
+  BR.showAuth = function () {
     BR.closeSheet();
     $("#appStage").classList.add("hidden");
     $("#onbScreen").classList.add("hidden");
     const a = $("#authScreen");
     a.classList.remove("hidden");
-    let mode = opts.mode || "login";
     let forgotMode = false;
     let requires2FA = false;
     let pendingEmail = "";
     let pendingPass = "";
 
     function authButtonText() {
-      if (mode === "login" && requires2FA) return "Verify & sign in";
-      return mode === "login" ? "Sign in" : "Start free";
+      return requires2FA ? "Verify & sign in" : "Sign in";
     }
 
     function escAttr(s) {
@@ -68,12 +65,10 @@
             </a>
             <nav class="landing-links" aria-label="Landing page">
               <a href="#preview">Product</a>
-              <a href="#pricing">Pricing</a>
               <a href="#faq">FAQ</a>
             </nav>
             <div class="landing-nav-actions">
               <button class="btn btn-ghost" data-m="login" data-auth-jump>Sign in</button>
-              <button class="btn btn-primary shimmer" data-m="register" data-auth-jump>Start free</button>
             </div>
           </header>
 
@@ -84,7 +79,7 @@
                 <h1 id="landingHeroTitle">Stop finding out about releases two months after they <span class="serif">dropped.</span></h1>
                 <p class="landing-lede">I kept missing records from artists I love, so I built BandRaven to do the boring checking for me. It watches every artist and label on your list across Bandcamp, Apple Music, and Discogs, and puts every new release in one dated feed — with source links on every card so you can see exactly where a match came from. No recommendations, no ranking. Just what actually came out.</p>
                 <div class="landing-hero-actions">
-                  <button class="btn btn-primary btn-lg shimmer" data-m="register" data-auth-jump>Start following</button>
+                  <a class="btn btn-primary btn-lg shimmer" href="https://jedipiehut.com/#bandraven-case">Read the case study</a>
                   <a class="btn btn-lg" href="#preview">See how it works</a>
                 </div>
                 <div class="landing-proof">
@@ -94,29 +89,26 @@
                 </div>
               </div>
 
-              <aside class="auth-panel" aria-label="${mode === "login" ? "Sign in" : "Create account"}">
+              <aside class="auth-panel" aria-label="Sign in">
                 <div class="auth-panel-head">
-                  <span class="chip ok"><span class="dot"></span>Free radar</span>
-                  <p>Track a focused set of artists now. Upgrade only when your library outgrows the crate.</p>
+                  <span class="chip ok"><span class="dot"></span>Personal project</span>
+                  <p>I built BandRaven as a DJ, to keep up with new music from the artists and labels I follow. It is a personal project and I am not taking new sign-ups. If you already have an account, you can still sign in here.</p>
+                  <a class="link" href="https://jedipiehut.com/#bandraven-case">Read how I built it</a>
                 </div>
                 <div class="auth-card" id="authCard">
                   <div class="auth-tabs">
-                    <button class="auth-tab ${mode === "login" ? "active" : ""}" data-m="login">Sign in</button>
-                    <button class="auth-tab ${mode === "register" ? "active" : ""}" data-m="register">Create account</button>
+                    <button class="auth-tab active" data-m="login">Sign in</button>
                   </div>
                   <form id="authForm" novalidate>
-                    <div class="field"><input type="email" id="afEmail" placeholder=" " autocomplete="email" value="${mode === "login" && pendingEmail ? escAttr(pendingEmail) : ""}" ${mode === "login" && requires2FA ? "readonly" : ""} /><label for="afEmail">Email</label></div>
-                    <div class="field"><input type="password" id="afPass" placeholder=" " autocomplete="${mode === "login" ? "current-password" : "new-password"}" value="${mode === "login" && pendingPass ? escAttr(pendingPass) : ""}" ${mode === "login" && requires2FA ? "readonly" : ""} /><label for="afPass">Password</label></div>
-                    ${mode === "register" ? `<div class="field"><input type="password" id="afConfirm" placeholder=" " autocomplete="new-password" /><label for="afConfirm">Confirm password</label></div><p class="auth-hint">At least 8 characters.</p>` : ""}
-                    ${mode === "login" && requires2FA ? `<div class="field"><input type="text" id="afCode" placeholder=" " autocomplete="one-time-code" inputmode="numeric" maxlength="6" /><label for="afCode">2FA code</label></div><p class="auth-hint">Enter the 6-digit code from your authenticator or passkey app.</p>` : ""}
+                    <div class="field"><input type="email" id="afEmail" placeholder=" " autocomplete="email" value="${pendingEmail ? escAttr(pendingEmail) : ""}" ${requires2FA ? "readonly" : ""} /><label for="afEmail">Email</label></div>
+                    <div class="field"><input type="password" id="afPass" placeholder=" " autocomplete="current-password" value="${pendingPass ? escAttr(pendingPass) : ""}" ${requires2FA ? "readonly" : ""} /><label for="afPass">Password</label></div>
+                    ${requires2FA ? `<div class="field"><input type="text" id="afCode" placeholder=" " autocomplete="one-time-code" inputmode="numeric" maxlength="6" /><label for="afCode">2FA code</label></div><p class="auth-hint">Enter the 6-digit code from your authenticator or passkey app.</p>` : ""}
                     <div class="auth-err" id="authErr"></div>
                     <button type="submit" class="btn btn-primary btn-lg shimmer auth-submit">${authButtonText()}</button>
-                    ${mode === "login" ? `<button type="button" class="btn btn-ghost auth-passkey" style="margin-top:8px;width:100%;font-size:12px">Sign in with passkey instead</button>` : ""}
+                    <button type="button" class="btn btn-ghost auth-passkey" style="margin-top:8px;width:100%;font-size:12px">Sign in with passkey instead</button>
                   </form>
                   <div class="auth-foot">
-                    ${mode === "login"
-                      ? `New to BandRaven? <button class="link auth-link-strong" data-m="register" data-auth-jump>Create an account</button> <span class="auth-dot">·</span> <button class="link" id="authForgot">Forgot password?</button>`
-                      : `No card required. Keep the artists that matter, leave the rest. <button class="link auth-link-strong" data-m="login" data-auth-jump>Sign in instead</button>`}
+                    <button class="link" id="authForgot">Forgot password?</button>
                   </div>
                 </div>
               </aside>
@@ -127,10 +119,8 @@
             </section>
 
             <section class="landing-trust" aria-label="Product highlights">
-              <div><strong>$6</strong><span>Pro when your library gets serious</span></div>
               <div><strong>Zero</strong><span>algorithmic gatekeeping, ever</span></div>
               <div><strong>3</strong><span>sources: Apple Music, Bandcamp, Discogs</span></div>
-              <div><strong>Free</strong><span>to start, no card required</span></div>
             </section>
 
             <section class="landing-section landing-preview" id="preview" aria-labelledby="previewTitle">
@@ -192,44 +182,6 @@
               </div>
             </section>
 
-            <section class="landing-section landing-pricing" id="pricing" aria-labelledby="pricingTitle">
-              <div class="landing-section-head">
-                <div>
-                  <div class="eyebrow">Pricing</div>
-                  <h2 id="pricingTitle">Start free. Support the radar when it becomes part of your workflow.</h2>
-                </div>
-                <p>Track up to 10 artists and 2 labels free, with a 3-month window. Go Pro for an unlimited watchlist, the full 12-month lookback, auto-sync, and Apple Music playlist export — and to keep a one-person project running.</p>
-              </div>
-              <div class="pricing-grid">
-                <article class="price-card">
-                  <div class="price-kicker">Free</div>
-                  <h3>$0</h3>
-                  <p>For testing the radar with a tight circle of artists.</p>
-                  <ul>
-                    <li>10 artists and 2 labels</li>
-                    <li>3-month release window</li>
-                    <li>Weekly email digest</li>
-                    <li>Purchase list (10 items)</li>
-                  </ul>
-                  <button class="btn btn-lg" data-m="register" data-auth-jump>Start free</button>
-                </article>
-                <article class="price-card featured">
-                  <div class="price-kicker">Pro</div>
-                  <h3>$6<span>/month</span></h3>
-                  <p>For DJs, collectors, and label-followers who check for new music every week — and want the checking done for them.</p>
-                  <ul>
-                    <li>Unlimited artists and labels</li>
-                    <li>12-month lookback and label deep-dives</li>
-                    <li>Auto-sync on every visit</li>
-                    <li>Apple Music playlist export</li>
-                    <li>Unlimited purchase list</li>
-                  </ul>
-                  <button class="btn btn-primary btn-lg shimmer" data-m="register" data-auth-jump>Start free</button>
-                  <p style="margin-top:10px;font-size:12px;color:var(--text-3)">or $60/year — two months free</p>
-                </article>
-              </div>
-            </section>
-
             <section class="landing-section landing-faq" id="faq" aria-labelledby="faqTitle">
               <div>
                 <div class="eyebrow">FAQ</div>
@@ -245,10 +197,6 @@
                   <p>Streaming apps use algorithms to decide what to surface. Even if you follow an artist, their release might not reach you if it doesn&rsquo;t fit the platform&rsquo;s priorities that week. BandRaven shows you every release from every artist you add — the decision about what matters stays with you.</p>
                 </details>
                 <details>
-                  <summary>What does the free tier include?</summary>
-                  <p>A focused watchlist, a basic release feed, and basic notifications. Try the radar with a handful of artists and see whether it fits how you follow music before deciding whether to go Pro.</p>
-                </details>
-                <details>
                   <summary>What sources does BandRaven check?</summary>
                   <p>Apple Music for catalog matching and album embeds, Bandcamp for direct release links, and Discogs for catalog context. Connect Apple Music in Settings to get track previews and playlist sync.</p>
                 </details>
@@ -256,10 +204,10 @@
             </section>
 
             <section class="landing-final" aria-labelledby="finalTitle">
-              <div class="eyebrow">Your artists. Your labels. Every week.</div>
-              <h2 id="finalTitle">You chose the artists. The checking should be automatic.</h2>
-              <p>Add your watchlist, run a sync, and see what you&rsquo;ve missed. Takes about two minutes.</p>
-              <button class="btn btn-primary btn-lg shimmer" data-m="register" data-auth-jump>Start following</button>
+              <div class="eyebrow">Not taking sign-ups</div>
+              <h2 id="finalTitle">BandRaven is a personal project.</h2>
+              <p>Charging for it would have broken Bandcamp's and Apple Music's terms, so it is not for sale. The case study tells the whole story.</p>
+              <a class="btn btn-primary btn-lg shimmer" href="https://jedipiehut.com/#bandraven-case">Read the case study</a>
             </section>
           </main>
 
@@ -267,18 +215,13 @@
             <div class="landing-word"><b>band</b><i>Raven</i></div>
             <span>Music release tracking for people who&rsquo;d rather hear about things on their own terms.</span>
             <div class="landing-footer-legal">
-              <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+              <a href="/privacy" target="_blank" rel="noopener">Privacy</a>
               <span>&middot;</span>
-              <a href="/terms" target="_blank" rel="noopener">Terms of Service</a>
-              <span>&middot;</span>
-              <a href="#" onclick="brOpenCookieSettings();return false;">Cookie settings</a>
-              <span>&middot;</span>
-              <span>New Zealand</span>
+              <span>Berlin</span>
             </div>
           </footer>
         </div>`;
-      $$("#authScreen [data-m]").forEach(b => b.onclick = () => {
-        mode = b.dataset.m;
+      $$("#authScreen [data-m=login]").forEach(b => b.onclick = () => {
         requires2FA = false;
         pendingEmail = "";
         pendingPass = "";
@@ -386,70 +329,44 @@
       [fEmail, fPass].forEach(f => f.classList.remove("error"));
       const err = $("#authErr");
       const btn = document.querySelector("#authForm button[type=submit]");
-      var minLen = mode === "register" ? 8 : 1;
-      if (!email.includes("@") || pass.length < minLen) {
+      if (!email.includes("@") || !pass) {
         [fEmail, fPass].forEach(f => { f.classList.add("error", "flash"); setTimeout(() => f.classList.remove("flash"), 240); });
-        err.textContent = mode === "register" ? "Password must be at least 8 characters" : "Wrong email or password"; err.classList.add("show");
+        err.textContent = "Wrong email or password"; err.classList.add("show");
         const card = $("#authCard"); card.classList.add("shake"); setTimeout(() => card.classList.remove("shake"), 440);
         return;
-      }
-      if (mode === "register") {
-        var confirmVal = (document.getElementById("afConfirm") || {}).value || "";
-        if (pass !== confirmVal) {
-          err.textContent = "Passwords don't match"; err.classList.add("show");
-          const card2 = $("#authCard"); card2.classList.add("shake"); setTimeout(() => card2.classList.remove("shake"), 440);
-          return;
-        }
       }
       err.classList.remove("show");
       if (btn) { btn.disabled = true; btn.textContent = "…"; }
 
-      if (mode === "register") {
-        var username = email.split("@")[0].replace(/[^a-z0-9]/gi, "").slice(0, 20).toLowerCase() || "user";
-        window.API.register(email, username, pass, email.split("@")[0]).then(function(res) {
-          if (res.ok) {
-            BR.state.user = res.data.user; BR.toast("Welcome to BandRaven", "", "ok");
-            // A successful register is always a brand-new account, so onboard
-            // unconditionally. (Gating on the localStorage `onboarded` flag was
-            // browser-scoped and would wrongly skip a new signup in a browser
-            // where a previous account had already onboarded.) Existing users
-            // reach the app via login and never hit this path.
-            BR.showOnboarding();
-          }
-          else { showErr(err, res.data.error); }
-          if (btn) { btn.disabled = false; btn.textContent = authButtonText(); }
-        }).catch(function() { showErr(err, "Connection error"); if (btn) { btn.disabled = false; btn.textContent = authButtonText(); } });
-      } else {
-        var code = requires2FA ? (document.getElementById("afCode") || {}).value || "" : undefined;
-        if (requires2FA && !/^\d{6}$/.test(code || "")) {
-          err.textContent = "Enter a valid 6-digit code"; err.classList.add("show");
-          if (btn) { btn.disabled = false; btn.textContent = authButtonText(); }
-          return;
-        }
-        window.API.login(email, pass, code).then(function(res) {
-          const body = res.data || {};
-          if (res.ok && !body.requiresTwoFactor && (body.id || body.user)) {
-            requires2FA = false; pendingEmail = ""; pendingPass = "";
-            BR.state.user = body.user || body; BR.toast("Signed in", "", "ok"); BR.enterApp();
-          } else if (body.requiresTwoFactor) {
-            pendingEmail = email; pendingPass = pass; requires2FA = true;
-            draw();
-            // focus the code field
-            setTimeout(function() {
-              var c = document.getElementById("afCode"); if (c) c.focus();
-            }, 50);
-          } else {
-            // if we were in 2fa mode and got invalid code, keep the state so user can retry
-            if (requires2FA && /2fa|factor/i.test(body.error || "")) {
-              // keep requires
-            } else {
-              requires2FA = false; pendingEmail = ""; pendingPass = "";
-            }
-            showErr(err, body.error);
-          }
-          if (btn) { btn.disabled = false; btn.textContent = authButtonText(); }
-        }).catch(function() { showErr(err, "Connection error"); if (btn) { btn.disabled = false; btn.textContent = authButtonText(); } });
+      var code = requires2FA ? (document.getElementById("afCode") || {}).value || "" : undefined;
+      if (requires2FA && !/^\d{6}$/.test(code || "")) {
+        err.textContent = "Enter a valid 6-digit code"; err.classList.add("show");
+        if (btn) { btn.disabled = false; btn.textContent = authButtonText(); }
+        return;
       }
+      window.API.login(email, pass, code).then(function(res) {
+        const body = res.data || {};
+        if (res.ok && !body.requiresTwoFactor && (body.id || body.user)) {
+          requires2FA = false; pendingEmail = ""; pendingPass = "";
+          BR.state.user = body.user || body; BR.toast("Signed in", "", "ok"); BR.enterApp();
+        } else if (body.requiresTwoFactor) {
+          pendingEmail = email; pendingPass = pass; requires2FA = true;
+          draw();
+          // focus the code field
+          setTimeout(function() {
+            var c = document.getElementById("afCode"); if (c) c.focus();
+          }, 50);
+        } else {
+          // if we were in 2fa mode and got invalid code, keep the state so user can retry
+          if (requires2FA && /2fa|factor/i.test(body.error || "")) {
+            // keep requires
+          } else {
+            requires2FA = false; pendingEmail = ""; pendingPass = "";
+          }
+          showErr(err, body.error);
+        }
+        if (btn) { btn.disabled = false; btn.textContent = authButtonText(); }
+      }).catch(function() { showErr(err, "Connection error"); if (btn) { btn.disabled = false; btn.textContent = authButtonText(); } });
     }
     function showErr(el, msg) {
       el.textContent = (msg || "Login failed").replace(/_/g, " ");
@@ -515,8 +432,8 @@
     };
   }
 
-  /* ══ ONBOARDING — 4-step first-run wizard (new signups only) ═══════════════
-     Gated on the register path, so existing users (who log in) never see it.
+  /* ══ ONBOARDING — 4-step first-run wizard (preview only) ═══════════════════
+     Portfolio mode does not start onboarding during sign-in.
      Every step is skippable. Reuses the existing add-artist search + ingest and
      the release sync/progress endpoints. */
   BR.showOnboarding = function () {

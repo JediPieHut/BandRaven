@@ -8,14 +8,13 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const appSource = await readFile(resolve(root, "br/app.js"), "utf8");
 const authSource = await readFile(resolve(root, "br/auth.js"), "utf8");
 const settingsSource = await readFile(resolve(root, "br/settings.js"), "utf8");
+const htmlSource = await readFile(resolve(root, "BandRaven.html"), "utf8");
 
-test("Pro copy is honest founder-support framing with concrete plan gates", () => {
-  assert.ok(appSource.includes("built and run by one person"), "upgrade page leads with founder context");
-  assert.ok(appSource.includes("Support monthly"), "checkout button uses support language");
-  assert.ok(appSource.includes("Unlimited artists and labels") || appSource.includes("unlimited artists and labels"), "upgrade page names concrete gates");
-  assert.ok(appSource.includes("Lookback window"), "comparison table includes the lookback gate");
-  assert.equal(appSource.includes("fairer discovery"), false, "no platform-mission overpromise on upgrade page");
-  assert.ok(settingsSource.includes("one-person project"), "billing status thanks Pro users in founder terms");
+test("portfolio mode replaces checkout and pricing with a personal-project notice", () => {
+  assert.match(settingsSource, /BandRaven is a personal project, so there is nothing to pay for\. Every feature is switched on for existing accounts\./);
+  assert.doesNotMatch(appSource + settingsSource + authSource, /Go Pro|Support monthly|Support yearly|\$6|Start free|Start following|id="pricing"/);
+  assert.doesNotMatch(appSource, /pages\.upgrade|showUpgradeModal|billing_error|Subscribed!/);
+  assert.doesNotMatch(htmlSource + authSource + settingsSource, /gtag|googletagmanager|cookieBanner|brOpenCookieSettings/);
 });
 
 test("landing copy targets artists + labels, not broad music-lover positioning", () => {
@@ -24,8 +23,8 @@ test("landing copy targets artists + labels, not broad music-lover positioning",
   assert.ok(authSource.includes("Source links"), "proof points name source links");
   assert.equal(authSource.includes("for music lovers"), false, "no broad music-lover positioning");
   assert.equal(authSource.includes("fairer discovery platform"), false, "no platform-mission overpromise on landing");
-  assert.ok(authSource.includes("$60/year"), "yearly price is visible on the landing page");
-  assert.ok(authSource.includes("10 artists and 2 labels"), "free tier limits are stated honestly");
+  assert.match(authSource, /href="https:\/\/jedipiehut\.com\/#bandraven-case">Read the case study<\/a>/);
+  assert.match(authSource, /I built BandRaven as a DJ, to keep up with new music from the artists and labels I follow\. It is a personal project and I am not taking new sign-ups\. If you already have an account, you can still sign in here\./);
 });
 
 test("landing copy avoids banned hype vocabulary", () => {

@@ -1,3 +1,5 @@
+export const PORTFOLIO_MODE = true;
+
 export const PLANS = {
   free: {
     maxArtists: 10,
@@ -34,6 +36,7 @@ export const PLANS = {
 export type PlanKey = keyof typeof PLANS;
 
 export function getPlan(status: string) {
+  if (PORTFOLIO_MODE) return PLANS.pro;
   return PLANS[(status as PlanKey)] ?? PLANS.free;
 }
 

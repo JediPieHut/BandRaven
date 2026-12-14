@@ -223,8 +223,6 @@
     var weeklyBtn = node.querySelector("#weeklySync");
     var weeklyResult = node.querySelector("#weeklyResult");
     if (weeklyBtn) weeklyBtn.onclick = function() {
-      var sub = (state.user && state.user.subscriptionStatus) || (state._profile && state._profile.subscriptionStatus) || "free";
-      if (sub === "free") { BR.showUpgradeModal && BR.showUpgradeModal("apple"); return; }
       weeklyBtn.disabled = true;
       weeklyBtn.textContent = "Syncing…";
       weeklyResult.style.display = "none";
@@ -257,8 +255,6 @@
     if (customBtn) customBtn.onclick = function() {
       var ids = queuedReleaseIds();
       if (!ids.length) { BR.toast("No queued releases", "Add releases to your queue from the detail sheet first", ""); return; }
-      var sub = (state.user && state.user.subscriptionStatus) || (state._profile && state._profile.subscriptionStatus) || "free";
-      if (sub === "free") { BR.showUpgradeModal && BR.showUpgradeModal("apple"); return; }
       customBtn.disabled = true;
       customBtn.textContent = "Pushing…";
       customResult.style.display = "none";
@@ -352,7 +348,6 @@
             BR.persist();
             BR.renderRail();
             importResult.style.display = "";
-            if (limitHit) BR.showUpgradeModal && BR.showUpgradeModal("purchase");
             var msg = newItems + " new release" + (newItems === 1 ? "" : "s") + " added to your purchase list";
             if (res.matches.length > newItems) msg += " (" + (res.matches.length - newItems) + " skipped or already there)";
             importResult.innerHTML = '<span class="chip ok" style="margin-top:8px"><span class="dot"></span>' + esc(msg) + '</span>';

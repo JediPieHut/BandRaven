@@ -22,7 +22,7 @@ import { assertLaunchReady, corsOriginForRequest, getLaunchReadinessStatus } fro
 import { generateSecret, verifyTotp } from "./utils/twoFactor.js";
 import { getPasskeyRP } from "./utils/webauthn.js";
 import { getPlan, getPlanLimits } from "./utils/plans.js";
-import { stripe, PRICE_ID, YEARLY_PRICE_ID, WEBHOOK_SECRET, getOrCreateCustomer } from "./utils/stripe.js";
+import { stripe, WEBHOOK_SECRET } from "./utils/stripe.js";
 import { getReleaseMatchingMetrics } from "./services/releaseSearch.js";
 import { sql } from "drizzle-orm";
 import type { AuthenticatorTransportFuture, VerifiedRegistrationResponse } from "@simplewebauthn/server";
@@ -1283,65 +1283,10 @@ app.post("/auth/reset-password", async (c) => {
 
 // ── Stripe ───────────────────────────────────────────────────
 
-// POST /me/billing/checkout — create a Stripe Checkout session
-app.post("/me/billing/checkout", sessionMiddleware, async (c) => {
-  const checkoutUrl = new URL(c.req.url);
-  const wantsRedirect = checkoutUrl.searchParams.get("redirect") === "1";
-  const checkoutErrorUrl = (message: string) => `/app.html?billing_error=${encodeURIComponent(message)}`;
-  let checkoutPlan = checkoutUrl.searchParams.get("plan") === "yearly" ? "yearly" : "monthly";
-  const contentType = c.req.header("content-type") || "";
-  if (contentType.includes("application/json")) {
-    const body = await c.req.json().catch(() => ({})) as ApiRecord;
-    if (body.plan === "yearly") checkoutPlan = "yearly";
-    if (body.plan === "monthly") checkoutPlan = "monthly";
-  } else if (contentType.includes("application/x-www-form-urlencoded") || contentType.includes("multipart/form-data")) {
-    const body = await c.req.parseBody().catch(() => ({})) as ApiRecord;
-    if (body.plan === "yearly") checkoutPlan = "yearly";
-    if (body.plan === "monthly") checkoutPlan = "monthly";
-  }
-  const priceId = checkoutPlan === "yearly" ? YEARLY_PRICE_ID : PRICE_ID;
-  if (!stripe || !priceId) {
-    const message = checkoutPlan === "yearly" ? "Yearly payments not configured" : "Monthly payments not configured";
-    if (wantsRedirect) return c.redirect(checkoutErrorUrl(message));
-    return c.json({ error: message }, 503);
-  }
-  const user = c.var.user;
-  const userId = c.var.userId;
-  const { db } = await import("./db/index.js");
-  const { users } = await import("./db/schema.js");
-  const { eq } = await import("drizzle-orm");
-
-  try {
-    const customerId = await getOrCreateCustomer(userId, user.email, user.stripeCustomerId);
-    if (!user.stripeCustomerId) {
-      await db.update(users).set({ stripeCustomerId: customerId }).where(eq(users.id, userId));
-    }
-
-    const proto = process.env.NODE_ENV === "production" ? "https" : "http";
-    const host = process.env.PUBLIC_HOST || `localhost:${process.env.PORT || 3000}`;
-    const baseUrl = `${proto}://${host}`;
-
-    const session = await stripe.checkout.sessions.create({
-      customer: customerId,
-      mode: "subscription",
-      line_items: [{ price: priceId, quantity: 1 }],
-      success_url: `${baseUrl}/?subscribed=true`,
-      cancel_url: `${baseUrl}/?subscribed=cancelled`,
-      allow_promotion_codes: true,
-      metadata: { userId, plan: checkoutPlan },
-    });
-
-    if (session.url) {
-      if (wantsRedirect) return c.redirect(session.url);
-      return c.json({ url: session.url });
-    }
-    if (wantsRedirect) return c.redirect(checkoutErrorUrl("Stripe did not return a checkout URL"));
-    return c.json({ error: "Stripe did not return a checkout URL" }, 502);
-  } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : "Could not start checkout";
-    if (wantsRedirect) return c.redirect(checkoutErrorUrl(message));
-    return c.json({ error: message }, 500);
-  }
+// POST /me/billing/checkout — keep old form actions and API clients working without payments
+app.post("/me/billing/checkout", (c) => {
+  if (c.req.query("redirect") === "1") return c.redirect("/app.html");
+  return c.json({ error: "Checkout is switched off. BandRaven is a personal project." }, 410);
 });
 
 // POST /me/billing/portal — Stripe Customer Portal (manage / cancel)
@@ -1565,18 +1510,11 @@ function legalPage(title: string, body: string): string {
   a{color:#6366f1;text-decoration:none}
   a:hover{text-decoration:underline}
   .back{display:inline-block;margin-top:48px;font-size:12px;color:#52525b}
-  .lnav{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:40px;font-size:12px;color:#52525b}
-  .lnav a{color:#52525b}
-  .lnav a:hover{color:#a1a1aa}
 </style>
 </head>
 <body>
 <div class="wrap">
 <a class="brand" href="/"><span class="brand-word"><b>band</b><i>Raven</i></span></a>
-<div class="lnav">
-  <a href="/privacy">Privacy Policy</a>
-  <a href="/terms">Terms of Service</a>
-</div>
 ${body}
 <a class="back" href="/">← Back to BandRaven</a>
 </div>
@@ -1584,138 +1522,16 @@ ${body}
 </html>`;
 }
 
-// ── PRIVACY POLICY (NZ Privacy Act 2020) ────────────────────────────────────
-app.get("/privacy", (c) => c.html(legalPage("Privacy Policy", `
-<h1>Privacy Policy</h1>
-<div class="meta">Effective: June 2026 · Operated by Brooke Whatnall, sole trader, New Zealand</div>
-
-<p>BandRaven is a personal music release tracker built and operated by one person in New Zealand. This policy explains what information is collected, how it is used, and your rights under the New Zealand Privacy Act 2020.</p>
-
-<h2>Who we are</h2>
-<p>
-  Brooke Whatnall (sole trader)<br/>
-  New Zealand<br/>
-  Email: <a href="mailto:hello@bandraven.com">hello@bandraven.com</a>
-</p>
-
-<h2>What information we collect and why</h2>
-<ul>
-  <li><strong style="color:#e4e4e7">Account data</strong> — email address, username, display name, and a bcrypt-hashed password (your plaintext password is never stored). Collected to create and manage your account.</li>
-  <li><strong style="color:#e4e4e7">Profile photo</strong> — an optional avatar image you upload, stored in the database. Used to personalise your profile.</li>
-  <li><strong style="color:#e4e4e7">Library data</strong> — the artists, labels, releases, and purchase list items you add. This is the core data the service exists to manage.</li>
-  <li><strong style="color:#e4e4e7">Apple Music token</strong> — if you connect Apple Music, your Music User Token is stored encrypted using AES-256-GCM. Used only to make Apple Music API calls on your behalf.</li>
-  <li><strong style="color:#e4e4e7">Billing data</strong> — a Stripe customer ID and subscription ID. Your card details are held by Stripe under PCI-DSS compliance, never by BandRaven.</li>
-  <li><strong style="color:#e4e4e7">Session data</strong> — a session cookie, IP address, and browser user-agent. Used to keep you logged in and to display active sessions in Settings.</li>
-  <li><strong style="color:#e4e4e7">Email preferences</strong> — whether you have opted in to the weekly release digest. The digest is opt-in only and can be turned off at any time in Settings → Library.</li>
-</ul>
-<p>Your data is never sold, rented, or used for advertising. We collect only what is necessary to provide the service.</p>
-
-<h2>Cookies and analytics</h2>
-<p>BandRaven uses one strictly necessary cookie: <code style="color:#e4e4e7;font-size:12px">bg_session</code>. It is HttpOnly, SameSite=Lax, and Secure in production. It contains only a random session identifier — no personal information. It expires after 30 days or when you log out.</p>
-<p>We also use <strong style="color:#e4e4e7">Google Analytics</strong> to understand aggregate, anonymous usage (such as which pages are visited). Google Analytics sets its own cookies (for example <code style="color:#e4e4e7;font-size:12px">_ga</code>) to distinguish visitors, and we have enabled IP anonymisation so your full IP address is not stored by Google. We do not use analytics data to identify individuals or for advertising.</p>
-<p><strong style="color:#e4e4e7">Analytics only runs with your consent.</strong> On your first visit we show a cookie banner; Google Analytics is loaded only if you choose "Accept". If you decline, no analytics cookies are set. You can change your choice at any time using the <strong style="color:#e4e4e7">Cookie settings</strong> link in the footer or in Settings, by clearing this site's cookies, or with the <a href="https://tools.google.com/dlpage/gaoptout" target="_blank" rel="noopener">Google Analytics Opt-out Browser Add-on</a>. See <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's Privacy Policy</a>.</p>
-
-<h2>Third-party service providers</h2>
-<p>We share information with the following providers only to the extent needed to operate the service. Each is bound by their own privacy commitments:</p>
-<ul>
-  <li><strong style="color:#e4e4e7">Stripe, Inc.</strong> (USA) — payment processing. We pass your email and a customer reference. Card details never touch BandRaven's servers. <a href="https://stripe.com/privacy" target="_blank" rel="noopener">Stripe Privacy Policy</a>.</li>
-  <li><strong style="color:#e4e4e7">Resend, Inc.</strong> (USA) — transactional email delivery (password reset, email verification, weekly digest). Your email address is passed to Resend only to send these messages.</li>
-  <li><strong style="color:#e4e4e7">Apple Inc.</strong> (USA) — Apple Music API for catalog search and artist matching. Your encrypted Music User Token is used only for API requests on your behalf.</li>
-  <li><strong style="color:#e4e4e7">Google LLC</strong> (USA) — Google Analytics, used for anonymous, aggregate usage statistics with IP anonymisation enabled. See the Cookies and analytics section below.</li>
-  <li><strong style="color:#e4e4e7">Bandcamp / Discogs</strong> — public APIs used to find release information. No personal data is sent to these services.</li>
-</ul>
-<p>All providers are located outside New Zealand. We take reasonable steps to ensure they handle your information consistently with the NZ Privacy Act 2020 (IPP 12).</p>
-
-<h2>How long we keep your information</h2>
-<p>Your information is kept for as long as your account is active. When you delete your account from Settings → Danger Zone, all associated data — account record, library, sessions, purchase list, Apple Music token, and Stripe references — is permanently deleted immediately.</p>
-
-<h2>Your rights (NZ Privacy Act 2020)</h2>
-<ul>
-  <li><strong style="color:#e4e4e7">Access (IPP 6)</strong> — you can request a copy of the personal information we hold about you. You can also export your artist and label list from Settings → Library → Export library data at any time.</li>
-  <li><strong style="color:#e4e4e7">Correction (IPP 7)</strong> — you can update your email, username, display name, and password from Settings → Profile.</li>
-  <li><strong style="color:#e4e4e7">Deletion</strong> — you can wipe your library or delete your entire account from Settings → Danger Zone. Deletion takes effect immediately.</li>
-  <li><strong style="color:#e4e4e7">Complaints</strong> — if you believe we have breached the Privacy Act, contact us first. If you are not satisfied with our response, you may complain to the New Zealand Privacy Commissioner at <a href="https://www.privacy.org.nz" target="_blank" rel="noopener">privacy.org.nz</a>.</li>
-</ul>
-<p>To exercise any of these rights, contact <a href="mailto:hello@bandraven.com">hello@bandraven.com</a>.</p>
-
-<h2>Security</h2>
-<p>Passwords are hashed with bcrypt (cost factor 12). Apple Music tokens are encrypted with AES-256-GCM. Sessions are server-side and revocable from Settings → Security. All production traffic is served over HTTPS. We will notify affected users and the Privacy Commissioner of any serious privacy breach as required by the Privacy Act 2020.</p>
-
-<h2>Children</h2>
-<p>BandRaven is not directed at children under 16. If you believe a child has registered, contact us and we will delete the account promptly.</p>
-
-<h2>Changes to this policy</h2>
-<p>If this policy changes materially, we will update the effective date above. Continued use of the service after a change constitutes acceptance of the updated policy.</p>
-
-<h2>Contact</h2>
-<p><a href="mailto:hello@bandraven.com">hello@bandraven.com</a></p>
+// TODO(Brooke): Impressum, match jedipiehut.com decision
+app.get("/privacy", (c) => c.html(legalPage("Privacy", `
+<h1>Privacy</h1>
+<div class="meta">Updated: December 2026</div>
+<p>BandRaven is a personal project by Brooke Whatnall in Berlin. It runs on my own server and is not taking new sign-ups.</p>
+<p>If you already have an account, BandRaven stores your email address, a hashed password, your artists, labels and purchase list, your settings, and your sign-in sessions with the browser and IP address they came from. If you connect Apple Music or a Bandcamp email inbox, it also stores the access details for that, encrypted, plus the release details it reads from those emails. One cookie keeps you signed in. There is no analytics and no advertising, and nothing is sold.</p>
+<p>To get a copy of your data, email <a href="mailto:hello@bandraven.com">hello@bandraven.com</a>. You can delete your account yourself in Settings, and everything above goes with it.</p>
 `)));
 
-// ── TERMS OF SERVICE (NZ law) ────────────────────────────────────────────────
-app.get("/terms", (c) => c.html(legalPage("Terms of Service", `
-<h1>Terms of Service</h1>
-<div class="meta">Effective: June 2026 · Brooke Whatnall, sole trader, New Zealand</div>
-
-<p>By creating a BandRaven account or using the service, you agree to these terms. If you do not agree, do not use BandRaven.</p>
-
-<h2>The service</h2>
-<p>BandRaven is a personal music release tracker that aggregates new release information from Apple Music, Bandcamp, and Discogs into a single feed. It is operated by one person based in New Zealand. Release data is provided on a best-effort basis and depends on third-party APIs that may change or become unavailable.</p>
-
-<h2>Your account</h2>
-<ul>
-  <li>You must be at least 16 years old to create an account.</li>
-  <li>You are responsible for keeping your credentials secure. Do not share your account.</li>
-  <li>One account per person. Automated account creation is not permitted.</li>
-  <li>You are responsible for all activity that occurs under your account.</li>
-</ul>
-
-<h2>Acceptable use</h2>
-<p>You may use BandRaven for personal, non-commercial music tracking. You may not:</p>
-<ul>
-  <li>Scrape, copy, or redistribute release data at scale.</li>
-  <li>Attempt to access, tamper with, or reverse-engineer any part of the service.</li>
-  <li>Use automated scripts or bots to trigger syncs or other requests.</li>
-  <li>Attempt to access another user's data.</li>
-  <li>Use the service for any unlawful purpose.</li>
-</ul>
-
-<h2>Subscriptions and billing</h2>
-<ul>
-  <li>The free tier provides limited access as described on the pricing page.</li>
-  <li>BandRaven Pro is available as a monthly subscription ($6/month) or annual subscription ($60/year), billed via Stripe.</li>
-  <li>Prices are shown in your local currency at checkout where supported, at the equivalent of the listed price. Depending on your location, local taxes (such as GST or VAT) may apply and will be shown before you confirm.</li>
-  <li>You can cancel your subscription at any time. Access continues until the end of the current billing period. No partial refunds are issued for unused time in a period.</li>
-  <li>If prices change, you will be notified before your next renewal.</li>
-  <li>Discount codes are one-time-use and non-transferable.</li>
-</ul>
-
-<h2>Consumer Guarantees Act (New Zealand)</h2>
-<p>If you are a consumer within the meaning of the Consumer Guarantees Act 1993 (NZ), BandRaven supplies a service with reasonable care and skill. If you are acquiring the service for business purposes, the Consumer Guarantees Act and the Fair Trading Act 1986 guarantees are excluded to the maximum extent permitted by law.</p>
-
-<h2>Your data</h2>
-<p>You own your library data (artists, labels, purchase list). BandRaven makes no claim of ownership over it. You can export or delete it at any time from Settings. See the <a href="/privacy">Privacy Policy</a> for full details.</p>
-
-<h2>Intellectual property</h2>
-<p>The BandRaven name, logo, and software are owned by Brooke Whatnall. Release metadata (titles, artwork, dates) belongs to its respective rights holders; BandRaven surfaces it for personal reference only.</p>
-
-<h2>Availability</h2>
-<p>BandRaven is operated by a single developer on a best-effort basis. No uptime guarantee is given. Third-party data sources (Apple Music, Bandcamp, Discogs) may change their APIs, which could affect data accuracy or availability. We are not liable for any losses arising from service interruptions or data inaccuracies.</p>
-
-<h2>Limitation of liability</h2>
-<p>To the maximum extent permitted by New Zealand law, BandRaven and its operator are not liable for any indirect, incidental, or consequential loss or damage arising from your use of the service, including missed releases, incorrect data, or service downtime. Nothing in these terms limits liability for fraud or for death or personal injury caused by negligence.</p>
-
-<h2>Termination</h2>
-<p>You may delete your account at any time from Settings → Danger Zone. BandRaven may suspend or terminate accounts that violate these terms. If an account is terminated for a material violation, any active subscription will be cancelled without refund.</p>
-
-<h2>Governing law</h2>
-<p>These terms are governed by the laws of New Zealand. Any disputes will be subject to the non-exclusive jurisdiction of the New Zealand courts.</p>
-
-<h2>Changes</h2>
-<p>These terms may be updated. Material changes will be communicated by updating the effective date above. Continued use after a change constitutes acceptance.</p>
-
-<h2>Contact</h2>
-<p><a href="mailto:hello@bandraven.com">hello@bandraven.com</a></p>
-`)));
+app.get("/terms", (c) => c.redirect("/privacy", 301));
 
 const PORT = parseInt(process.env.PORT || "3000");
 

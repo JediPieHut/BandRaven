@@ -9,7 +9,7 @@
     ["library", "Library", IC.library],
     ["appearance", "Appearance", IC.eye],
     ["notifications", "Notifications", IC.bell],
-    ["billing", "Billing", IC.card],
+    ["billing", "Plan", IC.card],
     ["danger", "Danger zone", IC.x],
   ];
 
@@ -27,7 +27,6 @@
 
   var _status = null;
   var _sessions = null;
-  var _billing = null;
   var _passkeys = null;
   var _bcEmail = null;
   var OWNER_EMAIL = "brookewhatnall@icloud.com";
@@ -268,54 +267,8 @@
   }
 
   function billingSection() {
-    var status = (_billing && _billing.status) || (state._profile && state._profile.subscriptionStatus) || "free";
-    var appliedCode = (_billing && _billing.appliedCode) || (state._profile && state._profile.appliedDiscountCode) || null;
-    var isBeta = status === "beta";
-    var isPro = status === "pro";
-    var isFree = !isBeta && !isPro;
-
-    return '<div class="set-block"><h3>Billing</h3><p class="desc">Your subscription and access.</p>' +
-      '<div class="conn-card">' +
-        '<div class="conn-logo" style="background:var(--accent-soft);color:var(--accent)">' + IC.card + '</div>' +
-        '<div class="conn-meta">' +
-          '<div class="conn-name">' + (isBeta ? 'Beta Access — Free' : isPro ? 'BandRaven Pro' : 'Free tier') + '</div>' +
-          '<div class="conn-sub">' + (isBeta ? 'Full access during the beta. Thank you for testing!' : isPro ? 'Pro is active — thanks for keeping a one-person project running' : 'Support BandRaven and unlock full access') + '</div>' +
-        '</div>' +
-        (isPro
-          ? '<button class="btn btn-sm btn-ghost" id="manageSubBtn">Manage</button>'
-          : '<span class="chip ' + (isBeta ? "ok" : "") + '"><span class="dot"></span>' + (isBeta ? 'Beta' : 'Free') + '</span>') +
-      '</div>' +
-      (appliedCode ? '<div style="margin-top:10px;font-size:12px;color:var(--text-3)">Applied code: <span class="mono" style="color:var(--text)">' + esc(appliedCode) + '</span></div>' : '') +
-      (isFree
-        ? '<div style="margin-top:20px">' +
-            '<form id="settingsCheckoutForm" action="/me/billing/checkout?redirect=1" method="post" style="margin:0">' +
-              '<div style="display:flex;gap:10px;flex-wrap:wrap;max-width:520px">' +
-                '<button class="btn btn-primary" id="subscribeBtn" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:220px">Support monthly — $6</button>' +
-                '<button class="btn" id="subscribeYearlyBtn" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:220px">Support yearly — $60</button>' +
-              '</div>' +
-              '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Yearly saves $12, about 17%.</p>' +
-            '</form>' +
-            '<p style="margin:12px 0 0;font-size:12px;color:var(--text-3);max-width:560px">Pro keeps your own library unlimited — and keeps one person able to maintain the matching, the sources, and the radar you check every week.</p>' +
-            '<div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--line)">' +
-              '<div style="font-size:13px;font-weight:500;margin-bottom:8px">Have a discount code?</div>' +
-              '<div style="display:flex;gap:8px;max-width:320px">' +
-                '<input class="input" id="discountCodeInput" placeholder="Enter code" style="flex:1;text-transform:uppercase" />' +
-                '<button class="btn btn-sm btn-primary" id="redeemCodeBtn">Apply</button>' +
-              '</div>' +
-              '<div class="auth-err" id="codeErr" style="margin-top:8px;font-size:12px"></div>' +
-            '</div>' +
-          '</div>'
-        : (!appliedCode && isBeta
-          ? '<div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--line)">' +
-              '<div style="font-size:13px;font-weight:500;margin-bottom:8px">Have a discount code?</div>' +
-              '<div style="display:flex;gap:8px;max-width:320px">' +
-                '<input class="input" id="discountCodeInput" placeholder="Enter code" style="flex:1;text-transform:uppercase" />' +
-                '<button class="btn btn-sm btn-primary" id="redeemCodeBtn">Apply</button>' +
-              '</div>' +
-              '<div class="auth-err" id="codeErr" style="margin-top:8px;font-size:12px"></div>' +
-            '</div>'
-          : '')) +
-    '</div>';
+    return '<div class="set-block"><h3>Plan</h3>' +
+      '<p class="desc">BandRaven is a personal project, so there is nothing to pay for. Every feature is switched on for existing accounts.</p></div>';
   }
 
   function downloadLibraryExport(artists, labels) {
@@ -466,10 +419,8 @@
           '<div id="setContent">' + Object.keys(SECTIONS).map(function(k) { return '<div class="set-section ' + (k === active ? "active" : "") + '" data-sec="' + k + '">' + SECTIONS[k]() + '</div>'; }).join("") + '</div>' +
         '</div>' +
         '<div style="margin-top:40px;padding-top:20px;border-top:1px solid var(--line);font-size:12px;color:var(--text-4);display:flex;gap:16px;flex-wrap:wrap">' +
-          '<a href="/privacy" target="_blank" rel="noopener" style="color:var(--text-4);text-decoration:none">Privacy Policy</a>' +
-          '<a href="/terms" target="_blank" rel="noopener" style="color:var(--text-4);text-decoration:none">Terms of Service</a>' +
-          '<a href="#" onclick="brOpenCookieSettings();return false;" style="color:var(--text-4);text-decoration:none">Cookie settings</a>' +
-          '<span style="color:var(--text-4)">New Zealand</span>' +
+          '<a href="/privacy" target="_blank" rel="noopener" style="color:var(--text-4);text-decoration:none">Privacy</a>' +
+          '<span style="color:var(--text-4)">Berlin</span>' +
         '</div>' +
       '</div>';
     },
@@ -566,13 +517,6 @@
       // Load sessions
       loadSessions(node);
 
-      // Load billing
-      window.API.getBilling().then(function(b) {
-        _billing = b;
-        var sec = node.querySelector('.set-section[data-sec="billing"]');
-        if (sec) { sec.innerHTML = billingSection(); bindBilling(node); }
-      }).catch(function() {});
-
       // Load profile
       window.API.getProfile().then(function(p) {
         state._profile = p;
@@ -583,7 +527,6 @@
       bindAppleDisco(node);
       bindBandcampEmail(node);
       bindSecurity(node);
-      bindBilling(node);
       bindProfile(node);
       bindLibraryExport(node);
 
@@ -980,51 +923,6 @@
     });
     var refreshBtn = node.querySelector("#sessionsRefresh");
     if (refreshBtn) refreshBtn.onclick = function() { loadSessions(node); };
-  }
-
-  function bindBilling(node) {
-    var subBtn = node.querySelector("#subscribeBtn");
-    var checkoutForm = node.querySelector("#settingsCheckoutForm");
-    if (checkoutForm) checkoutForm.onsubmit = function(e) {
-      e.preventDefault();
-      if (BR.startCheckout) BR.startCheckout(e.submitter || subBtn);
-    };
-
-    var portalBtn = node.querySelector("#manageSubBtn");
-    if (portalBtn) portalBtn.onclick = function() {
-      portalBtn.disabled = true; portalBtn.textContent = "Loading…";
-      window.API.openPortal().then(function(res) {
-        if (res.url) { window.location.href = res.url; }
-        else { BR.toast("Error", res.error || "Could not open portal", "err"); portalBtn.disabled = false; portalBtn.textContent = "Manage"; }
-      }).catch(function() { BR.toast("Error", "Could not open portal", "err"); portalBtn.disabled = false; portalBtn.textContent = "Manage"; });
-    };
-
-    var inp = node.querySelector("#discountCodeInput");
-    var btn = node.querySelector("#redeemCodeBtn");
-    var errEl = node.querySelector("#codeErr");
-    if (!btn || !inp) return;
-    btn.onclick = function() {
-      var code = inp.value.trim().toUpperCase();
-      if (!code) { if (errEl) { errEl.textContent = "Enter a code"; errEl.classList.add("show"); } return; }
-      btn.disabled = true; btn.textContent = "Applying…";
-      if (errEl) errEl.classList.remove("show");
-      window.API.redeemCode(code).then(function(res) {
-        if (res.ok) {
-          _billing = { status: res.status, appliedCode: code };
-          if (state._profile) { state._profile.subscriptionStatus = res.status; state._profile.appliedDiscountCode = code; }
-          var sec = node.querySelector('.set-section[data-sec="billing"]');
-          if (sec) { sec.innerHTML = billingSection(); bindBilling(node); }
-          BR.toast("Code applied!", res.description || (res.percentOff >= 100 ? "Beta access activated — enjoy!" : res.percentOff + "% off applied"), "ok");
-        } else {
-          if (errEl) { errEl.textContent = res.error || "Invalid code"; errEl.classList.add("show"); }
-          btn.disabled = false; btn.textContent = "Apply";
-        }
-      }).catch(function() {
-        if (errEl) { errEl.textContent = "Something went wrong"; errEl.classList.add("show"); }
-        btn.disabled = false; btn.textContent = "Apply";
-      });
-    };
-    inp.onkeydown = function(e) { if (e.key === "Enter") btn.click(); };
   }
 
   function bindProfile(node) {

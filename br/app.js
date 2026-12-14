@@ -41,45 +41,6 @@ window.BR = (function () {
 
   const pages = {}; // filled by page modules
 
-  // Upgrade page (Go Pro) — dedicated route, shown in rail only for free users
-  pages.upgrade = {
-    render: function() {
-      return '<div class="wrap">' +
-        '<div class="page-head"><div><p class="eyebrow">Support the scene</p><h1>Go <i>Pro</i></h1></div></div>' +
-        '<div class="card" style="padding:20px;max-width:720px">' +
-          '<p style="margin:0 0 10px">BandRaven is built and run by one person. Pro removes every limit on your own radar: unlimited artists and labels, the full 12-month window, label deep-dives, auto-sync, and Apple Music playlist export.</p>' +
-          '<p style="margin:0 0 14px;color:var(--text-3)">It also pays for the unglamorous work — better matching, more sources, and the maintenance that keeps a one-person service reliable. No ads, no investors, no pay-to-play.</p>' +
-          '<table style="width:100%;margin:12px 0 16px;font-size:13px;border-collapse:collapse">' +
-            '<tr style="border-bottom:1px solid var(--line)"><th style="text-align:left;padding:4px 6px"></th><th style="padding:4px 6px;text-align:center">Free</th><th style="padding:4px 6px;text-align:center;color:var(--accent)">Pro</th></tr>' +
-            '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Artists tracked</td><td style="padding:4px 6px;text-align:center">10</td><td style="padding:4px 6px;text-align:center">Unlimited</td></tr>' +
-            '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Labels tracked</td><td style="padding:4px 6px;text-align:center">2</td><td style="padding:4px 6px;text-align:center">Unlimited</td></tr>' +
-            '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Purchase list items</td><td style="padding:4px 6px;text-align:center">10</td><td style="padding:4px 6px;text-align:center">Unlimited</td></tr>' +
-            '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Releases shown</td><td style="padding:4px 6px;text-align:center">25 latest</td><td style="padding:4px 6px;text-align:center">Everything</td></tr>' +
-            '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Lookback window</td><td style="padding:4px 6px;text-align:center">3 months</td><td style="padding:4px 6px;text-align:center">12 months</td></tr>' +
-            '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Auto-sync</td><td style="padding:4px 6px;text-align:center">—</td><td style="padding:4px 6px;text-align:center">✓</td></tr>' +
-            '<tr style="border-bottom:1px solid var(--line)"><td style="padding:4px 6px">Apple Music playlist writes</td><td style="padding:4px 6px;text-align:center">—</td><td style="padding:4px 6px;text-align:center">✓</td></tr>' +
-          '</table>' +
-          '<form id="upgradeCheckoutForm" action="/me/billing/checkout?redirect=1" method="post" style="margin:0">' +
-            '<div style="display:flex;gap:10px;flex-wrap:wrap;max-width:520px">' +
-              '<button class="btn btn-primary btn-lg" id="upgradeCta" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:220px">Support monthly — $6</button>' +
-              '<button class="btn btn-lg" id="upgradeYearlyCta" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:220px">Support yearly — $60</button>' +
-            '</div>' +
-            '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Yearly saves $12, about 17%.</p>' +
-          '</form>' +
-          '<p style="margin-top:16px;font-size:12px;color:var(--text-3)">If BandRaven has become part of your weekly check, Pro is what keeps it running — for you and for the DJs, collectors, and label-followers it was built for.</p>' +
-        '</div>' +
-      '</div>';
-    },
-    init: function(node) {
-      var cta = node.querySelector("#upgradeCta");
-      var form = node.querySelector("#upgradeCheckoutForm");
-      if (form) form.onsubmit = function(e) {
-        e.preventDefault();
-        if (BR.startCheckout) BR.startCheckout(e.submitter || cta);
-      };
-    }
-  };
-
   /* ── marks ─────────────────────────────────── */
   const vinylSVG = `
     <svg class="vinyl" viewBox="0 0 64 64" fill="none" aria-hidden="true">
@@ -110,13 +71,7 @@ window.BR = (function () {
     { id: "settings", label: "Settings", icon: IC.settings, count: () => null },
   ];
   function getNavItems() {
-    const items = BASE_NAV.filter(n => !n.ownerOnly || isFeatureOwner());
-    const sub = (state.user && state.user.subscriptionStatus) || "free";
-    if (sub === "free") {
-      // insert before settings
-      items.splice(5, 0, { id: "upgrade", label: "Go Pro", icon: IC.card, count: () => null, upgrade: true });
-    }
-    return items;
+    return BASE_NAV.filter(n => !n.ownerOnly || isFeatureOwner());
   }
   function renderRail() {
     var mk = $("#railMark");
@@ -124,8 +79,8 @@ window.BR = (function () {
 
     $("#railNav").innerHTML = getNavItems().map(n => {
       const c = n.count ? n.count() : null;
-      const cls = `rail-item ${state.route === n.id ? "active" : ""}${n.upgrade ? " upgrade" : ""}`;
-      const labelHtml = n.upgrade ? `<span class="rail-label" style="color:var(--accent);font-weight:500">${n.label}</span>` : `<span class="rail-label">${n.label}</span>`;
+      const cls = `rail-item ${state.route === n.id ? "active" : ""}`;
+      const labelHtml = `<span class="rail-label">${n.label}</span>`;
       return `<div class="${cls}" data-route="${n.id}">
         ${n.icon}${labelHtml}${c ? `<span class="rail-count">${c}</span>` : ""}</div>`;
     }).join("");
@@ -160,7 +115,7 @@ window.BR = (function () {
 
     // mobile tabbar
     $("#tabbar").innerHTML = getNavItems().map(n =>
-      `<a data-route="${n.id}" class="${state.route === n.id ? "active" : ""}${n.upgrade ? " upgrade" : ""}">${n.icon}<span ${n.upgrade ? 'style="color:var(--accent)"' : ""}>${n.label}</span></a>`).join("");
+      `<a data-route="${n.id}" class="${state.route === n.id ? "active" : ""}">${n.icon}<span>${n.label}</span></a>`).join("");
     $$("#tabbar a").forEach(a => a.onclick = e => { e.preventDefault(); goTo(a.dataset.route); });
   }
 
@@ -539,15 +494,14 @@ window.BR = (function () {
     goTo("releases");
   }
 
-  // Auto-sync is a Pro/beta feature: when enabled, scan for new releases on app
+  // When enabled, scan for new releases on app
   // entry, throttled to at most once every 12 hours so we don't hammer the
   // upstream music APIs on every page load.
   function maybeAutoSync() {
     if (!window.API || !window.API.startReleaseSync || !state.user) return;
     maybeAutoSyncBandcampEmail();
-    var plan = state.user.subscriptionStatus || "free";
-    if (plan !== "pro" && plan !== "beta") return;
-    window.API.getPreferences().then(function(prefs) {
+    Promise.all([window.API.getBilling(), window.API.getPreferences()]).then(function([billing, prefs]) {
+      if (!billing?.plan?.autoSync) return;
       if (prefs && prefs.autosync === false) return; // user turned it off
       var KEY = "br_autosync_at";
       var last = parseInt(localStorage.getItem(KEY) || "0", 10) || 0;
@@ -675,34 +629,11 @@ window.BR = (function () {
         if (res.ok && res.data.user) {
           state.user = res.data.user;
           enterApp();
-          // Handle post-Stripe-checkout redirect
+          // Handle admin and email verification redirects
           var params = new URLSearchParams(location.search);
           if (params.get("admin") === "1" && String(state.user.email || "").toLowerCase() === "brookewhatnall@icloud.com") {
             history.replaceState({}, "", "/app.html");
             setTimeout(function() { BR.goTo("admin"); }, 100);
-          } else if (params.get("subscribed") === "true") {
-            history.replaceState({}, "", "/");
-            // Refresh full account state so rail hides Go Pro, billing updates, etc.
-            var refresh = (window.API.getProfile ? window.API.getProfile() : Promise.resolve(null));
-            refresh.then(function(prof) {
-              if (prof) {
-                state._profile = prof;
-                if (state.user) state.user.subscriptionStatus = prof.subscriptionStatus || "pro";
-              }
-              BR.renderRail && BR.renderRail();
-              BR.toast("Subscribed!", "Thank you for supporting BandRaven and the independent release radar.", "ok");
-              BR.goTo("releases");
-            }).catch(function() {
-              BR.renderRail && BR.renderRail();
-              BR.toast("Subscribed!", "Welcome to BandRaven Pro.", "ok");
-              BR.goTo("releases");
-            });
-          } else if (params.get("subscribed") === "cancelled") {
-            history.replaceState({}, "", "/");
-          } else if (params.get("billing_error")) {
-            var billingError = params.get("billing_error") || "Could not start checkout";
-            history.replaceState({}, "", "/app.html");
-            BR.toast("Checkout unavailable", billingError, "err");
           } else if (params.get("verify") === "ok") {
             history.replaceState({}, "", "/app.html");
             state.user.emailVerified = true;
@@ -774,85 +705,10 @@ window.BR = (function () {
     function unmark(b) { b.style.background = "var(--surface)"; b.style.color = "var(--text-2)"; b.style.borderColor = "var(--line-2)"; }
   }
 
-  /* ── shared checkout + upgrade modal (contextual for limits) ───────────── */
-  function checkoutPlanFromButton(button) {
-    if (!button) return "monthly";
-    var plan = button.getAttribute("data-plan") || button.value || "";
-    if (!plan && button.form) {
-      var input = button.form.querySelector('input[name="plan"]');
-      if (input) plan = input.value;
-    }
-    return plan === "yearly" ? "yearly" : "monthly";
-  }
-
-  function startCheckout(button) {
-    if (!window.API || !window.API.startCheckout) return Promise.reject(new Error("checkout unavailable"));
-    var originalText = button ? button.textContent : "";
-    var plan = checkoutPlanFromButton(button);
-    if (button) {
-      button.disabled = true;
-      button.textContent = "Opening checkout...";
-    }
-    function resetButton() {
-      if (!button) return;
-      button.disabled = false;
-      button.textContent = originalText || "Support monthly — $6";
-    }
-    return window.API.startCheckout(plan).then(function(res) {
-      if (res && res.url) {
-        window.location.href = res.url;
-        return res;
-      }
-      resetButton();
-      BR.toast("Checkout unavailable", (res && res.error) || "Could not start checkout", "err");
-      return res;
-    }).catch(function(err) {
-      resetButton();
-      BR.toast("Checkout unavailable", (err && err.message) || "Could not start checkout", "err");
-      return { ok: false, error: (err && err.message) || "Could not start checkout" };
-    });
-  }
-
-  function showUpgradeModal(context) {
-    context = context || "default";
-    var messages = {
-      artist: { t: "Artist limit reached", m: "Free accounts track up to 10 artists. Pro removes the cap so your whole watchlist fits on one radar." },
-      label: { t: "Label limit reached", m: "Free accounts track up to 2 labels. Pro unlocks unlimited label tracking and label deep-dives." },
-      purchase: { t: "Purchase list full", m: "Free accounts keep up to 10 purchase items. Pro removes the cap so your record bag never has to drop anything." },
-      releases: { t: "Feed truncated", m: "Free shows the 25 most recent releases over 3 months. Pro opens the complete feed with a 12-month window." },
-      apple: { t: "Pro feature", m: "Apple Music playlist export is a Pro feature because deeper integrations take real development time to keep solid." },
-      default: { t: "Go Pro", m: "Unlimited artists and labels, a 12-month window, auto-sync, and Apple Music playlist export — from one person building tools for people who follow music seriously." }
-    };
-    var msg = messages[context] || messages.default;
-    var html = '<div class="sheet-head"><h2>' + esc(msg.t) + '</h2><button class="sheet-close" onclick="BR.closeSheet()">×</button></div>' +
-      '<div class="sheet-body">' +
-        '<p style="margin:0 0 12px">' + esc(msg.m) + '</p>' +
-        '<form id="upgradeSheetCheckoutForm" action="/me/billing/checkout?redirect=1" method="post" style="margin:12px 0">' +
-          '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-            '<button class="btn btn-primary" id="upCta" type="submit" name="plan" value="monthly" data-plan="monthly" style="flex:1;min-width:150px">Support monthly — $6</button>' +
-            '<button class="btn" id="upYearlyCta" type="submit" name="plan" value="yearly" data-plan="yearly" style="flex:1;min-width:150px">Support yearly — $60</button>' +
-          '</div>' +
-          '<p class="mono" style="margin:8px 0 0;font-size:11px;color:var(--accent)">Save about 17% yearly.</p>' +
-        '</form>' +
-        '<p style="font-size:12px;color:var(--text-3)">Or <a href="#" id="upToPage">view full comparison</a>. Pro directly supports the one person who builds and runs BandRaven.</p>' +
-      '</div>';
-    BR.openSheet(html);
-    setTimeout(function() {
-      var c = document.getElementById("upCta");
-      var f = document.getElementById("upgradeSheetCheckoutForm");
-      if (f) f.onsubmit = function(e) {
-        e.preventDefault();
-        if (BR.startCheckout) BR.startCheckout(e.submitter || c);
-      };
-      var l = document.getElementById("upToPage");
-      if (l) l.onclick = function(e) { e.preventDefault(); BR.closeSheet(); BR.goTo("upgrade"); };
-    }, 10);
-  }
-
   return {
     state, pages, NAV: BASE_NAV, getNavItems: getNavItems, boot, goTo, toast, openSheet, closeSheet, countUp, enterApp,
     persist, persistSettings, setAccent, prefersReduced, esc, $, $$, IC, DATA, vinylSVG, ravenMark, renderRail, player,
-    startCheckout: startCheckout, showUpgradeModal: showUpgradeModal, loadPurchaseList: loadPurchaseList,
+    loadPurchaseList: loadPurchaseList,
     isFeatureOwner: isFeatureOwner,
   };
 })();
