@@ -1528,7 +1528,7 @@ app.get("/privacy", (c) => c.html(legalPage("Privacy", `
 <div class="meta">Updated: December 2026</div>
 <p>BandRaven is a personal project by Brooke Whatnall in Berlin. It runs on my own server and is not taking new sign-ups.</p>
 <p>If you already have an account, BandRaven stores your email address, a hashed password, your artists, labels and purchase list, your settings, and your sign-in sessions with the browser and IP address they came from. If you connect Apple Music or a Bandcamp email inbox, it also stores the access details for that, encrypted, plus the release details it reads from those emails. One cookie keeps you signed in. There is no analytics and no advertising, and nothing is sold.</p>
-<p>To get a copy of your data, email <a href="mailto:hello@bandraven.com">hello@bandraven.com</a>. You can delete your account yourself in Settings, and everything above goes with it.</p>
+<p>To get a copy of your data, email <a href="mailto:info@brookewhatnall.com">info@brookewhatnall.com</a>. You can delete your account yourself in Settings, and everything above goes with it.</p>
 `)));
 
 app.get("/terms", (c) => c.redirect("/privacy", 301));

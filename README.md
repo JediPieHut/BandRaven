@@ -1,14 +1,22 @@
 # BandRaven
 
+> **bandraven.com runs this `portfolio-mode` branch.** It is the June 2026 build with sign-ups, checkout and analytics switched off. It is not the same code as `main`.
+
 BandRaven is a music release tracker for DJs and collectors. It follows the artists
 and labels you care about, aggregates new and upcoming releases from **Apple Music**,
-**Discogs**, and **Bandcamp**, and surfaces them in one library so nothing slips past
-you. It ships with a weekly email digest, Stripe-powered Pro billing, and an
-installable PWA front end so it works like an app on phone and desktop.
+**Discogs**, and **Bandcamp**, and surfaces them in one library. It has a weekly email
+digest and an installable PWA front end. The Stripe Pro billing is still in the code,
+but it is switched off on this branch.
 
-This is the codebase behind the hosted service at
-[www.bandraven.com](https://www.bandraven.com). It is open source (MIT) — you're free
-to self-host your own instance.
+This is the code behind [bandraven.com](https://bandraven.com), which is now a personal
+project and not taking sign-ups. It is open source (MIT), so you are free to self-host
+your own instance. [Read the case study](https://jedipiehut.com/#bandraven-case).
+
+I built BandRaven with Claude and Cursor, which is why they show up as contributors. I worked out what was needed, gave the agents the build framework, and tried each build iteration in my daily digging for new tunes.
+
+If I did it again, I would check the terms first. Charging for BandRaven would have broken Bandcamp's and Apple Music's terms, and it was a good lesson in checking the terms and conditions of companies you use data from.
+
+BandRaven built my Apple Music playlist every week until the server move broke the Apple Music link.
 
 ## Tech stack
 
