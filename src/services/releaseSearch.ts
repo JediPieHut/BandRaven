@@ -342,6 +342,36 @@ function appleAttrs(album: ApiRecord): ApiRecord {
   return rec(album.attributes);
 }
 
+function artistCreditKey(name: string): string {
+  return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function artistCreditMatches(artistName: string, credit: string): boolean {
+  const key = artistCreditKey(artistName);
+  return key !== "" && key === artistCreditKey(credit);
+}
+
+function appleAlbumArtists(album: ApiRecord): ApiRecord[] {
+  return arr(rec(rec(album.relationships).artists).data);
+}
+
+function appleAlbumArtistIds(album: ApiRecord): string[] {
+  return appleAlbumArtists(album).map(a => str(a.id)).filter(Boolean);
+}
+
+function artistMatchesFeatureCredit(artistName: string, credit: string): boolean {
+  // Only split explicit feature credits, not literal group names such as Earth, Wind & Fire.
+  const feature = credit.trim().match(/^(.+?)\s+(?:\(\s*)?(?:feat\.?|featuring|ft\.?)\s+(.+?)\)?$/i);
+  return Boolean(feature && feature.slice(1).some(name => artistCreditMatches(artistName, name)));
+}
+
+function appleArtistCreditScore(album: ApiRecord, artistName: string): number {
+  const credit = str(appleAttrs(album).artistName);
+  if (artistCreditMatches(artistName, credit)) return 3;
+  if (appleAlbumArtists(album).some(a => artistCreditMatches(artistName, str(rec(a.attributes).name)))) return 2;
+  return artistMatchesFeatureCredit(artistName, credit) ? 2 : 0;
+}
+
 function appleArtworkUrl(attrs: ApiRecord, size = "600"): string | null {
   const url = str(rec(attrs.artwork).url);
   return url ? url.replace("{w}", size).replace("{h}", size) : null;
@@ -388,7 +418,7 @@ async function fetchAppleAlbumsByArtistId(artistId: string, artistName: string, 
   for (const sf of storefronts) {
     try {
       const res = await fetch(
-        `${APPLE_API}/v1/catalog/${sf}/artists/${artistId}/albums?limit=25`,
+        `${APPLE_API}/v1/catalog/${sf}/artists/${encodeURIComponent(artistId)}/albums?include%5Balbums%5D=artists&limit=25`,
         { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) }
       );
       if (!res.ok) continue;
@@ -399,6 +429,9 @@ async function fetchAppleAlbumsByArtistId(artistId: string, artistName: string, 
         .filter((a) => {
           const attrs = appleAttrs(a);
           if (bool(attrs.isCompilation)) return false;
+          const ids = appleAlbumArtistIds(a);
+          // The artist-scoped endpoint supports a name fallback only when no IDs are supplied.
+          if (ids.length ? !ids.includes(artistId) : !appleArtistCreditScore(a, artistName)) return false;
           const rd = str(attrs.releaseDate) ? new Date(str(attrs.releaseDate)) : null;
           return rd && rd >= cutoff && rd <= todayDate();
         })
@@ -424,7 +457,7 @@ export async function searchAppleReleases(artistName: string, artistId?: string 
   for (const sf of storefronts) {
     try {
       const res = await fetch(
-        `${APPLE_API}/v1/catalog/${sf}/search?term=${encodeURIComponent(artistName)}&types=albums&limit=10`,
+        `${APPLE_API}/v1/catalog/${sf}/search?term=${encodeURIComponent(artistName)}&types=albums&include%5Balbums%5D=artists&limit=10`,
         { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) }
       );
       if (!res.ok) continue;
@@ -434,6 +467,7 @@ export async function searchAppleReleases(artistName: string, artistId?: string 
       const results: ReleaseResult[] = albumList
         .filter((a) => {
           const attrs = appleAttrs(a);
+          if (!appleArtistCreditScore(a, artistName)) return false;
           if (!str(attrs.releaseDate)) return false;
           const rd = new Date(str(attrs.releaseDate));
           return rd >= cutoff && rd <= todayDate();
@@ -449,7 +483,12 @@ export async function searchAppleReleases(artistName: string, artistId?: string 
 export async function findAppleReleaseMatch(
   artistName: string,
   title: string,
-  opts: { labelName?: string | null; releaseDate?: string | null } = {}
+  opts: {
+    appleArtistId?: string | null;
+    requireArtistCredit?: boolean;
+    labelName?: string | null;
+    releaseDate?: string | null;
+  } = {}
 ): Promise<ReleaseResult | null> {
   const token = await getAppleDevToken();
   if (!token || !title.trim()) {
@@ -457,7 +496,6 @@ export async function findAppleReleaseMatch(
     return null;
   }
 
-  const artistNorm = norm(artistName || "");
   const labelNorm = norm(opts.labelName || "");
   const date = (opts.releaseDate || "").slice(0, 10);
   const storefronts = appleStorefronts();
@@ -475,7 +513,7 @@ export async function findAppleReleaseMatch(
     for (const query of dedupedQueries) {
       try {
         const res = await fetch(
-          `${APPLE_API}/v1/catalog/${sf}/search?term=${encodeURIComponent(query)}&types=albums&limit=15`,
+          `${APPLE_API}/v1/catalog/${sf}/search?term=${encodeURIComponent(query)}&types=albums&include%5Balbums%5D=artists&limit=15`,
           { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) }
         );
         if (!res.ok) continue;
@@ -486,14 +524,16 @@ export async function findAppleReleaseMatch(
           const catalogId = str(a.id);
           if (!catalogId || seen.has(catalogId)) continue;
           if (!appleTitleMatches(title, str(attrs.name))) continue;
+          const creditScore = appleArtistCreditScore(a, artistName);
+          if (opts.requireArtistCredit && !creditScore) continue;
+          let score = opts.appleArtistId ? (appleAlbumArtistIds(a).includes(opts.appleArtistId) ? 3 : 0) : creditScore;
+          if (!score) continue;
           seen.add(catalogId);
 
           const appleArtist = str(attrs.artistName);
           const appleLabel = str(attrs.recordLabel);
           const appleDate = str(attrs.releaseDate).slice(0, 10);
-          let score = 0;
-          if (artistNorm && norm(appleArtist) === artistNorm) score += 3;
-          else if (artistName && nameMatchesLoose(artistName, appleArtist)) score += 2;
+
           if (labelNorm && norm(appleLabel) === labelNorm) score += 2;
           else if (opts.labelName && nameMatchesLoose(opts.labelName, appleLabel)) score += 1;
           else if (labelNorm && appleLabel) score -= 2;
@@ -509,14 +549,7 @@ export async function findAppleReleaseMatch(
 
   candidates.sort((a, b) => b.score - a.score);
   const best = candidates[0];
-  if (!best) {
-    recordSingleLookup(null);
-    return null;
-  }
-
-  const hasIdentityMatch = best.score >= 2;
-  const isOnlyExactTitleWithDate = candidates.length === 1 && best.score >= 1;
-  const result = hasIdentityMatch || isOnlyExactTitleWithDate ? best.result : null;
+  const result = best && best.score >= (candidates.length === 1 ? 1 : 2) ? best.result : null;
   recordSingleLookup(result);
   return result;
 }
@@ -957,9 +990,12 @@ export async function findBandcampRelease(
   try {
     const disc = await fetchBandcampBandDiscography(artistName);
     if (disc) {
-      const match = disc.items.find((item) =>
-        item.item_id && item.title && titleMatchesLoose(title, str(item.title))
-      );
+      const match = disc.items.find((item) => {
+        const credit = str(item.artist_name);
+        return item.item_id && item.title && titleMatchesLoose(title, str(item.title))
+          && (!credit || artistCreditMatches(artistName, credit) || bandcampNameMatches(artistName, credit)
+            || artistMatchesFeatureCredit(artistName, credit));
+      });
       if (match) {
         const itemType = str(match.item_type) === "track" ? "track" : "album";
         const itemBandId = Number(match.band_id) || 0;
@@ -1531,6 +1567,9 @@ export async function searchAllReleases(
 
   await mapLimit(bandcamp.filter((r) => !r.deepLinks.apple_music), 2, async (r) => {
     const found = await findAppleReleaseMatch(r.artistName || artistName, r.title, {
+      appleArtistId: opts.appleArtistId,
+      // The watchlist ID does not prove a separate Bandcamp artist's credit.
+      requireArtistCredit: Boolean(r.artistName && !artistCreditMatches(artistName, r.artistName)),
       labelName: r.label,
       releaseDate: isYearFallbackDate(r.releaseDate) ? null : r.releaseDate,
     }).catch(() => null);
@@ -1549,7 +1588,7 @@ export async function searchAllReleases(
   const seen = new Map<string, ReleaseResult>();
 
   for (const r of [...apple, ...discogs, ...bandcamp]) {
-    const key = norm(r.artistName) + "|" + preferredReleaseTitleKey(r.title);
+    const key = JSON.stringify([artistCreditKey(r.artistName), preferredReleaseTitleKey(r.title)]);
     const existing = seen.get(key);
     if (existing) {
       // Merge links and prefer richer data
@@ -1577,13 +1616,11 @@ export async function searchAllReleases(
     }
   }
 
-  // Secondary dedup by title only — catches cross-source duplicates where
-  // Bandcamp's `item.artist_name` differs from the watchlist name (e.g. a
-  // release by Pablo Wesler on Truncate's artist/label page).  Within a single
-  // artist context, matching titles are safely treated as the same release.
+  // Preserve title-only dedup for non-Apple rows. Across different credits,
+  // merge an Apple link only when both rows independently have that link.
   const byTitle = new Map<string, ReleaseResult>();
   for (const r of seen.values()) {
-    const tKey = preferredReleaseTitleKey(r.title);
+    const tKey = JSON.stringify([preferredReleaseTitleKey(r.title), r.deepLinks.apple_music || ""]);
     const existing = byTitle.get(tKey);
     if (existing) {
       const srcRank = (s: string) => s === "discogs" ? 2 : s === "apple_music" ? 1 : 0;
