@@ -118,7 +118,7 @@ test('matcher claims stranded rows conditionally and resets a failed completion 
 
 test('manual Apple correction locks the new slugless identity and normalizes a rename atomically', async (t) => {
   noNetwork(t);
-  const artist = { id: 'a1', name: 'Old', normalizedName: 'old', matchStatus: 'matching', matchedProvider: 'apple_music', matchedProviderId: '10', matchedLinks: { apple_music: 'https://music.apple.com/us/artist/old/10' }, matchedArtwork: 'old-art' };
+  const artist = { id: 'a1', name: 'Old', normalizedName: 'old', matchStatus: 'matching', matchedProvider: 'apple_music', matchedProviderId: '10', matchedLinks: { apple_music: 'https://music.apple.com/us/artist/old/10' }, matchedArtwork: 'old-art', discogsId: 456 };
   let write;
   t.mock.method(db, 'select', () => selection([artist]));
   t.mock.method(db, 'update', () => ({ set(data) {
@@ -139,6 +139,15 @@ test('manual Apple correction locks the new slugless identity and normalizes a r
   assert.equal(write.matchStatus, 'matched');
   assert.equal(write.ambiguousCandidates, null);
   assert.equal(write.matchedArtwork, null);
+  assert.equal(write.discogsId, 456);
+});
+
+test('Discogs disambiguation suffix stays out of cross-provider name lookup',async () => {
+  const {artistLookupName} = await import('../dist/routes/library.js');
+  const row = {name:'Relay',matchedName:'Relay (2)',matchedProvider:'discogs'};
+  assert.equal(artistLookupName(row),'Relay');
+  assert.equal(artistLookupName({...row,matchedProvider:'apple_music'}),'Relay (2)');
+  assert.equal(artistLookupName({...row,matchedName:'Relay Orchestra'}),'Relay Orchestra');
 });
 
 test('overlapping bulk starts share one snapshot and one progress entry', async (t) => {

@@ -360,7 +360,7 @@ library.patch("/library/artists/:id", zValidator("json", updateArtistSchema), as
         matchStatus: "matched", lockedIdentity: true, ambiguousCandidates: null, matchConfidence: 100,
         matchedProvider: primary.provider, matchedProviderId: primary.id,
         matchedName: matchedName || displayName || artist.name, matchedArtwork: null, matchedGenre: null,
-        discogsId: null,
+        discogsId: corrected.some(x => x.provider === "discogs") ? null : artist.discogsId,
       });
     } else if (Object.keys(update).length && (artist.matchStatus === "matching" || (update.name && !artist.lockedIdentity))) {
       Object.assign(update, { matchStatus: "unmatched", lastChecked: null, ambiguousCandidates: null });
@@ -633,9 +633,18 @@ function artistReleaseIdentity(userId: string, artist: WatchlistArtistRow) {
   return { appleArtistId, discogsArtistId, bandcampArtistHost: artistLinkId("bandcamp", links?.bandcamp) };
 }
 
+// Discogs appends a numeric suffix to distinguish artists with the same name.
+// Keep the provider ID, but don't send that suffix to the other catalogues.
+export function artistLookupName(artist: Pick<WatchlistArtistRow, "name" | "matchedName" | "matchedProvider">) {
+  if (artist.matchedProvider === "discogs" && artist.matchedName && / \(\d+\)$/.test(artist.matchedName)) {
+    return artist.name;
+  }
+  return artist.matchedName || artist.name;
+}
+
 async function syncArtistReleases(userId: string, artist: WatchlistArtistRow, monthsBack: number) {
   const identity = artistReleaseIdentity(userId, artist);
-  const results = (await searchAllReleases(artist.matchedName || artist.name, { ...identity, monthsBack }))
+  const results = (await searchAllReleases(artistLookupName(artist), { ...identity, monthsBack }))
     .filter(r => bandcampReleaseFitsArtist(r, artist));
   let addedCount = 0;
 
@@ -1291,7 +1300,7 @@ async function processReleases(userId: string, artists: { id: string }[], months
         results = catalog.results;
         setProgress(userId, { done: i, current: artist.name, sources: "Catalog · " + catalog.results.length + " releases" });
       } else {
-        results = await searchAllReleases(artist.matchedName || artist.name, { ...identity, monthsBack });
+        results = await searchAllReleases(artistLookupName(artist), { ...identity, monthsBack });
         // Populate the catalog so other users benefit
         if (results.length > 0) saveToCatalog(results).catch(() => {});
         // Live search abstained or the provider was down — stale catalog rows
