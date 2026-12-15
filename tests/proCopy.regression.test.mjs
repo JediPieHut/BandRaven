@@ -39,6 +39,7 @@ test("landing copy avoids banned hype vocabulary", () => {
 
 test("landing describes releases it finds without promising exhaustive coverage", () => {
   const landing = authSource.slice(authSource.indexOf('id="landingHeroTitle"'), authSource.indexOf('class="landing-footer"'));
-  assert.match(landing, /Hey, I thought I was <span class="serif">following them\.”<\/span>/);
+  assert.match(landing, /A music feed for the artists I follow, <span class="serif">unfiltered by any algorithm\.<\/span>/);
+  assert.match(landing, /The Apple Music connection stopped working/);
   assert.doesNotMatch(landing, /\btwo months\b|\bevery (?:new release|release|artist)\b|everything, unfiltered|algorithmic gatekeeping, ever/i);
 });

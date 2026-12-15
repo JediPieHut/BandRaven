@@ -76,9 +76,9 @@
             <section class="landing-hero" aria-labelledby="landingHeroTitle">
               <div class="landing-hero-copy">
                 <div class="eyebrow">BandRaven by Brooke Whatnall</div>
-                <h1 id="landingHeroTitle">“Hey, I thought I was <span class="serif">following them.”</span></h1>
-                <p class="landing-lede">Every few weeks I would get somewhere between 50 and 200 emails from Bandcamp about new releases. After a while I just stopped reading them.</p>
-                <p class="landing-lede">Then I would hear a track by someone I was already following and wonder how I had missed it. I built BandRaven so I could see all the releases it found on one page.</p>
+                <h1 id="landingHeroTitle">A music feed for the artists I follow, <span class="serif">unfiltered by any algorithm.</span></h1>
+                <p class="landing-lede">I love keeping up to date with the artists and labels I follow in the underground music scene.</p>
+                <p class="landing-lede">But I find the feed on Bandcamp is not very good. I get so many new release emails that I never get through them all. I built BandRaven so I could stop missing the releases that get buried.</p>
                 <div class="landing-hero-actions">
                   <a class="btn btn-primary btn-lg shimmer" href="/app.html?demo=1">Try the demo</a>
                   <a class="btn btn-lg" href="https://jedipiehut.com/#bandraven-case">Read the case study</a>
@@ -116,9 +116,9 @@
               <div class="landing-section-head">
                 <div>
                   <div class="eyebrow">Releases</div>
-                  <h2 id="previewTitle">What has come out since I last had a look?</h2>
+                  <h2 id="previewTitle">I wanted to choose what was in my feed.</h2>
                 </div>
-                <p>For the artists and labels I follow, BandRaven checks Bandcamp and Discogs and puts the releases it finds in date order. <a class="link" href="/app.html?demo=1">Open the demo</a></p>
+                <p>I wanted one place where I could see what all the artists and labels I follow had released. If I wanted to filter by artist or label, that was up to me. I did not want an algorithm deciding what to show me or another archaic email newsletter to go through. <a class="link" href="/app.html?demo=1">Open the demo</a></p>
               </div>
               <div class="preview-shell">
                 <img src="/br/assets/product-preview-releases.png" loading="lazy" alt="BandRaven showing record covers grouped by month" />
@@ -129,19 +129,19 @@
               <div class="landing-section-head">
                 <div>
                   <div class="eyebrow">My library</div>
-                  <h2 id="benefitsTitle">I already had a list of artists in my DJ software.</h2>
+                  <h2 id="benefitsTitle">How I used BandRaven</h2>
                 </div>
               </div>
               <div class="benefit-grid">
                 <article>
                   <span class="benefit-icon">${IC.releases}</span>
-                  <h3>Getting the names across</h3>
-                  <p>At one stage I had a few hundred artists in BandRaven. Being able to import them saved me typing them all in.</p>
+                  <h3>Importing artists</h3>
+                  <p>As a DJ I already had a list of artists in my DJ software, so I imported them. At one stage I was following a few hundred artists.</p>
                 </article>
                 <article>
                   <span class="benefit-icon">${IC.library}</span>
-                  <h3>Finding the right artist</h3>
-                  <p>Quite a few artists have the same name. If BandRaven picks the wrong one, I can give it the link to the right one.</p>
+                  <h3>Listening on the go</h3>
+                  <p>Every week BandRaven added new releases to an Apple Music playlist for me. That way I could listen to them on the go.</p>
                 </article>
                 <article>
                   <span class="benefit-icon">${IC.search}</span>
@@ -183,11 +183,11 @@
                 </details>
                 <details>
                   <summary>Where do the releases come from?</summary>
-                  <p>In my account, BandRaven checks the artist and label pages on Bandcamp and looks up release details on Discogs. There are no recommendations.</p>
+                  <p>BandRaven checks Bandcamp and Discogs and puts the releases it finds in date order. If two artists have the same name, I can give it a link to the right one.</p>
                 </details>
                 <details>
                   <summary>What happened to the Apple Music playlist?</summary>
-                  <p>It built my playlist every week until the server move broke the Apple Music link. You can still try adding tracks to a playlist in the demo, but it does not connect to Apple Music.</p>
+                  <p>The Apple Music connection stopped working when I moved servers. You can still try putting a playlist together in the demo, but it will not appear in your Apple Music account.</p>
                 </details>
               </div>
             </section>
