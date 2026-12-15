@@ -25,6 +25,8 @@
   background-size: auto, 96px 96px, 96px 96px;
 }
 
+#appStage.hidden ~ #tabbar { display: none; }
+#preview, #faq, #top { scroll-margin-top: 85px; }
 .landing-nav {
   position: sticky; top: 0; z-index: 20;
   display: flex; align-items: center; gap: var(--s5);
@@ -133,8 +135,11 @@
 
 .auth-panel {
   position: relative; z-index: 3;
-  align-self: center;
+  align-self: end;
 }
+.landing-hero-actions .btn { text-decoration: none; }
+.auth-panel-head h2 { font-size: 18px; }
+.auth-panel-head p { line-height: 1.5; }
 .auth-panel-head {
   display: flex; align-items: flex-start; flex-direction: column; gap: var(--s2);
   margin-bottom: var(--s3);
@@ -507,7 +512,9 @@
     padding: var(--s3) var(--s4);
     flex-wrap: wrap;
   }
-  .landing-links { display: none; }
+  .landing-nav { gap: 8px; }
+  .landing-links a[href="#preview"] { display: none; }
+  .landing-links a[href="#faq"] { padding: 10px 2px; color: var(--text); }
   .landing-nav-actions { margin-left: auto; }
   .landing-word { font-size: 20px; }
   .landing-hero {
@@ -553,8 +560,7 @@
     border-radius: var(--r-lg);
   }
   .preview-shell img {
-    width: 220%;
-    max-width: none;
+    width: 100%;
   }
   .how-list li {
     grid-template-columns: 42px minmax(0, 1fr);
@@ -1777,6 +1783,20 @@ body.dock-expanded .sheet-footer { padding-bottom: 360px; }
 
 /* ══ PURCHASE LIST (single-column list) ────────── */
 .pl-search { width: min(300px, 100%); }
+@media (max-width: 880px) {
+  .page-head:has(.pl-search), .page-head-actions:has(.pl-search) {
+    flex-direction: column; align-items: stretch; gap: var(--s3); width: 100%;
+  }
+  .page-head-actions .pl-search { width: 100%; min-width: 0; }
+  .page-head-actions .pl-search input { min-width: 0; }
+  .page-head-actions:has(.pl-search) .btn { align-self: flex-start; min-height: 38px; }
+  .rel-header .rel-header-inner { padding-inline: var(--s4); }
+  .rel-header .rel-header-left { gap: var(--s2); }
+  .rel-header .rel-header-pills .pill { padding: 7px 8px; }
+  .rel-header .rel-header-search-wrap { min-width: 0; }
+  .rel-header .rel-header-search { min-width: 0; }
+  .rel-header .rel-header-search input { min-width: 0; }
+}
 .pl-cols { width: 100%; max-width: none; }
 .pl-col { display: flex; flex-direction: column; min-height: 120px; border-radius: var(--r-lg); transition: background 160ms var(--ease); }
 .pl-col-head { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s3); padding-bottom: var(--s3); border-bottom: 1px solid var(--line); }

@@ -12,8 +12,8 @@
  *   - other /br/*     → stale-while-revalidate, with versioned CSS URLs
  */
 // Previous versions may contain private addresses in cached JavaScript.
-const SHELL_CACHE = "br-shell-v3";
-const RUNTIME_CACHE = "br-runtime-v3";
+const SHELL_CACHE = "br-shell-v4";
+const RUNTIME_CACHE = "br-runtime-v4";
 const SHELL = ["/app.html", "/br/icons/icon-192.png", "/br/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {

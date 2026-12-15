@@ -19,6 +19,8 @@ async function baseMock(page: Page) {
 }
 
 test("filter bar and type badges render; pills toggle", async ({ page }) => {
+  // Keep the June fixture within the feed's three-month lookback.
+  await page.clock.setFixedTime(new Date("2026-06-15T12:00:00Z"));
   await baseMock(page);
   await page.route("**/library/releases**", (r) => r.fulfill(json({ releases: RELEASES })));
   await page.goto("/app.html");
@@ -30,6 +32,10 @@ test("filter bar and type badges render; pills toggle", async ({ page }) => {
   const ep = page.locator('.rel-type-pill[data-val="EP"]');
   await ep.click();
   await expect(ep).toHaveClass(/active/);
+  await expect(page.locator('.rel-card')).toHaveCount(1);
+  await expect(page.locator('.rel-card')).toContainText('Three');
+  await page.locator('.rel-type-pill[data-val="ALL"]').click();
+  await expect(page.locator('.rel-card')).toHaveCount(2);
 });
 
 test("skeleton cards show during a slow releases load", async ({ page }) => {

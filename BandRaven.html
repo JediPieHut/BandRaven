@@ -17,9 +17,16 @@
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="br/core.css" />
 <link rel="stylesheet" href="br/screens.css" />
+<link rel="stylesheet" href="br/demo-library.css" />
+<link rel="stylesheet" href="br/demo-releases.css" />
 </head>
 <body>
+<noscript>BandRaven needs JavaScript to load your release feed. <a href="https://jedipiehut.com/#bandraven-case">Read the case study</a></noscript>
 <div id="app">
+  <div id="demoBar" hidden>
+    <strong>Demo</strong><span id="demoStorage">Fictional catalogue · Saved in this browser</span>
+    <button id="demoReset">Reset</button><a href="/app.html">Exit</a>
+  </div>
   <!-- ══ AUTH ══════════════════════════════════════════════ -->
   <div class="auth" id="authScreen"></div>
 
@@ -88,6 +95,11 @@
 <script src="br/icons.js"></script>
 <script src="br/data.js"></script>
 <script src="br/api.js"></script>
+<script src="br/demo.js"></script>
+<script>
+  const demoRequested = new URLSearchParams(location.search).get("demo") === "1";
+  if (demoRequested) window.API = window.BRDemo?.api || null;
+</script>
 <script src="br/app.js"></script>
 <script src="br/auth.js"></script>
 <script src="br/releases.js"></script>
@@ -107,6 +119,10 @@
     });
   }
 </script>
-<script>window.BR && window.BR.boot();</script>
+<script>
+  if (demoRequested && !window.BRDemo) {
+    document.getElementById("authScreen").innerHTML = '<p>The demo could not load. <a href="?demo=1">Try again</a> or <a href="/app.html">go back</a>.</p>';
+  } else if (window.BR) window.BR.boot();
+</script>
 </body>
 </html>

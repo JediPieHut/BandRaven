@@ -263,7 +263,7 @@
 
   function billingSection() {
     return '<div class="set-block"><h3>Plan</h3>' +
-      '<p class="desc">BandRaven is a personal project, so there is nothing to pay for. Every feature is switched on for existing accounts.</p></div>';
+      '<p class="desc">BandRaven is a personal project, so there is nothing to pay for. Check Connections for available music services.</p></div>';
   }
 
   function downloadLibraryExport(artists, labels) {

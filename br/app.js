@@ -6,7 +6,8 @@ window.BR = (function () {
   const esc = (s) => String(s).replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 
   /* ── persistent state ──────────────────────── */
-  const LS = "br_state_v1";
+  const demo = window.BRDemo;
+  const LS = demo ? "bandraven:demo:ui" : "br_state_v1";
   const saved = (() => { try { return JSON.parse(localStorage.getItem(LS) || "{}"); } catch { return {}; } })();
   const state = {
     route: "releases",
@@ -28,12 +29,12 @@ window.BR = (function () {
     _settings: saved._settings || null,
   };
   function persist() {
-    localStorage.setItem(LS, JSON.stringify({
+    try { localStorage.setItem(LS, JSON.stringify({
       cart: [...state.cart], queue: [...state.queue], dismissed: [...state.dismissed],
       purchase: state.purchase, accent: state.accent, seenNew: state.seenNew,
       onboarded: state.onboarded,
       _settings: state._settings || null,
-    }));
+    })); } catch { /* Storage may be disabled in a private window. */ }
   }
   function persistSettings() {
     persist();
@@ -73,7 +74,7 @@ window.BR = (function () {
     { id: "settings", label: "Settings", icon: IC.settings, count: () => null },
   ];
   function getNavItems() {
-    return BASE_NAV.filter(n => !n.ownerOnly || isFeatureOwner());
+    return BASE_NAV.filter(n => demo ? !n.ownerOnly && n.id !== "settings" : !n.ownerOnly || isFeatureOwner());
   }
   function renderRail() {
     var mk = $("#railMark");
@@ -83,8 +84,8 @@ window.BR = (function () {
       const c = n.count ? n.count() : null;
       const cls = `rail-item ${state.route === n.id ? "active" : ""}`;
       const labelHtml = `<span class="rail-label">${n.label}</span>`;
-      return `<div class="${cls}" data-route="${n.id}">
-        ${n.icon}${labelHtml}${c ? `<span class="rail-count">${c}</span>` : ""}</div>`;
+      return `<button type="button" class="${cls}" aria-label="${n.label}" data-route="${n.id}">
+        ${n.icon}${labelHtml}${c ? `<span class="rail-count">${c}</span>` : ""}</button>`;
     }).join("");
     $$("#railNav .rail-item").forEach(it => it.onclick = () => goTo(it.dataset.route));
 
@@ -117,13 +118,17 @@ window.BR = (function () {
 
     // mobile tabbar
     $("#tabbar").innerHTML = getNavItems().map(n =>
-      `<a data-route="${n.id}" class="${state.route === n.id ? "active" : ""}">${n.icon}<span>${n.label}</span></a>`).join("");
+      `<a href="#${n.id}" data-route="${n.id}" class="${state.route === n.id ? "active" : ""}">${n.icon}<span>${n.label}</span></a>`).join("");
     $$("#tabbar a").forEach(a => a.onclick = e => { e.preventDefault(); goTo(a.dataset.route); });
   }
 
   /* ── router ────────────────────────────────── */
   function goTo(route) {
-    if (!pages[route]) return;
+    if (!pages[route] || (demo && route !== "artist" && !getNavItems().some(n => n.id === route))) return;
+    if (demo) {
+      const hash = route === "artist" ? "#detail/" + encodeURIComponent(state._artist.id) : "#" + route;
+      if (location.hash !== hash) history.pushState({}, "", hash);
+    }
     if (route === "bandcamp-email" && !isFeatureOwner()) {
       toast("Unavailable", "Bandcamp email import is not available yet.", "err");
       route = "releases";
@@ -238,16 +243,25 @@ window.BR = (function () {
       var self = this;
       this.audio = new Audio(url);
       this.audio.onended = function () { self.setPlaying(false); self._clearRows(); };
-      this.audio.play().catch(function () {});
+      this.startAudio();
       this.renderMeta();
       this.setPlaying(true);
       this.show();
       this.setExpanded(false);
     },
 
+    startAudio: function () {
+      const current = this.audio;
+      current.play().catch(error => {
+        if (this.audio !== current || error.name === "AbortError") return;
+        this.setPlaying(false);
+        this._clearRows();
+        toast("Preview unavailable", "Try another track or check your connection.", "err");
+      });
+    },
     togglePreview: function () {
       if (!this.audio) return;
-      if (this.audio.paused) { this.audio.play().catch(function () {}); this.setPlaying(true); }
+      if (this.audio.paused) { this.startAudio(); this.setPlaying(true); }
       else { this.audio.pause(); this.setPlaying(false); }
     },
 
@@ -415,7 +429,7 @@ window.BR = (function () {
   function openKbModal() {
     var m = $("#kbShortcutsModal"); if (!m) return;
     var body = m.querySelector(".kb-modal-body");
-    if (body) body.innerHTML = SHORTCUTS.map(function(s) {
+    if (body) body.innerHTML = SHORTCUTS.filter(s => !demo || s.desc !== "Go to Settings").map(function(s) {
       var keys = s.keys.map(function(k) { return '<kbd class="kb-key">' + esc(k) + '</kbd>'; }).join(s.keys.length > 1 ? ' <span class="kb-then">then</span> ' : '');
       return '<div class="kb-row-keys">' + keys + '</div><div class="kb-desc">' + esc(s.desc) + '</div>';
     }).join("");
@@ -492,6 +506,44 @@ window.BR = (function () {
     renderRail();
     loadPurchaseList();
     loadLibraryCounts();
+    if (demo) {
+      const bar = $("#demoBar");
+      bar.hidden = false;
+      document.body.classList.add("demo-mode");
+      const storageNote = () => {
+        if (!demo.storageAvailable) $("#demoStorage").textContent = "Temporary · Changes won’t be saved";
+      };
+      storageNote();
+      document.addEventListener("click", () => setTimeout(storageNote, 0));
+      $("#demoReset").onclick = () => {
+        if (!confirm("Reset your demo library, playlist and purchase list?")) return;
+        demo.reset();
+        try {
+          [LS, "br_rel_sort", "br_rel_types", "br_rel_srcs", "br_rel_preview"].forEach(k => localStorage.removeItem(k === LS ? k : "bandraven:demo:" + k));
+        } catch { /* The in-memory demo resets on reload. */ }
+        history.replaceState({}, "", "/app.html?demo=1");
+        location.reload();
+      };
+      const restore = () => {
+        const detail = location.hash.startsWith("#detail/");
+        if (detail) {
+          const matches = item => "#detail/" + encodeURIComponent(item.id) === location.hash;
+          const artist = demo.catalogue.artists.find(matches);
+          const label = demo.catalogue.labels.find(matches);
+          if (artist || label) {
+            state._artist = artist || { ...label, libraryKind: "label" };
+            state._artistId = state._artist.id;
+            return goTo("artist");
+          }
+        }
+        const route = getNavItems().find(n => "#" + n.id === location.hash)?.id || (detail ? "library" : "releases");
+        if (location.hash !== "#" + route) history.replaceState({}, "", "#" + route);
+        goTo(route);
+      };
+      window.addEventListener("popstate", restore);
+      restore();
+      return;
+    }
     maybeAutoSync();
     goTo("releases");
     // Older login responses may only have a partial user. Use the authenticated
@@ -646,13 +698,14 @@ window.BR = (function () {
     setAccent(state.accent);
     bindKeys();
     initPlayer();
-    initInstallBanner();
+    if (!demo) initInstallBanner();
     // Check for existing session — skip auth if logged in
     if (window.API) {
       window.API.me().then(function(res) {
         if (res.ok && res.data.user) {
           state.user = res.data.user;
           enterApp();
+          if (demo) return;
           // Handle email verification redirects
           var params = new URLSearchParams(location.search);
           if (params.get("verify") === "ok") {

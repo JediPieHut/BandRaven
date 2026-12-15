@@ -67,6 +67,7 @@
 
   BR.pages.library = {
     render: function() {
+      if (window.BRDemo) return renderDemoLibrary();
       var q = state._libQ || "";
       var artistTotal = state.libArtists.length;
       var labelTotal = state.libLabels.length;
@@ -116,6 +117,7 @@
       '</div>';
     },
     init: function(node) {
+      if (window.BRDemo) return initDemoLibrary(node);
       state.selected.clear();
       bindAdd(node); bindRows(node); updateBulk();
       focusRequestedMatch(node);
@@ -219,6 +221,146 @@
     }
   };
 
+
+  function renderDemoLibrary() {
+    return '<div class="wrap demo-library" id="library">' +
+      '<div class="page-head"><div><p class="eyebrow">Your radar</p><h1>The <i>library</i></h1>' +
+        '<p>Follow artists and labels to keep track of their releases.</p></div></div>' +
+      '<div class="demo-library-search"><div class="search"><span aria-hidden="true">' + IC.search + '</span>' +
+        '<input class="input" id="libSearch" aria-label="Search artists and labels" placeholder="Search artists and labels" value="' + esc(state._libQ || "") + '" autocomplete="off" />' +
+        '<kbd aria-hidden="true">/</kbd></div>' +
+        '<button type="button" class="btn btn-sm btn-ghost" id="libDemoClear" hidden>Clear search</button></div>' +
+      '<p class="demo-library-status" id="libDemoStatus" role="status">Loading library…</p>' +
+      '<div id="libDemoContent"></div></div>';
+  }
+
+  function demoAction(action, kind, id) {
+    return ' data-demo-action="' + action + '" data-kind="' + kind + '" data-id="' + esc(id) + '"';
+  }
+
+  function demoLibraryColumn(items, kind, filtered) {
+    var title = kind === "artist" ? "Artists" : "Labels";
+    var empty = (filtered ? "No followed " + title.toLowerCase() + " match" : "No " + title.toLowerCase() + " followed");
+    return '<section><div class="lib-col-head"><div class="lib-col-title"><h2>' + title + '</h2>' +
+      '<span class="ct" id="' + (kind === "artist" ? "libArtCt" : "libLblCt") + '">' + items.length + '</span></div></div>' +
+      '<div class="lib-list" data-kind="' + kind + '">' + (items.length ? items.map(function(item) {
+        return '<div class="lib-row-wrap"><div class="lib-row demo-library-row" data-id="' + esc(item.id) + '">' +
+          '<button type="button" class="lib-name demo-library-open"' + demoAction("open", kind, item.id) + '>' +
+            (item.matchedArtwork ? '<img src="' + esc(item.matchedArtwork) + '" alt="" />' : '') +
+            '<span>' + esc(item.name) + '</span></button>' +
+          '<button type="button" class="btn btn-sm btn-ghost" aria-label="Remove ' + esc(item.name) + '"' +
+            demoAction("remove", kind, item.id) + '>Remove</button></div></div>';
+      }).join("") : '<div class="lib-empty-state"><p class="lib-empty-title">' + empty + '</p></div>') +
+      '</div></section>';
+  }
+
+  function initDemoLibrary(node) {
+    var input = $("#libSearch", node), clear = $("#libDemoClear", node);
+    var content = $("#libDemoContent", node), status = $("#libDemoStatus", node);
+    var catalogue = window.BRDemo.catalogue;
+    var available = [], request = 0, busy = false, loaded = false;
+
+    async function readLibrary() {
+      var results = await Promise.all([window.API.getArtists(), window.API.getLabels()]);
+      if (!Array.isArray(results[0]?.artists) || !Array.isArray(results[1]?.labels)) throw new Error('Invalid library response');
+      state.libArtists = results[0].artists;
+      state.libLabels = results[1].labels;
+      loaded = true;
+      BR.renderRail();
+    }
+
+    async function update() {
+      var searchId = ++request;
+      var query = input.value.trim();
+      state._libQ = input.value;
+      clear.hidden = !input.value;
+      available = [];
+      try {
+        var matches = query ? await Promise.all([window.API.searchArtists(query), window.API.searchLabels(query)]) : null;
+        if (searchId !== request || !node.isConnected) return;
+        var columns = ["artist", "label"].map(function(kind, index) {
+          var followed = listFor(kind);
+          var entries = matches ? matches[index].results : catalogue[kind + "s"];
+          var extras = entries.filter(function(row) { return !followed.some(function(item) { return item.id === row.id; }); });
+          if (!matches) {
+            var hint = extras.find(function(item) { return item.name === catalogue.hints[kind]; });
+            extras = hint ? [hint] : extras.slice(0, 1);
+          }
+          extras.forEach(function(row) { available.push({ kind: kind, item: row }); });
+          return matches ? followed.filter(function(item) { return entries.some(function(row) { return row.id === item.id; }); }) : followed;
+        });
+        var followedHTML = (!query || columns[0].length || columns[1].length)
+          ? '<div class="lib-split">' + demoLibraryColumn(columns[0], "artist", !!query) + demoLibraryColumn(columns[1], "label", !!query) + '</div>' : '';
+        content.innerHTML = (available.length ? '<section class="demo-library-suggestions"><h2>' +
+          (query ? 'Available to add' : 'Suggested follows') + '</h2><div class="demo-library-suggestion-list">' +
+          available.map(function(entry) {
+            var item = entry.item;
+            return '<button type="button" class="btn btn-sm"' + demoAction("add", entry.kind, item.id) +
+              ' aria-label="Add ' + esc(item.name) + ' (' + entry.kind + ')">' + IC.plus +
+              '<span>' + esc(item.name) + '</span><small>' + (entry.kind === "artist" ? 'Artist' : 'Label') + '</small></button>';
+          }).join("") + '</div></section>' : '') + followedHTML;
+        status.textContent = query && !available.length && !followedHTML ? 'No matches. Try a different name or clear the search.' : '';
+      } catch (_) {
+        if (searchId !== request || !node.isConnected) return;
+        content.innerHTML = '';
+        status.textContent = 'Couldn’t search the catalogue. Try again.';
+      }
+    }
+
+    async function start() {
+      try {
+        await readLibrary();
+        await update();
+      } catch (_) {
+        status.textContent = 'Couldn’t load the library.';
+        content.innerHTML = '<button type="button" class="btn btn-sm" data-demo-action="retry">Try again</button>';
+      }
+    }
+
+    input.oninput = function() { if (loaded) update(); };
+    clear.onclick = function() { input.value = ''; input.focus(); input.oninput(); };
+    content.onclick = async function(e) {
+      var button = e.target.closest('[data-demo-action]');
+      if (!button || busy) return;
+      var action = button.dataset.demoAction, kind = button.dataset.kind, id = button.dataset.id;
+      if (action === "retry") { button.disabled = true; await start(); return; }
+      if (kind !== "artist" && kind !== "label") return;
+      var artist = kind === "artist";
+      var saved = listFor(kind).find(function(item) { return item.id === id; });
+      if (action === "open" && saved) {
+        state._artist = artist ? saved : Object.assign({ libraryKind: "label" }, saved);
+        state._artistId = saved.id;
+        BR.goTo("artist");
+        return;
+      }
+      var adding = action === "add";
+      var entry = adding && available.find(function(item) { return item.kind === kind && item.item.id === id; });
+      var item = adding ? entry && entry.item : action === "remove" && saved;
+      if (!item) return;
+      var queryBefore = input.value;
+      busy = button.disabled = true;
+      try {
+        var result = adding
+          ? await (artist ? window.API.ingestArtists([item.name]) : window.API.ingestLabels([item.name]))
+          : await (artist ? window.API.deleteArtists([id]) : window.API.deleteLabels([id]));
+        if (!result?.ok || (adding && !result.added)) throw new Error('Unconfirmed library change');
+        await readLibrary();
+        if (listFor(kind).some(function(row) { return row.id === id; }) !== adding) throw new Error('Library change not found');
+        if (node.isConnected) {
+          if (adding && input.value === queryBefore) input.value = '';
+          if (document.activeElement === button || document.activeElement === document.body) input.focus();
+          await update();
+        }
+        BR.toast(adding ? (artist ? 'Artist added' : 'Label added') : 'Removed', item.name, 'ok');
+      } catch (_) {
+        BR.toast(adding ? 'Couldn’t add ' + item.name : 'Couldn’t remove ' + item.name,
+          adding ? 'Choose a name from the catalogue and try again.' : 'Try again.', 'err');
+      } finally {
+        busy = button.disabled = false;
+      }
+    };
+    start();
+  }
 
   // Detect UTF-16 BOM and decode accordingly — Rekordbox exports UTF-16 LE
   function decodeFileContent(arrayBuffer) {
@@ -361,7 +503,7 @@
   }
 
 
-  function ingestWithUpdate(names, node, onDone) {
+  async function ingestWithUpdate(names, node) {
     var existing = new Set(state.libArtists.map(function(a) { return normName(a.name); }));
     var seen = new Set();
     names = names.filter(function(n) {
@@ -370,42 +512,46 @@
       seen.add(key);
       return true;
     });
-    if (!names.length) { BR.toast("Nothing new", "Those artists are already in your library", ""); if (onDone) onDone(); return; }
-    var newItems = names.map(function(n) { return { name: n, status: "unmatched", matchedLinks: {}, id: "tmp_" + Math.random().toString(36).slice(2) }; });
-    state.libArtists = newItems.concat(state.libArtists);
-    reRender(node);
-    window.API.ingestArtists(names).then(function(res) {
-      if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) {
-        loadFromAPI(node);
-        if (onDone) onDone();
-        return;
-      }
-      if (res.added) window.API.syncArtists().catch(function() {});
-      loadFromAPI(node); BR.persist();
-      BR.toast("Imported", names.length + " artists", "ok");
-      if (onDone) onDone();
-    }).catch(function() {
-      loadFromAPI(node); BR.persist();
-      BR.toast("Imported", names.length + " artists saved", "ok");
-      if (onDone) onDone();
-    });
+    if (!names.length) {
+      BR.toast("Nothing new", "No new artists to import.", "warn");
+      return true;
+    }
+
+    var result = await saveLibraryNames("artist", names);
+    if (confirmedIngest(result) && result.added > 0) window.API.syncArtists().catch(function() {});
+    await loadFromAPI(node);
+    if (!confirmedIngest(result)) {
+      BR.toast("Couldn’t confirm import", "Check your library and try again.", "err");
+      return false;
+    }
+    if (!result.added) BR.toast("Nothing new", "No new artists were added.", "warn");
+    else BR.toast("Imported", result.added + (result.added === 1 ? " artist added" : " artists added"), "ok");
+    return true;
   }
 
-  function ingest(artists, node) {
-    if (!artists.length) return BR.toast("No artists found", "", "err");
-    ingestWithUpdate(artists, node);
+  async function saveLibraryNames(kind, names) {
+    try {
+      return await (kind === "artist" ? window.API.ingestArtists(names) : window.API.ingestLabels(names));
+    } catch (_) {
+      return null;
+    }
   }
 
+  function confirmedIngest(result) {
+    return result?.ok === true && !result.error && Number.isInteger(result.added) && result.added >= 0;
+  }
 
   function loadFromAPI(node) {
     return Promise.all([
       window.API.getArtists().catch(function() { return {}; }),
       window.API.getLabels().catch(function() { return {}; })
     ]).then(function(res) {
-      if (res[0].artists) state.libArtists = res[0].artists.map(mapArtist);
-      if (res[1].labels) state.libLabels = res[1].labels.map(mapLabel);
-      state._libLoaded = true; BR.persist(); reRender(node); BR.renderRail();
-      return { artists: state.libArtists, labels: state.libLabels };
+      var artistsLoaded = Array.isArray(res[0]?.artists);
+      var labelsLoaded = Array.isArray(res[1]?.labels);
+      if (artistsLoaded) state.libArtists = res[0].artists.map(mapArtist);
+      if (labelsLoaded) state.libLabels = res[1].labels.map(mapLabel);
+      state._libLoaded = artistsLoaded && labelsLoaded; BR.persist(); reRender(node); BR.renderRail();
+      return { artistsLoaded: artistsLoaded, labelsLoaded: labelsLoaded };
     }).catch(function(){});
   }
 
@@ -511,15 +657,18 @@
     if (group) group.hidden = false;
     artistBtn.hidden = false;
     labelBtn.hidden = false;
-    artistBtn.disabled = artistExists;
-    labelBtn.disabled = labelExists;
+    artistBtn.disabled = liveInlinePending || artistExists;
+    labelBtn.disabled = liveInlinePending || labelExists;
     artistBtn.title = artistExists ? value + " is already tracked as an artist" : 'Add "' + value + '" as an artist';
     labelBtn.title = labelExists ? value + " is already tracked as a label" : 'Add "' + value + '" as a label';
   }
 
-  function addFromLibrarySearch(kind, node) {
+  var liveInlinePending = false;
+  async function addFromLibrarySearch(kind, node) {
+    if (liveInlinePending) return;
     var input = (node && node.querySelector("#libSearch")) || document.querySelector("#libSearch");
-    var name = input ? input.value.trim() : "";
+    var submitted = input ? input.value : "";
+    var name = submitted.trim();
     if (!name) {
       if (input) input.focus();
       return;
@@ -530,43 +679,39 @@
       return;
     }
 
-    if (input) input.value = "";
-    state._libQ = "";
-    var tmp = { name: name, status: "unmatched", matchedLinks: {}, id: "tmp_" + Math.random().toString(36).slice(2) };
-    if (kind === "artist") state.libArtists.unshift(tmp);
-    else state.libLabels.unshift(tmp);
-    reRender(node); BR.renderRail();
-
-    if (kind === "artist") {
-      window.API.ingestArtists([name]).then(function(res) {
-        if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) {
-          loadFromAPI(node);
-          return;
-        }
-        if (res.added) window.API.syncArtists().catch(function() {});
-        BR.toast("Artist added", name, "ok");
-        loadFromAPI(node);
-      }).catch(function() {
-        BR.toast("Error", "Could not add " + name, "err");
-        loadFromAPI(node);
-      });
-      return;
-    }
-
-    window.API.ingestLabels([name]).then(function(res) {
-      if (res && (res.error === "free_limit_reached" || res.error === "label_limit_reached")) {
-        loadFromAPI(node);
+    var artist = kind === "artist";
+    liveInlinePending = true;
+    updateInlineAddButtons(node);
+    try {
+      var result = await saveLibraryNames(kind, [name]);
+      var accepted = confirmedIngest(result);
+      if (artist && accepted && result.added) window.API.syncArtists().catch(function() {});
+      var data = await loadFromAPI(node);
+      if (!accepted) {
+        BR.toast("Couldn’t confirm add", "Check your library and try again.", "err");
         return;
       }
-      BR.toast("Label added", name, "ok");
-      loadFromAPI(node).then(function(data) {
-        var label = data && data.labels && data.labels.find(function(l) { return normName(l.name) === normName(name); });
-        if (label && label.id) window.API.syncLabel(label.id, (state._settings && state._settings.monthsBack) || 12).catch(function() {});
-      });
-    }).catch(function() {
-      BR.toast("Error", "Could not add " + name, "err");
-      loadFromAPI(node);
-    });
+      var loaded = data && (artist ? data.artistsLoaded : data.labelsLoaded);
+      var saved = loaded && listFor(kind).find(function(item) { return normName(item.name) === normName(name); });
+      if (!saved) {
+        if (result.added) BR.toast("Couldn’t verify " + name, "Check your library before trying again.", "warn");
+        else BR.toast("Nothing added", name, "warn");
+        return;
+      }
+      if (node.isConnected && input.value === submitted) {
+        input.value = state._libQ = "";
+        filterLists(node);
+      }
+      if (!result.added) {
+        BR.toast("Already in your library", name, "warn");
+        return;
+      }
+      BR.toast(artist ? "Artist added" : "Label added", name, "ok");
+      if (!artist && saved.id) window.API.syncLabel(saved.id, (state._settings && state._settings.monthsBack) || 12).catch(function() {});
+    } finally {
+      liveInlinePending = false;
+      updateInlineAddButtons(node);
+    }
   }
 
   function bindAdd(node) {
@@ -579,6 +724,7 @@
   function esc(str) { if (!str) return ""; return str.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
   function showImportModal(parsed, node, fileName) {
     var threshold = 1;
+    var importing = false;
     function renderModal() {
       var filtered = parsed.artists.filter(function(a) { return a.count >= threshold; });
       var html = '<div class="import-modal">' +
@@ -614,6 +760,7 @@
     var pills = document.querySelectorAll("#sheet .pill[data-t]");
     pills.forEach(function(p) {
       p.onclick = function() {
+        if (importing) return;
         threshold = parseInt(p.dataset.t);
         pills.forEach(function(x) { x.classList.toggle("active", parseInt(x.dataset.t) === threshold); });
         var filtered = parsed.artists.filter(function(a) { return a.count >= threshold; });
@@ -627,12 +774,20 @@
         }
       };
     });
-    document.getElementById("importConfirm").onclick = function() {
-      var btn = document.getElementById("importConfirm");
-      btn.disabled = true; btn.textContent = "Importing\u2026";
+    document.getElementById("importConfirm").onclick = async function() {
+      var btn = this;
+      if (importing) return;
+      importing = btn.disabled = true; btn.textContent = "Importing\u2026";
       var filtered = parsed.artists.filter(function(a) { return a.count >= threshold; });
       var names = filtered.map(function(a) { return a.name; });
-      ingestWithUpdate(names, node, function() { BR.closeSheet(); });
+      var done = await ingestWithUpdate(names, node);
+      importing = false;
+      if (!btn.isConnected) return;
+      if (done) BR.closeSheet();
+      else {
+        btn.disabled = false;
+        btn.textContent = "Import " + names.length + " artists";
+      }
     };
   }
 

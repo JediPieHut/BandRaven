@@ -3,22 +3,31 @@
   var BR = window.BR, IC = BR.IC, state = BR.state, $ = BR.$, $$ = BR.$$, esc = BR.esc;
 
   BR.pages.artist = {
-    render: function() {
-      var a = state._artist || {};
+    render: function() { return renderDetail(state._artist, detailKind()); },
+    init: function(node) { initDetail(node, state._artist, detailKind()); }
+  };
+
+  function detailKind() {
+    return window.BRDemo && state._artist?.libraryKind === "label" ? "label" : "artist";
+  }
+
+  function renderDetail(a, kind) {
+      a = a || {};
       var mg = a.matchedGenre || a.genre || "";
       var prov = a.matchedProvider ? esc(a.matchedProvider.replace(/_/g," ")) : "";
-      var name = a.matchedName || a.name || "Artist";
+      var name = a.matchedName || a.name || (kind === "label" ? "Label" : "Artist");
       var art = a.matchedArtwork || a.artwork || "";
       var initial = esc((name.trim()[0] || "?").toUpperCase());
       var meta = [];
-      if (prov) meta.push(prov);
+      if (window.BRDemo) meta.push(kind === "label" ? "Label" : "Artist");
+      else if (prov) meta.push(prov);
       if (mg) meta.push(esc(mg));
-      return '<div class="wrap">' +
+      return '<div class="wrap"' + (window.BRDemo ? ' data-demo-library-detail="' + kind + '"' : '') + '>' +
         '<div class="page-head">' +
           '<div style="display:flex;align-items:center;gap:16px;flex:1;min-width:0">' +
             '<div class="artist-avatar"' + (art ? ' style="background-image:url(' + esc(art) + ')"' : '') + '>' + (art ? '' : '<span class="artist-avatar-i">' + initial + '</span>') + '</div>' +
             '<div style="min-width:0;flex:1">' +
-              '<p class="eyebrow"><a href="javascript:BR.goTo(\'library\')">← Library</a>' + (meta.length ? ' · ' + meta.join(" · ") : "") + '</p>' +
+              '<p class="eyebrow">' + (window.BRDemo ? '<button type="button" class="demo-library-back" id="libDemoBack">← Library</button>' : '<a href="javascript:BR.goTo(\'library\')">← Library</a>') + (meta.length ? ' · ' + meta.join(" · ") : "") + '</p>' +
               '<h1>' + esc(name) + '</h1>' +
               (a.matchedName && a.matchedName !== a.name ? '<p style="color:var(--text-3);font-size:13px;margin-top:4px">Also known as ' + esc(a.name) + '</p>' : '') +
             '</div>' +
@@ -31,16 +40,19 @@
           '<div class="rel-grid">' + skel() + '</div>' +
         '</div>' +
       '</div>';
-    },
-    init: function(node) {
-      var a = state._artist;
+  }
+
+  function initDetail(node, a, kind) {
       if (!a) { BR.goTo("library"); return; }
-      var wantId = String(state._artistId || a.id || "");
+      if (window.BRDemo) $("#libDemoBack", node).onclick = function() { BR.goTo("library"); };
+      var isLabel = kind === "label";
+      var wantId = String((isLabel ? a.id : state._artistId || a.id) || "");
       var wantName = (a.matchedName || a.name || "").toLowerCase().trim();
 
-      window.API.getArtistReleases(wantId).then(function(res) {
+      (isLabel ? window.API.getLabelReleases(wantId) : window.API.getArtistReleases(wantId)).then(function(res) {
+        if (window.BRDemo && res?.error) throw new Error('Could not load catalogue releases');
         var all = (res && res.releases) || [];
-        var rels = all.filter(function(r) {
+        var rels = isLabel ? all : all.filter(function(r) {
           var rid = String(r.artistId || r.artist_id || "");
           var rn = (r.artistName || r.artist_name || "").toLowerCase().trim();
           if (wantId && rid) return rid === wantId;
@@ -52,10 +64,11 @@
       }).catch(function() {
         var ct = $("#artistRelCt", node); if (ct) ct.textContent = "—";
         var grid = $("#artistGrid", node);
-        if (grid) grid.innerHTML = emptyState("Couldn’t load releases", "Check your connection and try again.");
+        if (grid) grid.innerHTML = window.BRDemo
+          ? demoEmpty("Couldn’t load releases", "Go back to your library and reopen this page.")
+          : emptyState("Couldn’t load releases", "Check your connection and try again.");
       });
-    }
-  };
+  }
 
   function skel() {
     var c = "";
@@ -75,7 +88,9 @@
     if (!grid) return;
 
     if (!releases.length) {
-      grid.innerHTML = emptyState("Nothing tracked yet", "No releases from this artist are in your radar. Run a sync to check for new music.");
+      grid.innerHTML = window.BRDemo
+        ? demoEmpty("No releases to show", "You can still find other artists and labels in your library.")
+        : emptyState("Nothing tracked yet", "No releases from this artist are in your radar. Run a sync to check for new music.");
       return;
     }
 
@@ -110,7 +125,9 @@
         var date = r.releaseDate || r.release_date || "";
         var type = r.releaseType || r.release_type || "Album";
         var cv = (window.DATA && window.DATA.cover) ? window.DATA.cover(artist + r.title + (r.id || "")) : { bg: "var(--surface-2)", motif: "" };
-        html += '<div class="rel-card" data-id="' + esc(r.id) + '" style="animation-delay:' + (i%5*40) + 'ms">' +
+        html += '<div class="rel-card" data-id="' + esc(r.id) + '"' +
+          (window.BRDemo ? ' tabindex="0" role="button" aria-label="' + esc(r.title) + '"' : '') +
+          ' style="animation-delay:' + (i%5*40) + 'ms">' +
           '<div class="rel-art">' +
             '<div class="rel-art-bg" style="background:' + cv.bg + '"></div>' +
             (cv.motif ? '<div class="motif">' + cv.motif + '</div>' : '') +
@@ -132,6 +149,14 @@
       if (reduce) { card.classList.add("in"); }
       else { requestAnimationFrame(function() { card.classList.add("in"); }); }
       card.onclick = function() { if (BR.openReleaseDetail) BR.openReleaseDetail(card.dataset.id); };
+      if (window.BRDemo) card.onkeydown = function(e) {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); card.click(); }
+      };
     });
+  }
+
+  function demoEmpty(title, body) {
+    return '<div class="lib-empty-state"><h2 class="lib-empty-title">' + esc(title) + '</h2>' +
+      '<p class="lib-empty-sub">' + esc(body) + '</p></div>';
   }
 })();

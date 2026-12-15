@@ -1,4 +1,10 @@
 /* BandRaven — API layer for Hono+Drizzle backend */
+async function readIngestResult(response) {
+  const data = await response.json().catch(() => null);
+  if (response.ok && data?.ok === true && !data.error && Number.isInteger(data.added) && data.added >= 0) return data;
+  return { ok: false, status: response.status, added: data?.added || 0,
+    error: typeof data?.error === "string" && data.error || "ingest_failed" };
+}
 window.API = {
   me: function () {
     return fetch("/me", { credentials: "same-origin" })
@@ -72,7 +78,7 @@ window.API = {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ names: Array.isArray(names) ? names.join("\n") : names })
-    }).then(function(r) { return r.json(); });
+    }).then(readIngestResult);
   },
   getArtists: function() {
     return fetch("/library/artists", { credentials: "same-origin" })
@@ -115,11 +121,12 @@ window.API = {
     return fetch("/library/releases/" + encodeURIComponent(id), { credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
-  /* All tracked releases across a wide window. The artist page filters this
-     client-side by artist — no dedicated per-artist endpoint is required. */
-  getArtistReleases: function() {
-    return fetch("/library/releases?limit=500&months=120", { credentials: "same-origin" })
-      .then(function(r) { return r.json(); });
+  getArtistReleases: function(id) {
+    return fetch("/library/artists/" + encodeURIComponent(id) + "/releases", { credentials: "same-origin" })
+      .then(function(r) {
+        if (!r.ok) throw new Error("Artist releases unavailable");
+        return r.json();
+      });
   },
   dismissRelease: function(id) {
     return fetch("/library/releases/" + encodeURIComponent(id), {
@@ -163,7 +170,7 @@ window.API = {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ names: Array.isArray(names) ? names.join("\n") : names })
-    }).then(function(r) { return r.json(); });
+    }).then(readIngestResult);
   },
   syncLabel: function(id, months, count) {
     var query = "?months=" + encodeURIComponent(months || 12);

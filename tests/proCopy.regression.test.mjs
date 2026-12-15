@@ -11,7 +11,8 @@ const settingsSource = await readFile(resolve(root, "br/settings.js"), "utf8");
 const htmlSource = await readFile(resolve(root, "BandRaven.html"), "utf8");
 
 test("portfolio mode replaces checkout and pricing with a personal-project notice", () => {
-  assert.match(settingsSource, /BandRaven is a personal project, so there is nothing to pay for\. Every feature is switched on for existing accounts\./);
+  assert.match(settingsSource, /BandRaven is a personal project, so there is nothing to pay for\. Check Connections for available music services\./);
+  assert.doesNotMatch(settingsSource, /Every feature is switched on/);
   assert.doesNotMatch(appSource + settingsSource + authSource, /Go Pro|Support monthly|Support yearly|\$6|Start free|Start following|id="pricing"/);
   assert.doesNotMatch(appSource, /pages\.upgrade|showUpgradeModal|billing_error|Subscribed!/);
   assert.doesNotMatch(htmlSource + authSource + settingsSource, /gtag|googletagmanager|cookieBanner|brOpenCookieSettings/);
@@ -24,7 +25,9 @@ test("landing copy targets artists + labels, not broad music-lover positioning",
   assert.equal(authSource.includes("for music lovers"), false, "no broad music-lover positioning");
   assert.equal(authSource.includes("fairer discovery platform"), false, "no platform-mission overpromise on landing");
   assert.match(authSource, /href="https:\/\/jedipiehut\.com\/#bandraven-case">Read the case study<\/a>/);
-  assert.match(authSource, /I built BandRaven as a DJ, to keep up with new music from the artists and labels I follow\. It is a personal project and I am not taking new sign-ups\. If you already have an account, you can still sign in here\./);
+  assert.match(authSource, /Existing accounts<\/h2>/);
+  assert.match(authSource, /New sign-ups are closed\. You can try the demo without an account\./);
+  assert.match(authSource, /href="\/app\.html\?demo=1">Try the demo/);
 });
 
 test("landing copy avoids banned hype vocabulary", () => {

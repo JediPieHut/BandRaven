@@ -1,6 +1,7 @@
 /* BandRaven — Purchase List (single-column To Buy) */
 (function () {
   const BR = window.BR, IC = BR.IC, state = BR.state, $ = BR.$, $$ = BR.$$, esc = BR.esc;
+  const demo = window.BRDemo;
 
   function linksFor(it) {
     var links = Object.assign({}, it.deepLinks || it.deep_links || {});
@@ -66,6 +67,7 @@
   }
 
   function sourceLinksHTML(it, compact) {
+    if (demo) return "";
     var links = linksFor(it);
     var beatport = links.beatport || marketplaceSearch("beatport", it);
     var discogs = links.discogs || marketplaceSearch("discogs", it);
@@ -92,9 +94,9 @@
         (meta ? '<div class="pl-m">' + esc(meta) + '</div>' : "") +
         '<div class="pl-sources">' + sourcePills(it) + '</div>' +
       '</div>' +
-      '<div class="pl-row-links">' + sourceLinksHTML(it, true) + '</div>' +
+      (demo ? '' : '<div class="pl-row-links">' + sourceLinksHTML(it, true) + '</div>') +
       '<div class="pl-acts">' +
-        '<button class="pl-action pl-play" title="' + (canOpenPlayer ? "Open player card" : "Open details") + '">' + (IC.play || IC.link) + '</button>' +
+        '<button class="pl-action pl-play" title="' + (demo ? "View release" : canOpenPlayer ? "Open player card" : "Open details") + '">' + (demo ? IC.info : IC.play || IC.link) + '</button>' +
         (queueId ? '<button class="pl-action pl-queue' + (isQueued ? ' on' : '') + '" title="' + (isQueued ? 'Remove from playlist queue' : 'Add to playlist queue') + '" data-queue-id="' + esc(queueId) + '">' + (IC.queue || IC.plus) + '</button>' : "") +
         '<button class="pl-action pl-del" title="Delete">' + IC.x + '</button>' +
       '</div>' +
@@ -107,8 +109,8 @@
           '<div class="pl-item-detail-title">' + esc(it.title || "") + '</div>' +
           (meta ? '<div class="pl-item-detail-desc">' + esc(meta) + '</div>' : "") +
           '<div class="pl-item-detail-actions">' +
-            '<button class="btn btn-sm btn-primary pl-open-card" data-id="' + esc(it.id) + '">' + (IC.play || IC.link) + ' <span>Open player card</span></button>' +
-            (queueId ? '<button class="btn btn-sm pl-queue-detail' + (isQueued ? ' on' : '') + '" data-queue-id="' + esc(queueId) + '">' + (IC.queue || IC.plus) + ' <span>' + (isQueued ? 'In playlist queue' : 'Add to playlist') + '</span></button>' : "") +
+            '<button class="btn btn-sm btn-primary pl-open-card" data-id="' + esc(it.id) + '">' + (demo ? IC.info + ' <span>View release</span>' : (IC.play || IC.link) + ' <span>Open player card</span>') + '</button>' +
+            (queueId ? '<button class="btn btn-sm pl-queue-detail' + (isQueued ? ' on' : '') + '" data-queue-id="' + esc(queueId) + '">' + (IC.queue || IC.plus) + ' <span>' + (demo ? (isQueued ? 'Remove from queue' : 'Add to queue') : (isQueued ? 'In playlist queue' : 'Add to playlist')) + '</span></button>' : "") +
             sourceLinksHTML(it, false) +
             '<button class="btn btn-sm btn-ghost pl-del-detail" data-id="' + esc(it.id) + '">Remove</button>' +
           '</div>' +
@@ -121,9 +123,9 @@
 
   function plColsHTML(items) {
     return '<div class="pl-col" data-lane="buy">' +
-      '<div class="pl-col-head"><span class="dot"></span><h2>To Buy</h2><span class="ct mono">' + items.length + '</span></div>' +
+      '<div class="pl-col-head"><span class="dot"></span><h2>' + (demo ? 'Saved releases' : 'To Buy') + '</h2><span class="ct mono">' + items.length + '</span></div>' +
       '<div class="pl-list">' +
-        (items.length ? items.map(itemHTML).join("") : EMPTY_MSG) +
+        (items.length ? items.map(itemHTML).join("") : demo ? '<div class="pl-empty">' + (state._plQ ? 'No saved releases match your search.' : 'Save a release from Releases or import matches from Playlists.') + '</div>' : EMPTY_MSG) +
       '</div>' +
     '</div>';
   }
@@ -142,13 +144,13 @@
   BR.pages.purchase = {
     render: function() {
       var items = filtered();
-      return '<div class="wrap">' +
+      return '<div class="wrap' + (demo ? ' demo-purchase' : '') + '">' +
         '<div class="page-head">' +
           '<div><p class="eyebrow">Wantlist</p><h1>Purchase <i>list</i></h1>' +
-          '<p><span class="count" id="plCount">0</span> to buy</p></div>' +
+          '<p><span class="count" id="plCount">0</span>' + (demo ? ' saved. No orders are placed.' : ' to buy') + '</p></div>' +
           '<div class="page-head-actions">' +
             '<div class="search pl-search"><span>' + IC.search + '</span><input class="input" id="plSearch" placeholder="Filter purchases" /><kbd>/</kbd></div>' +
-            '<button class="btn btn-sm" id="plOpenAll">' + IC.ext + 'Open Bandcamp links</button>' +
+            (demo ? '<button class="btn btn-sm" id="demoPurchaseImport">Import sample playlist</button>' : '<button class="btn btn-sm" id="plOpenAll">' + IC.ext + 'Open Bandcamp links</button>') +
           '</div>' +
         '</div>' +
         '<div class="pl-cols" id="plCols">' + plColsHTML(items) + '</div>' +
@@ -168,7 +170,16 @@
       }
       BR.countUp($("#plCount", node), filtered().length, { dur: 700 });
       bind(node);
-      $("#plSearch", node).oninput = function(e) { state._plQ = e.target.value; rerender(node); };
+      if (demo) $("#plSearch", node).value = state._plQ || "";
+      $("#plSearch", node).oninput = function(e) {
+        state._plQ = e.target.value;
+        rerender(node);
+        if (demo) $("#plCount", node).textContent = filtered().length;
+      };
+      if (demo) {
+        $("#demoPurchaseImport", node).onclick = function() { BR.goTo("apple-sync"); };
+        return;
+      }
       $("#plOpenAll", node).onclick = function() {
         var opened = 0;
         filtered().forEach(function(it) {
@@ -245,6 +256,7 @@
     var item = state.purchase.find(function(x) { return x.id === id; });
     if (!item) return;
     var releaseId = itemReleaseId(item);
+    if (demo) return BR.openReleaseDetail(releaseId, function() { rerender(node); });
     var fallback = releaseLike(item);
 
     BR.openSheet(playerSheetHTML(fallback, item));
@@ -299,7 +311,7 @@
       var queue = $(".pl-queue", it);
       if (queue) queue.onclick = function(e) {
         e.stopPropagation();
-        toggleQueue(queue);
+        toggleQueue(queue, node);
       };
     });
     $$(".pl-open-card", node).forEach(function(btn) {
@@ -317,16 +329,29 @@
     $$(".pl-queue-detail", node).forEach(function(btn) {
       btn.onclick = function(e) {
         e.stopPropagation();
-        toggleQueue(btn);
+        toggleQueue(btn, node);
       };
     });
   }
 
-  function toggleQueue(btn) {
+  function toggleQueue(btn, node) {
     var id = btn.dataset.queueId;
     if (!id) return;
     var item = state.purchase.find(function(x) { return String(itemReleaseId(x)) === String(id); });
     var title = item ? item.title : "Release";
+    if (demo) {
+      var queued = !state.queue.has(id);
+      if (queued) state.queue.add(id); else state.queue.delete(id);
+      BR.persist();
+      $$("[data-queue-id]", node).forEach(function(control) {
+        if (control.dataset.queueId !== id) return;
+        control.classList.toggle("on", queued);
+        control.title = queued ? "Remove from playlist queue" : "Add to playlist queue";
+        if (control.classList.contains("pl-queue-detail")) control.querySelector("span").textContent = queued ? "Remove from queue" : "Add to queue";
+      });
+      BR.toast("Playlist queue", title + (queued ? " added" : " removed"), queued ? "ok" : "");
+      return;
+    }
     if (state.queue.has(id)) {
       state.queue.delete(id);
       BR.persist();

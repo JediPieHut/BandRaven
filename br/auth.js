@@ -79,32 +79,29 @@
                 <h1 id="landingHeroTitle">I built BandRaven to keep up with <span class="serif">new music.</span></h1>
                 <p class="landing-lede">I kept missing releases from artists I follow. BandRaven checks for releases from the artists and labels on my list and shows what it finds in date order. The cards link back to the source.</p>
                 <div class="landing-hero-actions">
-                  <a class="btn btn-primary btn-lg shimmer" href="https://jedipiehut.com/#bandraven-case">Read the case study</a>
-                  <a class="btn btn-lg" href="#preview">See how it works</a>
+                  <a class="btn btn-primary btn-lg shimmer" href="/app.html?demo=1">Try the demo</a>
+                  <a class="btn btn-lg" href="https://jedipiehut.com/#bandraven-case">Read the case study</a>
                 </div>
+                <p class="demo-invite">Follow Night Relay in the demo to see their releases. The artists are fictional and your changes stay in this browser.</p>
                 <div class="landing-proof">
                   <span><b>Artists + labels</b> on one watchlist</span>
-                  <span><b>Source links</b> on every card</span>
-                  <span><b>Bandcamp</b> · Apple Music · Discogs</span>
+                  <span><b>Source links</b> where available</span>
+                  <span><b>Bandcamp</b> · Discogs</span>
                 </div>
               </div>
 
               <aside class="auth-panel" aria-label="Sign in">
-                <div class="auth-panel-head">
-                  <span class="chip ok"><span class="dot"></span>Personal project</span>
-                  <p>I built BandRaven as a DJ, to keep up with new music from the artists and labels I follow. It is a personal project and I am not taking new sign-ups. If you already have an account, you can still sign in here.</p>
-                  <a class="link" href="https://jedipiehut.com/#bandraven-case">Read how I built it</a>
-                </div>
                 <div class="auth-card" id="authCard">
-                  <div class="auth-tabs">
-                    <button class="auth-tab active" data-m="login">Sign in</button>
+                  <div class="auth-panel-head">
+                    <h2>Existing accounts</h2>
+                    <p>New sign-ups are closed. You can try the demo without an account.</p>
                   </div>
                   <form id="authForm" novalidate>
                     <div class="field"><input type="email" id="afEmail" placeholder=" " autocomplete="email" value="${pendingEmail ? escAttr(pendingEmail) : ""}" ${requires2FA ? "readonly" : ""} /><label for="afEmail">Email</label></div>
                     <div class="field"><input type="password" id="afPass" placeholder=" " autocomplete="current-password" value="${pendingPass ? escAttr(pendingPass) : ""}" ${requires2FA ? "readonly" : ""} /><label for="afPass">Password</label></div>
                     ${requires2FA ? `<div class="field"><input type="text" id="afCode" placeholder=" " autocomplete="one-time-code" inputmode="numeric" maxlength="6" /><label for="afCode">2FA code</label></div><p class="auth-hint">Enter the 6-digit code from your authenticator or passkey app.</p>` : ""}
                     <div class="auth-err" id="authErr"></div>
-                    <button type="submit" class="btn btn-primary btn-lg shimmer auth-submit">${authButtonText()}</button>
+                    <button type="submit" class="btn btn-lg auth-submit">${authButtonText()}</button>
                     <button type="button" class="btn btn-ghost auth-passkey" style="margin-top:8px;width:100%;font-size:12px">Sign in with passkey instead</button>
                   </form>
                   <div class="auth-foot">
@@ -120,7 +117,7 @@
 
             <section class="landing-trust" aria-label="Product highlights">
               <div><strong>In date order</strong><span>Releases sorted by when they came out</span></div>
-              <div><strong>3</strong><span>sources: Apple Music, Bandcamp, Discogs</span></div>
+              <div><strong>2</strong><span>sources: Bandcamp and Discogs</span></div>
             </section>
 
             <section class="landing-section landing-preview" id="preview" aria-labelledby="previewTitle">
@@ -129,7 +126,7 @@
                   <div class="eyebrow">Product preview</div>
                   <h2 id="previewTitle">A release feed for people who follow music closely.</h2>
                 </div>
-                <p>Month groups, source badges, cover art, label context, and upcoming dates stay readable at a glance. Open the app, see what dropped, decide what to act on.</p>
+                <p>Browse by month, listen to a preview and save a release for later. <a class="link" href="/app.html?demo=1">Open the demo</a></p>
               </div>
               <div class="preview-shell">
                 <img src="/br/assets/product-preview-releases.png" loading="lazy" alt="BandRaven release radar showing upcoming and recent releases grouped by month" />
@@ -157,12 +154,12 @@
                 <article>
                   <span class="benefit-icon">${IC.search}</span>
                   <h3>Three sources in one feed</h3>
-                  <p>The feed brings together release links from Bandcamp and catalogue information from Apple Music and Discogs.</p>
+                  <p>The feed brings together release links from Bandcamp and catalogue information from Discogs.</p>
                 </article>
                 <article>
                   <span class="benefit-icon">${IC.purchase}</span>
                   <h3>From radar to shopping list</h3>
-                  <p>Preview on Bandcamp or Apple Music, flag releases for your purchase list, and queue them for your next order. The Friday check, without the tab pile.</p>
+                  <p>Listen to a preview where available and save releases to your purchase list for Friday.</p>
                 </article>
               </div>
             </section>
@@ -176,7 +173,7 @@
                 <h2 id="howTitle">You add artists, BandRaven watches them.</h2>
                 <ol class="how-list">
                   <li><span>01</span><div><h3>Add the artists and labels you follow</h3><p>Start with the names you care about. BandRaven never suggests anyone.</p></div></li>
-                  <li><span>02</span><div><h3>BandRaven checks for new releases</h3><p>BandRaven checks Bandcamp, Apple Music and Discogs and adds the releases it finds to the feed.</p></div></li>
+                  <li><span>02</span><div><h3>BandRaven checks for new releases</h3><p>BandRaven checks Bandcamp and Discogs and adds the releases it finds to the feed.</p></div></li>
                   <li><span>03</span><div><h3>See what came out</h3><p>A dated feed, grouped by month. You decide what matters.</p></div></li>
                 </ol>
               </div>
@@ -198,7 +195,7 @@
                 </details>
                 <details>
                   <summary>What sources does BandRaven check?</summary>
-                  <p>Apple Music for catalog matching and album embeds, Bandcamp for direct release links, and Discogs for catalog context. BandRaven built my Apple Music playlist every week until the server move broke the Apple Music link.</p>
+                  <p>Bandcamp provides release links and Discogs supplies catalogue details. Apple Music is currently disconnected. BandRaven built my Apple Music playlist every week until the server move broke the Apple Music link.</p>
                 </details>
               </div>
             </section>
@@ -228,10 +225,11 @@
         const shouldJump = b.hasAttribute("data-auth-jump");
         draw();
         if (shouldJump) {
-          const card = document.getElementById("authCard");
-          if (card) card.scrollIntoView({ block: "center", behavior: "smooth" });
           const email = document.getElementById("afEmail");
-          if (email) setTimeout(function() { email.focus(); }, 180);
+          if (email) {
+            email.focus({ preventScroll: true });
+            email.scrollIntoView({ block: "center", behavior: "instant" });
+          }
         }
       });
       var forgotBtn = document.getElementById("authForgot");
@@ -331,7 +329,8 @@
       const btn = document.querySelector("#authForm button[type=submit]");
       if (!email.includes("@") || !pass) {
         [fEmail, fPass].forEach(f => { f.classList.add("error", "flash"); setTimeout(() => f.classList.remove("flash"), 240); });
-        err.textContent = "Wrong email or password"; err.classList.add("show");
+        err.textContent = !email.includes("@") ? "Enter a valid email address" : "Enter your password";
+        err.classList.add("show");
         const card = $("#authCard"); card.classList.add("shake"); setTimeout(() => card.classList.remove("shake"), 440);
         return;
       }
@@ -516,8 +515,15 @@
           chip.onclick = function () {
             var name = chip.dataset.name;
             if (added.indexOf(name) > -1) return;
-            added.push(name); chip.classList.add("sel"); refreshCount();
-            if (window.API.ingestArtists) window.API.ingestArtists([name]).catch(function () {});
+            chip.disabled = true;
+            window.API.ingestArtists([name]).then(function (res) {
+              if (!res.ok || res.error) throw new Error("Not saved");
+              if (!added.includes(name)) added.push(name);
+              chip.classList.add("sel"); refreshCount();
+            }).catch(function () {
+              chip.disabled = false;
+              BR.toast("Couldn’t save artist", "Check your connection and try again.", "err");
+            });
           };
         });
       }

@@ -1,0 +1,56 @@
+/* Styles for demo-only release, purchase, and playlist controls. */
+:root { --demo-playlist-art: 40px; }
+
+.demo-release-hint,
+.demo-preview-note {
+  color: var(--text-2);
+  font-size: .875rem;
+  margin-block: 0 var(--s3);
+}
+
+.demo-preview-note { margin-block-start: var(--s3); }
+.demo-preview-play { cursor: pointer; }
+.demo-preview-play:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.demo-playlist-card {
+  display: grid;
+  gap: var(--s3);
+  justify-items: start;
+  margin-block-end: var(--s4);
+  padding: var(--s4);
+}
+.demo-playlist-card h2 { font-size: 1.125rem; }
+.demo-playlist-card p { color: var(--text-2); }
+.demo-playlist-card > div { min-width: 0; width: 100%; }
+.demo-playlist-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.demo-playlist-card [hidden], .demo-playlist-card [role="status"]:empty { display: none; }
+
+.demo-playlist-rows { list-style: none; padding: 0; margin: 0; }
+.demo-playlist-rows li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding-block: var(--s2);
+  border-block-start: 1px solid var(--line);
+}
+.demo-playlist-rows img { width: var(--demo-playlist-art); aspect-ratio: 1; border-radius: var(--r-xs); }
+.demo-playlist-rows li > div,
+.demo-playlist-rows label { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.demo-playlist-rows label { display: flex; align-items: center; gap: var(--s2); cursor: pointer; }
+.demo-playlist-rows small { display: block; color: var(--text-3); }
+.demo-playlist-match { accent-color: var(--accent); }
+
+@media (max-width: 720px) {
+  .demo-mode .rel-header-inner { padding-inline: var(--s4); }
+  .demo-mode .btn-sm, .demo-mode .pl-action { min-height: 36px; }
+  .demo-mode .pl-action { min-width: 36px; }
+  .demo-mode .rel-filter-group { max-width: 100%; flex-wrap: wrap; }
+  .demo-mode .rel-fpill { min-height: 32px; }
+  .demo-mode .demo-preview-play { min-width: 36px; min-height: 36px; }
+  .demo-mode .wrap { padding-bottom: 165px; }
+}
+
+@media (min-width: 721px) {
+  .demo-purchase .pl-item { grid-template-columns: auto minmax(0, 1fr) auto; }
+}

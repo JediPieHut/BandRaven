@@ -1,6 +1,129 @@
 /* BandRaven — Apple Music Playlist Sync page */
 (function () {
   var BR = window.BR, IC = BR.IC, state = BR.state, $ = BR.$, $$ = BR.$$, esc = BR.esc;
+  var demo = window.BRDemo;
+
+  function demoQueueHTML() {
+    var rows = Array.from(state.queue).map(function(id) {
+      return demo.catalogue.releases.find(function(rel) { return rel.id === id; });
+    }).filter(Boolean);
+    if (!rows.length) return '<p>Queue is empty. Add a release from Releases or your purchase list.</p>';
+    return '<ul class="demo-playlist-rows">' + rows.map(function(rel) {
+      return '<li><img src="' + esc(rel.coverUrl) + '" alt=""><div><strong>' + esc(rel.title) + '</strong><small>' + esc(rel.artistName) + '</small></div>' +
+        '<button class="btn btn-sm" type="button" data-demo-queue-open="' + esc(rel.id) + '">Open release</button>' +
+        '<button class="btn btn-sm btn-ghost" type="button" aria-label="Remove ' + esc(rel.title) + ' from queue" data-demo-queue-remove="' + esc(rel.id) + '">Remove</button></li>';
+    }).join('') + '</ul>';
+  }
+
+  function demoPlaylistsHTML() {
+    var playlist = demo.catalogue.samplePlaylist;
+    return '<div class="wrap demo-playlists">' +
+      '<div class="page-head"><div><h1>Playlists</h1><p>Apple Music is not connected in this demo.</p></div></div>' +
+      '<section class="card demo-playlist-card" aria-labelledby="demoPlaylistTitle">' +
+        '<h2 id="demoPlaylistTitle">Import a sample playlist</h2>' +
+        '<p><strong>' + esc(playlist.name) + '</strong> · ' + playlist.trackCount + ' tracks</p>' +
+        '<p>Find matching releases in the demo catalogue, then choose which to add to your purchase list.</p>' +
+        '<div class="demo-playlist-actions"><button class="btn btn-sm btn-primary" type="button" id="demoPlaylistMatch">Find matches</button>' +
+        '<button class="btn btn-sm" type="button" id="demoPlaylistPurchase">View purchase list</button></div>' +
+        '<p id="demoPlaylistStatus" role="status" aria-atomic="true"></p>' +
+        '<div id="demoPlaylistMatches"></div>' +
+        '<button class="btn btn-sm btn-primary" type="button" id="demoPlaylistAdd" hidden disabled>Add selected to purchase list</button>' +
+      '</section>' +
+      '<section class="card demo-playlist-card" aria-labelledby="demoQueueTitle">' +
+        '<h2 id="demoQueueTitle">Playlist queue</h2><p>Keep releases here to listen to later. The queue stays in the demo.</p>' +
+        '<div id="demoPlaylistQueue">' + demoQueueHTML() + '</div>' +
+        '<button class="btn btn-sm" type="button" id="demoQueueBrowse">Browse releases</button>' +
+      '</section></div>';
+  }
+
+  function bindDemoPlaylists(node) {
+    var queue = node.querySelector('#demoPlaylistQueue');
+    if (queue) queue.onclick = function(e) {
+      var open = e.target.closest('[data-demo-queue-open]');
+      var remove = e.target.closest('[data-demo-queue-remove]');
+      function refreshQueue() { queue.innerHTML = demoQueueHTML(); }
+      if (open) BR.openReleaseDetail(open.dataset.demoQueueOpen, refreshQueue);
+      if (remove) {
+        state.queue.delete(remove.dataset.demoQueueRemove);
+        BR.persist();
+        refreshQueue();
+        (queue.querySelector('[data-demo-queue-remove]') || node.querySelector('#demoQueueBrowse'))?.focus();
+      }
+    };
+    var browse = node.querySelector('#demoQueueBrowse');
+    if (browse) browse.onclick = function() { BR.goTo('releases'); };
+
+    var show = node.querySelector('#demoPlaylistMatch');
+    if (!show) return;
+    var add = node.querySelector('#demoPlaylistAdd');
+    var matches = node.querySelector('#demoPlaylistMatches');
+    var status = node.querySelector('#demoPlaylistStatus');
+    var purchase = node.querySelector('#demoPlaylistPurchase');
+    purchase.onclick = function() { state._plQ = ''; BR.goTo('purchase'); };
+    var rows = [];
+    var saving = false;
+    var available = new Set();
+    function renderMatches(selected) {
+      var saved = new Set(state.purchase.map(function(item) { return item.releaseId; }));
+      available = new Set(rows.filter(function(rel) { return !saved.has(rel.id); }).map(function(rel) { return rel.id; }));
+      matches.innerHTML = rows.length ? '<ul class="demo-playlist-rows">' + rows.map(function(rel) {
+        var title = '<span><strong>' + esc(rel.title) + '</strong><small>' + esc(rel.artistName) + '</small></span>';
+        return '<li><img src="' + esc(rel.coverUrl) + '" alt="">' +
+          (saved.has(rel.id) ? '<div>' + title + '<small>Already in purchase list</small></div>' :
+            '<label><input class="demo-playlist-match" type="checkbox" value="' + esc(rel.id) + '"' +
+              (selected?.has(rel.id) ? ' checked' : '') + '>' + title + '</label>') + '</li>';
+      }).join('') + '</ul>' : '';
+      add.hidden = !available.size;
+      matches.onchange();
+    }
+    function selectedIds() {
+      return Array.from(matches.querySelectorAll('.demo-playlist-match:checked'), function(box) { return box.value; })
+        .filter(function(id) { return available.has(id); });
+    }
+    matches.onchange = function() { add.disabled = saving || !selectedIds().length; };
+    show.onclick = async function() {
+      show.disabled = true;
+      status.textContent = 'Finding matches…';
+      try {
+        var results = await Promise.all([window.API.importFromApplePlaylist(demo.catalogue.samplePlaylist.id), window.API.getPurchaseItems()]);
+        if (!results[0].ok || !results[1].ok) throw new Error('Demo matches unavailable');
+        rows = results[0].matches;
+        state.purchase = results[1].items;
+        renderMatches();
+        status.textContent = rows.length ? rows.length + ' releases found for ' + results[0].total + ' tracks.' : 'No matching releases found.';
+        show.hidden = true;
+        (matches.querySelector('.demo-playlist-match') || purchase).focus();
+      } catch (_) {
+        status.textContent = 'Could not load matches. Try again.';
+      } finally {
+        show.disabled = false;
+      }
+    };
+    add.onclick = async function() {
+      var ids = [...new Set(selectedIds())];
+      if (saving || !ids.length) return;
+      saving = true;
+      add.disabled = true;
+      try {
+        var added = await Promise.allSettled(ids.map(function(id) { return window.API.addPurchaseItem({ releaseId: id }); }));
+        var result = await window.API.getPurchaseItems();
+        if (!result.ok) throw new Error('Demo purchase list unavailable');
+        var count = added.filter(function(entry) { return entry.status === 'fulfilled' && entry.value.ok; }).length;
+        state.purchase = result.items;
+        BR.persist();
+        BR.renderRail();
+        renderMatches(new Set(ids));
+        status.textContent = 'Added ' + count + (count === 1 ? ' release.' : ' releases.') +
+          (count !== ids.length ? ' Some releases could not be added.' : '');
+        purchase.focus();
+      } catch (_) {
+        status.textContent = 'Could not update the purchase list. Try again.';
+      } finally {
+        saving = false;
+        matches.onchange();
+      }
+    };
+  }
 
   var _playlists = [];
   var _status = null;
@@ -390,9 +513,11 @@
 
   BR.pages["apple-sync"] = {
     render: function() {
+      if (demo) return demoPlaylistsHTML();
       return '<div class="wrap"><div style="text-align:center;padding:60px;color:var(--text-4)">Loading…</div></div>';
     },
     init: function(node) {
+      if (demo) return bindDemoPlaylists(node);
       loadAndRender(node);
     },
   };

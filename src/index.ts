@@ -465,16 +465,17 @@ app.delete("/admin/users/:id", async (c) => {
 // Service status
 app.get("/status", sessionMiddleware, async (c) => {
   const user = c.var.user;
-  const appleConfigured = !!(user.appleDisconnected ? false : (
+  // Disconnecting a user token must not hide a configured reconnect option.
+  const appleConfigured = !!(
     process.env.APPLE_TEAM_ID &&
     process.env.APPLE_KEY_ID &&
     (process.env.APPLE_PRIVATE_KEY || process.env.APPLE_PRIVATE_KEY_PATH)
-  ));
+  );
   const appleUserTokenEnc = user.appleUserToken as string | undefined;
   const appleUserTokenExpires = user.appleUserTokenExpires;
   const tokenValid = !!(appleUserTokenEnc && appleUserTokenExpires && new Date(appleUserTokenExpires) > new Date());
   // Only report connected if user hasn't disconnected AND token exists and is valid
-  const appleConnected = !user.appleDisconnected && tokenValid;
+  const appleConnected = appleConfigured && !user.appleDisconnected && tokenValid;
   return c.json({ appleMusic: appleConfigured, appleMusicConnected: appleConnected, discogsToken: !!process.env.DISCOGS_TOKEN });
 });
 
@@ -1523,6 +1524,7 @@ ${body}
 app.get("/privacy", (c) => c.html(legalPage("Privacy", `
 <h1>Privacy</h1>
 <div class="meta">Updated: December 2026</div>
+<p>The demo uses a fictional music catalogue. Your demo library, filters, playlist queue and purchase list are stored in this browser, separately from any account. Choose Reset in the demo to start again. If your browser blocks storage, changes last only until you reload.</p>
 <p>BandRaven is a personal project by Brooke Whatnall in Berlin. It runs on my own server and is not taking new sign-ups.</p>
 <p>If you already have an account, BandRaven stores your email address, a hashed password, your artists, labels and purchase list, your settings, and your sign-in sessions with the browser and IP address they came from. If you connect Apple Music or a Bandcamp email inbox, it also stores the access details for that, encrypted, plus the release details it reads from those emails. One cookie keeps you signed in. There is no analytics and no advertising, and nothing is sold.</p>
 <p>To get a copy of your data, email <a href="mailto:info@brookewhatnall.com">info@brookewhatnall.com</a>. You can delete your account yourself in Settings, and everything above goes with it.</p>

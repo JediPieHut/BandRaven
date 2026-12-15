@@ -120,6 +120,23 @@ test("privacy boundaries on HTTP with a disposable Postgres cluster", { skip: !b
   const member = await login("member");
   const unverified = await login("unverified");
 
+  await t.test("parallel artist adds persist once across sessions and remove cleanly", async () => {
+    const path = "/library/artists";
+    const add = names => request(path + "/ingest", { ...member, method: "POST", body: { names } });
+    const results = await Promise.all([add("Night Relay"), add(" NIGHT RELAY ")]);
+    const counts = await Promise.all(results.map(async r => { assert.equal(r.status, 200); return (await r.json()).added; }));
+    assert.deepEqual(counts.sort(), [0, 1]);
+    const rows = async user => (await (await request(path, user)).json()).artists;
+    const returning = await login("member");
+    const saved = await rows(returning);
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].name.toLowerCase(), "night relay");
+    assert.deepEqual(await rows(tester), []);
+    assert.deepEqual(await (await request(`${path}/${saved[0].id}/releases`, member)).json(), { releases: [] });
+    assert.equal((await request(path, { ...returning, method: "DELETE", body: { ids: [saved[0].id] } })).status, 200);
+    assert.deepEqual(await rows(member), []);
+  });
+
   await t.test("upgraded shell and JavaScript have fresh URLs and no-store origin headers", async () => {
     const shell = await request("/app.html");
     assert.equal(shell.status, 200);
