@@ -19,14 +19,15 @@ test("portfolio mode replaces checkout and pricing with a personal-project notic
 });
 
 test("landing copy targets artists + labels, not broad music-lover positioning", () => {
-  assert.ok(authSource.includes("artists and labels you actually follow"), "hero eyebrow leads with artists + labels");
-  assert.ok(authSource.includes("BandRaven checks for releases from the artists and labels on my list and shows what it finds in date order."), "lede describes automated checking without promising complete coverage");
-  assert.ok(authSource.includes("Source links"), "proof points name source links");
+  assert.ok(authSource.includes("artists and labels I follow"), "preview mentions artists + labels");
+  assert.ok(authSource.includes("BandRaven checks Bandcamp and Discogs and puts the releases it finds in date order."), "preview describes automated checking without promising complete coverage");
+  assert.match(authSource, /artists and labels in the demo are fictional/);
+  assert.doesNotMatch(authSource, /Three sources in one feed/);
   assert.equal(authSource.includes("for music lovers"), false, "no broad music-lover positioning");
   assert.equal(authSource.includes("fairer discovery platform"), false, "no platform-mission overpromise on landing");
   assert.match(authSource, /href="https:\/\/jedipiehut\.com\/#bandraven-case">Read the case study<\/a>/);
   assert.match(authSource, /Existing accounts<\/h2>/);
-  assert.match(authSource, /New sign-ups are closed\. You can try the demo without an account\./);
+  assert.match(authSource, /I have closed sign-ups\. You do not need an account to try the demo\./);
   assert.match(authSource, /href="\/app\.html\?demo=1">Try the demo/);
 });
 
@@ -38,6 +39,6 @@ test("landing copy avoids banned hype vocabulary", () => {
 
 test("landing describes releases it finds without promising exhaustive coverage", () => {
   const landing = authSource.slice(authSource.indexOf('id="landingHeroTitle"'), authSource.indexOf('class="landing-footer"'));
-  assert.match(landing, /I built BandRaven to keep up with <span class="serif">new music\.<\/span>/);
+  assert.match(landing, /Hey, I thought I was <span class="serif">following them\.”<\/span>/);
   assert.doesNotMatch(landing, /\btwo months\b|\bevery (?:new release|release|artist)\b|everything, unfiltered|algorithmic gatekeeping, ever/i);
 });
