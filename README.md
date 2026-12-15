@@ -1,16 +1,10 @@
 # BandRaven
 
-> **bandraven.com runs this `portfolio-mode` branch.** It is the June 2026 build with sign-ups, checkout and analytics switched off. It is not the same code as `main`.
+> This checkout documents the December sprint candidate, not the live deployment. See the [product roadmap](PLAN.md) and [operator checklist](docs/sprint-release.md).
 
-BandRaven is a music release tracker for DJs and collectors. It follows the artists
-and labels you care about, aggregates new and upcoming releases from **Apple Music**,
-**Discogs**, and **Bandcamp**, and surfaces them in one library. It has a weekly email
-digest and an installable PWA front end. The Stripe Pro billing is still in the code,
-but it is switched off on this branch.
+BandRaven is a music release tracker for DJs and collectors. Follow artists and labels, check releases and keep a library. The sprint uses MusicBrainz, Discogs and Apple Music for catalogue discovery and keeps Bandcamp links and eligible email imports. See [discovery integration](docs/discovery-integration.md) for what each source covers. BandRaven also has a weekly digest and an installable PWA front end.
 
-This is the code behind [bandraven.com](https://bandraven.com), which is now a personal
-project and not taking sign-ups. It is open source (MIT), so you are free to self-host
-your own instance. [Read the case study](https://jedipiehut.com/#bandraven-case).
+Public sign-ups and checkout stay closed. BandRaven is open source (MIT) and can be self-hosted. [Visit BandRaven](https://bandraven.com) or [read the case study](https://jedipiehut.com/#bandraven-case).
 
 I built BandRaven with Claude and Cursor, which is why they show up as contributors. I worked out what was needed, gave the agents the build framework, and tried each build iteration in my daily digging for new tunes.
 

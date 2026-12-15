@@ -1,0 +1,59 @@
+.follow-panel, .history-source {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: var(--s3);
+  margin-block-end: var(--s3);
+  overflow-wrap: anywhere;
+}
+.follow-panel[hidden], .follow-panel [hidden], .history-source[hidden] { display: none; }
+.follow-panel p, .history-note { margin-block: var(--s1) var(--s2); }
+.follow-panel h3 { margin-block: var(--s2) var(--s1); }
+.follow-head, .follow-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.follow-head { justify-content: space-between; }
+.follow-query, .follow-panel small, .history-releases small, .history-note, .history-foot { color: var(--text-3); }
+.follow-panel small, .history-releases small { display: block; }
+.follow-results, .history-releases { list-style: none; margin: 0 0 var(--s2); padding: 0; }
+.follow-results li, .history-releases li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--s1) var(--s2);
+  padding-block: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.follow-results li > div, .history-releases li > div { min-width: 0; }
+.follow-name, .lib-disc-btn.lib-history-link {
+  color: var(--accent-h);
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+.lib-disc-btn.lib-history-link {
+  width: auto;
+  flex: 0 0 auto;
+  opacity: 1;
+  padding-inline: var(--s1);
+  transition: none;
+}
+.follow-form, .history-filters {
+  display: grid;
+  gap: var(--s2);
+  align-items: end;
+  max-width: 46rem;
+}
+.follow-form { margin-block-start: var(--s2); }
+.history-filters { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); margin-block: var(--s3); }
+.follow-form label, .history-filters label { display: grid; gap: var(--s1); min-width: 0; }
+.follow-form input, .follow-form select, .history-filters input, .history-filters select { width: 100%; min-width: 0; }
+.follow-form button { justify-self: start; }
+.follow-form [role="alert"]:empty { display: none; }
+.entity-history h1 { overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .history-filters { grid-template-columns: minmax(0, 1fr); }
+}

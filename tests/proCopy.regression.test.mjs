@@ -20,7 +20,7 @@ test("portfolio mode replaces checkout and pricing with a personal-project notic
 
 test("landing copy targets artists + labels, not broad music-lover positioning", () => {
   assert.ok(authSource.includes("artists and labels I follow"), "preview mentions artists + labels");
-  assert.ok(authSource.includes("BandRaven checks Bandcamp and Discogs and puts the releases it finds in date order."), "preview describes automated checking without promising complete coverage");
+  assert.ok(authSource.includes("BandRaven checks MusicBrainz, Discogs and Apple Music and puts the releases it finds in date order."), "preview describes automated checking without claiming Bandcamp coverage");
   assert.match(authSource, /artists and labels in the demo are fictional/);
   assert.doesNotMatch(authSource, /Three sources in one feed/);
   assert.equal(authSource.includes("for music lovers"), false, "no broad music-lover positioning");

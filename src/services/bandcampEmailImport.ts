@@ -1,5 +1,6 @@
 import { ImapFlow, type SearchObject } from "imapflow";
 import { simpleParser } from "mailparser";
+import { hash, isBandcampSender, isReceipt, parseBandcampNotice, type EvidenceInput } from "./signalEvidence.js";
 
 export interface ImapImportConfig {
   host: string;
@@ -24,6 +25,7 @@ export interface BandcampEmailScanResult {
   scanned: number;
   found: number;
   purchases: BandcampEmailPurchase[];
+  notices: EvidenceInput[];
 }
 
 export async function verifyImapConnection(config: ImapImportConfig): Promise<void> {
@@ -38,52 +40,66 @@ export async function verifyImapConnection(config: ImapImportConfig): Promise<vo
 
 export async function scanBandcampEmails(
   config: ImapImportConfig,
-  options: { maxMessages?: number; since?: Date | null } = {},
+  options: { maxMessages?: number; since?: Date | null; noticesOnly?: boolean } = {},
 ): Promise<BandcampEmailScanResult> {
   const maxMessages = Math.max(1, Math.min(500, options.maxMessages || 100));
   const client = createClient(config);
   const purchases: BandcampEmailPurchase[] = [];
+  const notices: EvidenceInput[] = [];
   let scanned = 0;
+  const deadline = setTimeout(() => client.close(), 45_000);
+  const maxBytes = 512_000;
 
   try {
     await client.connect();
     await client.mailboxOpen(config.mailbox || "INBOX", { readOnly: true });
 
-    const query = bandcampSearchQuery(options.since || null);
+    const query: SearchObject = options.noticesOnly ? { from: "bandcamp.com", ...(options.since ? { since: options.since } : {}) }
+      : bandcampSearchQuery(options.since || null);
     const searchResult = await client.search(query, { uid: true });
     const uids = Array.isArray(searchResult) ? searchResult : [];
     const recentUids = uids.sort((a, b) => b - a).slice(0, maxMessages);
-    if (!recentUids.length) return { scanned, found: 0, purchases };
+    if (!recentUids.length) return { scanned, found: 0, purchases, notices };
 
     for await (const msg of client.fetch(recentUids, {
       uid: true,
-      source: true,
+      size: true,
+      source: { start: 0, maxLength: maxBytes },
       envelope: true,
       internalDate: true,
     }, { uid: true })) {
       scanned++;
-      if (!msg.source) continue;
-
-      const parsed = await simpleParser(msg.source);
-      const extracted = extractBandcampPurchase({
-        uid: msg.uid,
-        messageId: parsed.messageId || null,
-        subject: parsed.subject || msg.envelope?.subject || null,
-        text: parsed.text || "",
-        html: typeof parsed.html === "string" ? parsed.html : "",
-        receivedAt: dateOrNull(parsed.date || msg.internalDate || null),
-      });
-      if (extracted) purchases.push(extracted);
+      if (!msg.source || (msg.size ?? msg.source.length) > maxBytes) continue;
+      const { purchase, notice } = await classifyBandcampMessage({ uid: msg.uid, source: msg.source,
+        subject: msg.envelope?.subject, internalDate: msg.internalDate }, options.noticesOnly);
+      if (purchase) purchases.push(purchase);
+      if (notice) notices.push(notice);
     }
   } finally {
+    clearTimeout(deadline);
     await safeLogout(client);
   }
 
-  return { scanned, found: purchases.length, purchases };
+  return { scanned, found: purchases.length, purchases, notices };
+}
+
+export async function classifyBandcampMessage(msg: { uid: number; source: Buffer; subject?: string; internalDate?: Date | string }, noticesOnly = false) {
+  const parsed = await simpleParser(msg.source, { skipImageLinks: true });
+  const from = parsed.from?.value.length === 1 ? parsed.from.value[0].address || "" : "";
+  const input = {
+    uid: msg.uid, messageId: parsed.messageId || null, subject: parsed.subject || msg.subject || null,
+    text: parsed.text || "", html: typeof parsed.html === "string" ? parsed.html : "",
+    receivedAt: dateOrNull(msg.internalDate || parsed.date || null),
+  };
+  if (!isBandcampSender(from)) return { purchase: null, notice: null };
+  if (isReceipt(input)) return { purchase: noticesOnly ? null : extractBandcampPurchase(input), notice: null };
+  const notice = parseBandcampNotice({ ...input, from });
+  if (notice && input.messageId) notice.sourceSalt = hash(input.messageId);
+  return { purchase: null, notice };
 }
 
 function createClient(config: ImapImportConfig) {
-  return new ImapFlow({
+  const client = new ImapFlow({
     host: config.host,
     port: config.port,
     secure: config.secure,
@@ -102,6 +118,10 @@ function createClient(config: ImapImportConfig) {
     verifyOnly: false,
     disableAutoIdle: true,
   });
+  // Requests also reject on a dropped socket. Avoid unhandled EventEmitter
+  // errors without logging provider details or credentials.
+  client.on("error", () => client.close());
+  return client;
 }
 
 async function safeLogout(client: ImapFlow) {

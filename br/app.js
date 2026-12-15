@@ -67,25 +67,31 @@ window.BR = (function () {
   }
   const BASE_NAV = [
     { id: "releases", label: "Releases", icon: IC.releases, count: () => state.liveReleaseCount || 0 },
+    { id: "gigs", label: "Gigs", get icon() { return window.BR?.gigs?.calendarIcon || IC.releases; } },
+    { id: "signals", label: "Signals", icon: IC.bell, accountOnly: true },
     { id: "library", label: "Library", icon: IC.library, count: () => state.libArtists.length + state.libLabels.length },
     { id: "bandcamp-email", label: "Bandcamp", icon: IC.bandcamp || IC.link, count: () => null, ownerOnly: true },
     { id: "purchase", label: "Purchase", icon: IC.purchase, count: () => state.purchase.filter(p => p.lane === "buy").length },
     { id: "apple-sync", label: "Playlists", icon: IC.apple, count: () => null },
+    { id: "friends", label: "Friends", icon: IC.user, accountOnly: true },
     { id: "settings", label: "Settings", icon: IC.settings, count: () => null },
   ];
+  const MOBILE_PRIMARY = new Set(["releases", "gigs", "signals", "library"]);
   function getNavItems() {
-    return BASE_NAV.filter(n => demo ? !n.ownerOnly && n.id !== "settings" : !n.ownerOnly || isFeatureOwner());
+    return BASE_NAV.filter(n => demo ? !n.ownerOnly && !n.accountOnly && n.id !== "settings" :
+      (!n.accountOnly || !!state.user && !!pages[n.id]) && (!n.ownerOnly || isFeatureOwner()));
   }
   function renderRail() {
     var mk = $("#railMark");
     if (mk) mk.innerHTML = vinylSVG;
 
-    $("#railNav").innerHTML = getNavItems().map(n => {
-      const c = n.count ? n.count() : null;
+    const items = getNavItems();
+    $("#railNav").innerHTML = items.map(n => {
+      const isGigs = n.id === "gigs", c = isGigs ? window.BR?.gigs?.count() : n.count ? n.count() : null;
       const cls = `rail-item ${state.route === n.id ? "active" : ""}`;
       const labelHtml = `<span class="rail-label">${n.label}</span>`;
-      return `<button type="button" class="${cls}" aria-label="${n.label}" data-route="${n.id}">
-        ${n.icon}${labelHtml}${c ? `<span class="rail-count">${c}</span>` : ""}</button>`;
+      return `<button type="button" class="${cls}" aria-label="${isGigs ? window.BR?.gigs?.label() || n.label : n.label}" data-route="${n.id}">
+        ${n.icon}${labelHtml}${c ? (isGigs ? gigNavPill(c) : `<span class="rail-count">${c}</span>`) : ""}</button>`;
     }).join("");
     $$("#railNav .rail-item").forEach(it => it.onclick = () => goTo(it.dataset.route));
 
@@ -116,16 +122,83 @@ window.BR = (function () {
       ru.onclick = () => goTo("settings");
     }
 
-    // mobile tabbar
-    $("#tabbar").innerHTML = getNavItems().map(n =>
-      `<a href="#${n.id}" data-route="${n.id}" class="${state.route === n.id ? "active" : ""}">${n.icon}<span>${n.label}</span></a>`).join("");
-    $$("#tabbar a").forEach(a => a.onclick = e => { e.preventDefault(); goTo(a.dataset.route); });
+    renderMobileNav(items);
+  }
+  function gigNavPill(count) {
+    return `<span class="rail-count gig-nav-count" aria-hidden="true">${count > 99 ? "99+" : count}</span>`;
+  }
+
+  function renderMobileNav(items) {
+    const primary = items.filter(n => MOBILE_PRIMARY.has(n.id));
+    const overflow = items.filter(n => !MOBILE_PRIMARY.has(n.id));
+    const more = $("#mobileNavToggle");
+    for (const [group, links] of [[$("#mobileNavPrimary"), primary], [$("#mobileNavOverflow"), overflow]]) {
+      const routes = links.map(n => n.id).join(" ");
+      // Badge and library refreshes must not disturb focus or close More.
+      if (group.dataset.routes !== routes) {
+        const focusedRoute = group.contains(document.activeElement) ? document.activeElement.dataset.route : null;
+        group.innerHTML = links.map(n => {
+          const gigs = n.id === "gigs" ? window.BR?.gigs : null;
+          return `<a href="#${n.id}" data-route="${n.id}"${MOBILE_PRIMARY.has(n.id) ? ' class="mobile-nav-tab"' : ""}${gigs ? ` aria-label="${gigs.label()}"` : ""}><span class="mobile-nav-icon" aria-hidden="true">${n.icon}</span><span class="mobile-nav-label">${n.label}</span>${gigs?.count() ? gigNavPill(gigs.count()) : ""}</a>`;
+        }).join("");
+        group.dataset.routes = routes;
+        if (focusedRoute) ($(`[data-route="${focusedRoute}"]`, group) || more).focus();
+      }
+    }
+    $$("#tabbar a").forEach(link => {
+      const current = link.dataset.route === state.route;
+      link.classList.toggle("active", current);
+      if (current) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+    const current = overflow.find(n => n.id === state.route);
+    more.classList.toggle("active", !!current);
+    if (current) more.setAttribute("aria-description", `Current page: ${current.label}`);
+    else more.removeAttribute("aria-description");
+  }
+
+  function setMobileMore(open, restoreFocus = false) {
+    const panel = $("#mobileNavOverflow"), toggle = $("#mobileNavToggle");
+    if (panel.hidden === !open) return;
+    panel.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+    if (!open && restoreFocus) toggle.focus();
+  }
+
+  function bindMobileNav() {
+    const tabbar = $("#tabbar"), more = $("#mobileNavMore"), panel = $("#mobileNavOverflow");
+    $("#mobileNavToggle").onclick = () => setMobileMore(panel.hidden);
+    tabbar.addEventListener("click", e => {
+      const link = e.target.closest("a[data-route]");
+      if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      goTo(link.dataset.route);
+    });
+    const dismissOutside = e => {
+      if (!more.contains(e.target)) setMobileMore(false);
+    };
+    document.addEventListener("click", dismissOutside, true);
+    document.addEventListener("focusin", e => {
+      // Do not move the player while a pointer press on its controls is in progress.
+      if (e.target.matches(":focus-visible")) dismissOutside(e);
+    });
+    window.matchMedia("(max-width: 880px)").addEventListener("change", e => {
+      if (!e.matches) setMobileMore(false);
+    });
   }
 
   /* ── router ────────────────────────────────── */
-  function goTo(route) {
-    if (!pages[route] || (demo && route !== "artist" && !getNavItems().some(n => n.id === route))) return;
-    if (demo) {
+  function restoreAccountRoute() {
+    if ($("#appStage").classList.contains("hidden")) return;
+    const hash = location.hash;
+    if (BR.social?.initialRoute()) return goTo("friends", true);
+    if (hash.startsWith("#history?") && pages.history) return goTo("history");
+    const route = getNavItems().find(item => "#" + item.id === hash)?.id || "releases";
+    goTo(route, true);
+  }
+  function goTo(route, restoring = false) {
+    if (!pages[route] || (demo && route !== "artist" && route !== "history" && !getNavItems().some(n => n.id === route))) return;
+    if (demo && route !== "history") {
       const hash = route === "artist" ? "#detail/" + encodeURIComponent(state._artist.id) : "#" + route;
       if (location.hash !== hash) history.pushState({}, "", hash);
     }
@@ -133,6 +206,10 @@ window.BR = (function () {
       toast("Unavailable", "Bandcamp email import is not available yet.", "err");
       route = "releases";
     }
+    if (!demo && !restoring && getNavItems().some(item => item.id === route) && location.hash !== "#" + route) {
+      history.pushState({}, "", "#" + route);
+    }
+    setMobileMore(false, $("#mobileNavOverflow").contains(document.activeElement));
     state.route = route;
     closeSheet();
     renderRail();
@@ -170,6 +247,7 @@ window.BR = (function () {
 
   /* ── detail sheet ──────────────────────────── */
   function openSheet(html) {
+    player.setExpanded(false);
     const s = $("#sheet"); s.innerHTML = html; s.classList.add("show"); s.setAttribute("aria-hidden", "false");
     $("#scrim").classList.add("show");
   }
@@ -177,208 +255,11 @@ window.BR = (function () {
     $("#sheet").classList.remove("show"); $("#sheet").setAttribute("aria-hidden", "true");
     $("#scrim").classList.remove("show");
     player.openSheetId = null;
-    // Re-show mini player dock that was visually hidden while the sheet was open.
-    var pd = document.getElementById("playerDock");
-    if (pd) pd.classList.remove("sheet-hidden");
     player.onSheetClose();
   }
 
-  /* ── persistent player dock ────────────────────────────────────────── */
-  // The live player iframe must outlive the sheet (whose innerHTML is wiped on
-  // every open), so it lives in a standalone fixed dock that is never destroyed.
-  // Two visual modes: "expanded" (pinned as the open card's footer) and the
-  // floating mini-bar shown when the card is collapsed. Playback persists across
-  // both, site-wide, across route changes.
-  var player = {
-    cur: null,            // { id, kind:"embed"|"preview", artist, title, cover, track }
-    audio: null,          // <Audio> for 30s previews (we control these)
-    engaged: false,       // user interacted with the embed (likely playing) → keep mini on close
-    playing: false,
-    expanded: false,
-    openSheetId: null,    // release id the detail sheet is currently open for
+  const player = window.BRPlayerDock;
 
-    els: function () {
-      return {
-        dock: $("#playerDock"), bar: $("#pdockBar"), art: $("#pdockArt"),
-        title: $("#pdockTitle"), sub: $("#pdockSub"), embed: $("#pdockEmbed"),
-        pp: $("#pdockPlay"), toggle: $("#pdockToggle"),
-      };
-    },
-
-    showEmbed: function (rel, embedHTML) {
-      var e = this.els(); if (!e.dock) return;
-      var same = this.cur && this.cur.kind === "embed" && this.cur.id === rel.id && e.embed.querySelector("iframe");
-      this._stopAudio();
-      this.cur = {
-        id: rel.id, kind: "embed",
-        artist: rel.artistName || rel.artist_name || "",
-        title: rel.title || "",
-        cover: rel.coverUrl || rel.cover_url || null,
-        track: "",
-      };
-      if (!same) {
-        this.engaged = false; this.playing = false;
-        this._clearRows();
-        e.embed.innerHTML = embedHTML;
-      }
-      this.renderMeta();
-      this.setPlaying(this.playing);
-      this.show();
-      this.setExpanded(true);
-    },
-
-    playPreview: function (rel, trackName, url) {
-      var e = this.els(); if (!e.dock || !url) return;
-      this._stopAudio();
-      this._clearRows();
-      e.embed.innerHTML = "";
-      this.cur = {
-        id: rel.id, kind: "preview",
-        artist: rel.artistName || rel.artist_name || "",
-        title: rel.title || "",
-        cover: rel.coverUrl || rel.cover_url || null,
-        track: trackName || "",
-      };
-      this.engaged = true;
-      var self = this;
-      this.audio = new Audio(url);
-      this.audio.onended = function () { self.setPlaying(false); self._clearRows(); };
-      this.startAudio();
-      this.renderMeta();
-      this.setPlaying(true);
-      this.show();
-      this.setExpanded(false);
-    },
-
-    startAudio: function () {
-      const current = this.audio;
-      current.play().catch(error => {
-        if (this.audio !== current || error.name === "AbortError") return;
-        this.setPlaying(false);
-        this._clearRows();
-        toast("Preview unavailable", "Try another track or check your connection.", "err");
-      });
-    },
-    togglePreview: function () {
-      if (!this.audio) return;
-      // A failed media element can still report paused=false. Reload it on retry.
-      if (this.audio.error) this.audio.load();
-      if (this.audio.paused) { this.startAudio(); this.setPlaying(true); }
-      else { this.audio.pause(); this.setPlaying(false); }
-    },
-
-    syncOpen: function (id) {
-      if (this.cur && this.cur.id === id) { this.show(); this.setExpanded(this.cur.kind === "embed"); }
-    },
-
-    reopen: function () { if (this.cur && BR.openReleaseDetail) BR.openReleaseDetail(this.cur.id); },
-
-    onSheetClose: function () {
-      // Keep mini-bar visible when engaged, but don't try to expand (player is inline in sheet)
-      if (this.cur && this.engaged) this.setExpanded(false);
-      else this.hide();
-      // Always hide dock expanded state since player is inline in sheet
-      this.setExpanded(false);
-    },
-
-    setExpanded: function (on) {
-      var e = this.els(); if (!e.dock) return;
-      this.expanded = !!(on && this.cur);
-      e.dock.classList.toggle("expanded", this.expanded);
-      // Reserve space in the open release sheet so its (short, tracklist-free) content
-      // clears the bottom-pinned dock player. See .dock-expanded .sheet-footer in CSS.
-      document.body.classList.toggle("dock-expanded", this.expanded);
-      this.updateToggle();
-      var body = document.querySelector("#sheet .sheet-body");
-      var self = this;
-      requestAnimationFrame(function () {
-        if (self.expanded && body) body.style.paddingBottom = (e.dock.offsetHeight + 24) + "px";
-        else if (body) body.style.paddingBottom = "";
-      });
-    },
-
-    setPlaying: function (on) {
-      var e = this.els(); if (!e.dock) return;
-      this.playing = !!on;
-      e.dock.classList.toggle("playing", this.playing);
-      if (e.pp) e.pp.innerHTML = this.playing ? IC.pause : IC.playFill;
-    },
-
-    updateToggle: function () {
-      var e = this.els(); if (!e.toggle) return;
-      e.toggle.innerHTML = this.expanded ? IC.chevD : IC.chevU;
-      e.toggle.title = this.expanded ? "Minimise player" : "Expand player";
-    },
-
-    renderMeta: function () {
-      var e = this.els(), c = this.cur; if (!e.dock || !c) return;
-      e.dock.classList.toggle("kind-embed", c.kind === "embed");
-      e.dock.classList.toggle("kind-preview", c.kind === "preview");
-      e.dock.classList.toggle("has-embed", c.kind === "embed");
-      e.art.innerHTML = c.cover ? '<img src="' + esc(c.cover) + '" alt="" />' : vinylSVG;
-      var primary = c.track || c.title || "";
-      var secondary = c.track ? (c.artist + (c.title ? " · " + c.title : "")) : c.artist;
-      e.title.textContent = primary;
-      e.sub.textContent = secondary;
-    },
-
-    show: function () {
-      var e = this.els(); if (!e.dock) return;
-      e.dock.classList.remove("sheet-hidden");
-      e.dock.classList.add("show"); e.dock.setAttribute("aria-hidden", "false");
-    },
-
-    hide: function () {
-      var e = this.els(); if (!e.dock) return;
-      this._stopAudio();
-      this._clearRows();
-      e.embed.innerHTML = "";
-      e.dock.classList.remove("show", "expanded", "playing", "has-embed", "kind-embed", "kind-preview");
-      document.body.classList.remove("dock-expanded");
-      e.dock.setAttribute("aria-hidden", "true");
-      var body = document.querySelector("#sheet .sheet-body");
-      if (body) body.style.paddingBottom = "";
-      this.cur = null; this.engaged = false; this.playing = false; this.expanded = false;
-    },
-
-    _stopAudio: function () { if (this.audio) { try { this.audio.pause(); } catch (x) {} this.audio = null; } },
-    _clearRows: function () { $$(".track-playable.playing").forEach(function (r) { r.classList.remove("playing"); }); },
-  };
-
-  function initPlayer() {
-    var dock = $("#playerDock"); if (!dock) return;
-    dock.innerHTML =
-      '<div class="pdock-bar" id="pdockBar">' +
-        '<button class="pdock-art" id="pdockArt" title="Expand player"></button>' +
-        '<div class="pdock-info" id="pdockInfo">' +
-          '<div class="pdock-title" id="pdockTitle"></div>' +
-          '<div class="pdock-sub" id="pdockSub"></div>' +
-        '</div>' +
-        '<span class="pdock-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' +
-        '<button class="pdock-btn pdock-pp" id="pdockPlay" title="Play / pause">' + IC.playFill + '</button>' +
-        '<button class="pdock-btn pdock-toggle" id="pdockToggle" title="Expand player">' + IC.chevU + '</button>' +
-        '<button class="pdock-btn pdock-x" id="pdockClose" title="Close player">' + IC.x + '</button>' +
-      '</div>' +
-      '<div class="pdock-embed" id="pdockEmbed"></div>';
-    $("#pdockClose").onclick = function (e) { e.stopPropagation(); player.hide(); };
-    $("#pdockToggle").onclick = function (e) { e.stopPropagation(); player.expanded ? closeSheet() : player.reopen(); };
-    $("#pdockPlay").onclick = function (e) { e.stopPropagation(); player.togglePreview(); };
-    var expandIfMini = function () { if (!player.expanded) player.reopen(); };
-    $("#pdockArt").onclick = expandIfMini;
-    $("#pdockInfo").onclick = expandIfMini;
-    // Heuristic for cross-origin embeds: a click that lands inside the iframe
-    // steals focus from the parent window → treat as "user engaged the player".
-    window.addEventListener("blur", function () {
-      setTimeout(function () {
-        var emb = $("#pdockEmbed");
-        if (emb && document.activeElement && emb.contains(document.activeElement)) {
-          player.engaged = true; player.setPlaying(true);
-        }
-      }, 0);
-    });
-  }
-
-  
   /* ── count-up numbers ──────────────────────── */
   function countUp(node, target, opts) {
     opts = opts || {}; const dur = opts.dur || 800; const t0 = performance.now();
@@ -446,10 +327,11 @@ window.BR = (function () {
       const typing = tag === "input" || tag === "textarea" || tag === "select" || e.target.isContentEditable;
       if (e.key === "Escape") {
         if (kbModalOpen()) { closeKbModal(); return; }
+        if (!$("#mobileNavOverflow").hidden) { e.preventDefault(); setMobileMore(false, true); return; }
         closeSheet();
         return;
       }
-      if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (typing || $("#tabbar").contains(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
 
       // gmail-style "g then x" navigation sequences.
       if (_gPrefix) {
@@ -506,6 +388,7 @@ window.BR = (function () {
     $("#onbScreen").classList.add("hidden");
     $("#appStage").classList.remove("hidden");
     renderRail();
+    window.BR?.gigs?.start();
     loadPurchaseList();
     loadLibraryCounts();
     if (demo) {
@@ -518,8 +401,9 @@ window.BR = (function () {
       storageNote();
       document.addEventListener("click", () => setTimeout(storageNote, 0));
       $("#demoReset").onclick = () => {
-        if (!confirm("Reset your demo library, playlist and purchase list?")) return;
+        if (!confirm("Reset your demo changes?")) return;
         demo.reset();
+        window.BR?.gigs?.resetDemo();
         try {
           [LS, "br_rel_sort", "br_rel_types", "br_rel_srcs", "br_rel_preview"].forEach(k => localStorage.removeItem(k === LS ? k : "bandraven:demo:" + k));
         } catch { /* The in-memory demo resets on reload. */ }
@@ -527,6 +411,7 @@ window.BR = (function () {
         location.reload();
       };
       const restore = () => {
+        if (location.hash.startsWith("#history?")) return goTo("history");
         const detail = location.hash.startsWith("#detail/");
         if (detail) {
           const matches = item => "#detail/" + encodeURIComponent(item.id) === location.hash;
@@ -547,7 +432,8 @@ window.BR = (function () {
       return;
     }
     maybeAutoSync();
-    goTo("releases");
+    window.addEventListener("hashchange", restoreAccountRoute);
+    restoreAccountRoute();
     // Older login responses may only have a partial user. Use the authenticated
     // session projection, not the email or a legacy isAdmin field, to fill gaps.
     const user = state.user;
@@ -698,8 +584,9 @@ window.BR = (function () {
 
   function boot() {
     setAccent(state.accent);
+    bindMobileNav();
     bindKeys();
-    initPlayer();
+    player.init();
     if (!demo) initInstallBanner();
     // Check for existing session — skip auth if logged in
     if (window.API) {

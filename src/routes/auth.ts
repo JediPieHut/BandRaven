@@ -72,7 +72,7 @@ auth.post("/login", zValidator("json", loginSchema), async (c) => {
   const { sessionId, expiresAt } = await createSession(user.id, c.req.header("User-Agent") || null, null);
   setSessionCookie(c, sessionId, expiresAt);
 
-  return c.json({ user: sessionUser(user) });
+  return c.json({ user: await sessionUser(user) });
 });
 
 /* ── Passkey (WebAuthn) login ───────────────── */
@@ -165,7 +165,7 @@ auth.post("/passkey/verify", async (c) => {
   const { sessionId, expiresAt } = await createSession(userRow.id, c.req.header("User-Agent") || null, null);
   setSessionCookie(c, sessionId, expiresAt);
 
-  return c.json({ ok: true, user: sessionUser(userRow) });
+  return c.json({ ok: true, user: await sessionUser(userRow) });
 });
 
 /* ── POST /auth/logout ──────────────────────── */

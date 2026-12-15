@@ -161,6 +161,10 @@ emailImportRoutes.post("/me/email-import/bandcamp/connect", zValidator("json", c
       mailbox: body.mailbox,
       enabled: true,
       autoSync: body.autoSync,
+      signalMode: "off",
+      signalAttemptAt: null,
+      signalSyncedAt: null,
+      signalError: false,
       lastError: null,
       updatedAt: now,
     }).where(eq(imapConnections.id, existing.id));
@@ -258,8 +262,9 @@ emailImportRoutes.post("/me/email-import/bandcamp/sync", zValidator("json", sync
           userId,
           name: item.artistName,
           normalizedName: artistNorm,
-          matchedProvider: item.bandcampUrl ? "bandcamp" : null,
-          matchedLinks: item.bandcampUrl ? { bandcamp: item.bandcampUrl } : null,
+          // A receipt links to a purchase, not necessarily the artist's store.
+          matchedProvider: null,
+          matchedLinks: null,
         });
         artistCount++;
         addedArtists++;

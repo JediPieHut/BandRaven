@@ -5,8 +5,9 @@
   var STATUS = { matched: ["ok", "Matched"], ambiguous: ["warn", "Resolve ›"], pending: ["warn", "Pending"], unmatched: ["err", "New"], matching: ["pending", "..."], not_found: ["err", "Not found"] };
   function prov(p) { return p === "apple_music" ? IC.apple : p === "spotify" ? IC.spotify : p === "discogs" ? IC.discogs : ""; }
   function normName(s) { return String(s || "").toLowerCase().normalize("NFC").replace(/[^\p{L}\p{M}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim(); }
-  function mapArtist(a) { return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates }; }
-  function mapLabel(l) { return { id: l.id, name: l.name, status: l.matchStatus || "unmatched", matchedProvider: l.matchedProvider, matchedName: l.matchedName, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork }; }
+  function mapLabel(l) { return { id: l.id, name: l.name, status: l.matchStatus || 'unmatched', matchedProvider: l.matchedProvider,
+    matchedProviderId: l.matchedProviderId, matchedName: l.matchedName, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork, syncIssue: l.syncIssue }; }
+  function mapArtist(a) { return { ...mapLabel(a), discogsId: a.discogsId, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates }; }
 
   function labelDetail(item, links) {
     const query = encodeURIComponent(item.name);
@@ -19,8 +20,10 @@
       </div>`;
     }
     return `<div class="lib-detail lib-label-detail" style="display:none">
+      ${item.syncIssue ? `<p>${esc(item.syncIssue)}</p>` : ''}
       ${field('discogs','Discogs',links.discogs,'https://www.discogs.com/label/…','https://www.discogs.com/search/?type=label&q='+query)}
       ${field('bandcamp','Bandcamp',links.bandcamp || links.bandcampUrl,'https://label.bandcamp.com','https://bandcamp.com/search?q='+query+'&item_type=b')}
+      ${field('musicbrainz','MusicBrainz',links.musicbrainz,'https://musicbrainz.org/label/…','https://musicbrainz.org/search?type=label&query='+query)}
       <div role="alert"></div><button type="button" class="btn btn-sm btn-primary detail-save">Save links</button>
     </div>`;
   }
@@ -30,7 +33,18 @@
     var info = STATUS[s] || STATUS.unmatched;
     var cls = info[0], label = info[1];
     var pIcon = item.matchedProvider || item.matched_provider || "";
-    var links = item.matchedLinks || item.matched_links || {};
+    var kind = key.startsWith('label:') ? 'label' : 'artist';
+    var links = { ...(item.matchedLinks || item.matched_links || {}) };
+    var discogsId = pIcon === 'discogs' ? item.matchedProviderId : item.discogsId;
+    if (!Object.hasOwn(links, 'discogs') && /^[1-9]\d{0,14}$/.test(discogsId || '')) links.discogs = `https://www.discogs.com/${kind}/${discogsId}`;
+    if (!Object.hasOwn(links, 'apple_music') && pIcon === 'apple_music' && /^[1-9]\d{0,14}$/.test(item.matchedProviderId || '')) links.apple_music = `https://music.apple.com/de/artist/${item.matchedProviderId}`;
+    if (!Object.hasOwn(links, 'musicbrainz') && kind === 'label' && pIcon === 'musicbrainz') {
+      const profile = `https://musicbrainz.org/label/${item.matchedProviderId}`;
+      if (BR.follow.mbidOf('label', profile)) links.musicbrainz = profile;
+    }
+    const status = item.syncIssue
+      ? '<button type="button" class="chip warn lib-sync-issue" title="' + esc(item.syncIssue) + '">Needs profile</button>'
+      : '<span class="chip ' + cls + '"><span class="dot"></span>' + label + '</span>';
     return '<div class="lib-row-wrap">' +
       '<div class="lib-row" data-key="' + key + '" data-id="' + esc(item.id || "") + '" data-status="' + esc(s) + '">' +
         '<span class="lib-check">' + IC.check + '</span>' +
@@ -38,14 +52,15 @@
           (item.matchedName || item.matched_name ? ' <span style="color:var(--text-3);font-size:11px">\u2192 ' + esc(item.matchedName || item.matched_name) + '</span>' : "") +
           (pIcon ? '<span class="prov">' + prov(pIcon) + '</span>' : "") +
         '</span>' +
-        '<span class="lib-status"><span class="chip ' + cls + '"><span class="dot"></span>' + label + '</span></span>' +
-        '<button class="lib-disc-btn" title="View releases" data-disc-id="' + esc(item.id || "") + '">' + IC.releases + '</button>' +
+        '<span class="lib-status">' + status + '</span>' +
+        '<a class="lib-disc-btn lib-history-link" aria-label="' + esc(item.name + ' release history') + '" href="' + esc(BR.entityHistory.href({ kind: key.startsWith('label:') ? 'label' : 'artist', id: item.id, name: item.name })) + '">History</a>' +
         '<button class="lib-edit-btn" title="Edit links" data-id="' + esc(item.id || "") + '">' + IC.pencil + '</button>' +
         '<button class="lib-del-btn" title="Remove ' + esc(item.name) + '" data-id="' + esc(item.id || "") + '">' + IC.x + '</button>' +
       '</div>' +
       (key.startsWith('label:') ? labelDetail(item, links) :
       '<div class="lib-detail" style="display:none;padding:0 12px 12px 44px;border-bottom:1px solid var(--line)">' +
         '<div style="display:flex;flex-direction:column;gap:8px;max-width:480px">' +
+          (item.syncIssue ? '<p>' + esc(item.syncIssue) + '</p>' : '') +
           '<div style="display:flex;align-items:center;gap:8px"><span style="width:20px;text-align:center">' + (IC.user || '&nbsp;') + '</span><span style="font-size:11px;width:80px;color:var(--text-3)">Name</span>' +
             '<input class="input detail-inp" data-key="name" value="' + esc(item.name) + '" placeholder="Artist name" style="width:200px;height:30px;font-size:12px;display:none" /></div>' +
           '<div style="display:flex;align-items:center;gap:8px"><span style="width:20px;text-align:center">' + IC.apple + '</span><span style="font-size:11px;width:80px;color:var(--text-3)">Apple Music</span>' +
@@ -61,7 +76,12 @@
           '<div style="display:flex;align-items:center;gap:8px"><span style="width:20px;text-align:center">' + IC.bandcamp + '</span><span style="font-size:11px;width:80px;color:var(--text-3)">Bandcamp</span>' +
             (links.bandcamp ? '<a href="' + esc(links.bandcamp) + '" target="_blank" style="font-size:13px;color:var(--accent);text-decoration:underline;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(links.bandcamp) + '</a>' : '<span style="font-size:13px;color:var(--text-4);flex:1">—</span>') +
             '<input class="input detail-inp" data-key="bandcamp" value="' + esc(links.bandcamp || "") + '" placeholder="https://...bandcamp.com" style="width:200px;height:30px;font-size:12px;display:none" /></div>' +
-          '<button class="btn btn-sm btn-primary detail-save" data-id="' + esc(item.id) + '" style="align-self:flex-start;margin-top:4px;display:none">Save</button>' +
+          (window.BRDemo ? '' : '<div class="lib-label-field"><div><strong>MusicBrainz</strong>' +
+            '<a href="' + esc(BR.follow.mbidOf('artist', links.musicbrainz) ? links.musicbrainz : 'https://musicbrainz.org/search?type=artist&query=' + encodeURIComponent(item.name)) + '" target="_blank" rel="noopener noreferrer">' +
+            (BR.follow.mbidOf('artist', links.musicbrainz) ? 'Open' : 'Search') + ' MusicBrainz ↗</a></div>' +
+            '<input class="input detail-inp" type="url" data-key="musicbrainz" value="' + esc(links.musicbrainz || '') + '" aria-label="MusicBrainz artist URL" style="display:none" /></div>') +
+          '<div role="alert"></div><button class="btn btn-sm btn-primary detail-save" data-id="' + esc(item.id) + '" style="align-self:flex-start;margin-top:4px;display:none">Save</button>' +
+          (BR.social?.shareButton(item) || '') +
         '</div></div>') + '</div>';
   }
 
@@ -100,11 +120,12 @@
         '<div class="lib-toolbar">' +
           '<div class="lib-toolbar-left">' +
             '<div class="lib-add-search">' +
-              '<div class="search lib-toolbar-search"><span>' + IC.search + '</span><input class="input" id="libSearch" placeholder="Search or add artist / label" value="' + esc(q) + '" autocomplete="off" /><kbd>/</kbd></div>' +
+              '<div class="search lib-toolbar-search"><span>' + IC.search + '</span><input class="input" id="libSearch" aria-label="Search or add to library" placeholder="Search, add a name, or paste a link" value="' + esc(q) + '" autocomplete="off" /><kbd>/</kbd></div>' +
               '<div class="lib-inline-add" id="libInlineAdd"' + (q.trim() ? "" : " hidden") + '>' +
-                '<button class="btn btn-sm btn-ghost lib-add-inline-btn" id="libAddArtistFromSearch" hidden title="Add search text as an artist">' + IC.plus + '<span>Add artist</span></button>' +
-                '<button class="btn btn-sm btn-ghost lib-add-inline-btn" id="libAddLabelFromSearch" hidden title="Add search text as a label">' + IC.plus + '<span>Add label</span></button>' +
+                '<button class="btn btn-sm btn-ghost lib-add-inline-btn" id="libAddArtistFromSearch" hidden>' + IC.search + '<span>Find artist</span></button>' +
+                '<button class="btn btn-sm btn-ghost lib-add-inline-btn" id="libAddLabelFromSearch" hidden>' + IC.search + '<span>Find label</span></button>' +
               '</div>' +
+              '<button type="button" class="btn btn-sm btn-ghost lib-add-inline-btn" id="libLookupLink" hidden>Look up link</button>' +
             '</div>' +
             '<button class="btn btn-sm btn-ghost lib-attention-toggle' + needsActive + '" id="libUnmatchedToggle">' + (state._libNeedsAttention ? IC.check : IC.info) + '<span class="lib-attention-label">Needs attention (<span id="libNeedsCt">' + needsCt + '</span>)</span></button>' +
           '</div>' +
@@ -117,12 +138,14 @@
               '<span class="lib-progress-text" id="libMatchText">Matching…</span>' +
               '<div class="lib-prog-track"><div id="libMatchBar" class="lib-prog-fill lib-prog-fill-accent"></div></div>' +
             '</div>' +
+            '<button type="button" class="btn btn-sm" id="libTracklistImport">Import tracklist</button>' +
             '<button class="btn btn-sm btn-primary" id="libSyncIdentities">' + IC.sync + ' Match identities</button>' +
             '<div class="lib-upload-wrap">' +
               '<label class="btn btn-sm lib-upload-btn" title="Upload .txt, .m3u8, .m3u, or .xml playlist files">' + IC.plus + ' Upload playlist<input type="file" id="libUpload" accept=".txt,.m3u,.m3u8,.xml" style="display:none" /></label>' +
             '</div>' +
           '</div>' +
         '</div>' +
+        '<section class="follow-panel" id="libLinkImport" aria-label="Find artists and labels" hidden></section>' +
         '<div class="bulkbar" id="bulkbar"><span class="ct"><span id="bulkCt">0</span> selected</span><span class="sep"></span>' +
           '<button class="btn btn-sm btn-danger" id="bulkDel">' + IC.trash + ' Delete</button>' +
           '<button class="btn btn-sm btn-ghost" id="bulkClear">Clear selection</button></div>' +
@@ -137,21 +160,35 @@
     },
     init: function(node) {
       if (window.BRDemo) return initDemoLibrary(node);
+      var tracklistImport = $("#libTracklistImport", node);
+      if (tracklistImport) tracklistImport.onclick = function() { window.BRTracklist?.open(tracklistImport, function() { return loadFromAPI(node); }); };
       state.selected.clear();
-      bindAdd(node); bindRows(node); updateBulk();
+      bindRows(node); updateBulk();
+      BR.organise?.mount(node, function() { filterLists(node); });
       focusRequestedMatch(node);
       document.querySelector("#bulkClear").onclick = function() { state.selected.clear(); refreshSel(node); };
       document.querySelector("#bulkDel").onclick = function() { doDelete(node); };
 
       var s = $("#libSearch", node);
       if (s) {
-        s.oninput = function() { state._libQ = s.value; filterLists(node); updateInlineAddButtons(node); };
+        var finder = BR.follow.mount($("#libLinkImport", node), async function(result) {
+          var data = await loadFromAPI(node);
+          return !!data?.[result.kind === 'artist' ? 'artistsLoaded' : 'labelsLoaded'] && listFor(result.kind).some(item => item.id === result.id);
+        });
+        $("#libAddArtistFromSearch", node).onclick = () => finder.open(s.value, 'artist');
+        $("#libAddLabelFromSearch", node).onclick = () => finder.open(s.value, 'label');
+        $("#libLookupLink", node).onclick = () => finder.open(s.value);
+        s.oninput = function(e) {
+          state._libQ = s.value; filterLists(node); updateInlineAddButtons(node);
+          finder.reset();
+          if (e?.inputType === "insertFromPaste" && BR.follow.urlLike(s.value.trim())) finder.open(s.value);
+        };
         s.onkeydown = function(e) {
-          if (e.key !== "Enter") return;
+          if (e.key !== "Enter" || e.isComposing) return;
           var value = s.value.trim();
           if (!value) return;
           e.preventDefault();
-          addFromLibrarySearch("artist", node);
+          finder.open(value);
         };
         updateInlineAddButtons(node);
       }
@@ -221,7 +258,8 @@
         r.readAsArrayBuffer(f);
       };
 
-      if (!state._libLoaded) loadFromAPI(node);
+      if (!state._libLoaded) loadFromAPI(node).then(() => { if (node.isConnected) focusRequestedMatch(node); });
+      else focusRequestedMatch(node);
 
       // Shazam import handler
       var su = $("#libShazamUpload", node);
@@ -249,6 +287,7 @@
         '<input class="input" id="libSearch" aria-label="Search artists and labels" placeholder="Search artists and labels" value="' + esc(state._libQ || "") + '" autocomplete="off" />' +
         '<kbd aria-hidden="true">/</kbd></div>' +
         '<button type="button" class="btn btn-sm btn-ghost" id="libDemoClear" hidden>Clear search</button></div>' +
+      '<button type="button" class="btn btn-sm" id="libTracklistImport">Import tracklist</button>' +
       '<p class="demo-library-status" id="libDemoStatus" role="status">Loading library…</p>' +
       '<div id="libDemoContent"></div></div>';
   }
@@ -267,6 +306,7 @@
           '<button type="button" class="lib-name demo-library-open"' + demoAction("open", kind, item.id) + '>' +
             (item.matchedArtwork ? '<img src="' + esc(item.matchedArtwork) + '" alt="" />' : '') +
             '<span>' + esc(item.name) + '</span></button>' +
+          '<a class="lib-disc-btn lib-history-link" aria-label="' + esc(item.name + ' release history') + '" href="' + esc(BR.entityHistory.href({ kind, id: item.id, name: item.name })) + '">History</a>' +
           '<button type="button" class="btn btn-sm btn-ghost" aria-label="Remove ' + esc(item.name) + '"' +
             demoAction("remove", kind, item.id) + '>Remove</button></div></div>';
       }).join("") : '<div class="lib-empty-state"><p class="lib-empty-title">' + empty + '</p></div>') +
@@ -275,6 +315,8 @@
 
   function initDemoLibrary(node) {
     var input = $("#libSearch", node), clear = $("#libDemoClear", node);
+    var tracklistImport = $("#libTracklistImport", node);
+    if (tracklistImport) tracklistImport.onclick = function() { window.BRTracklist?.open(tracklistImport, start); };
     var content = $("#libDemoContent", node), status = $("#libDemoStatus", node);
     var catalogue = window.BRDemo.catalogue;
     var available = [], request = 0, busy = false, loaded = false;
@@ -319,6 +361,7 @@
               '<span>' + esc(item.name) + '</span><small>' + (entry.kind === "artist" ? 'Artist' : 'Label') + '</small></button>';
           }).join("") + '</div></section>' : '') + followedHTML;
         status.textContent = query && !available.length && !followedHTML ? 'No matches. Try a different name or clear the search.' : '';
+        BR.organise?.paintDemo(node);
       } catch (_) {
         if (searchId !== request || !node.isConnected) return;
         content.innerHTML = '';
@@ -336,6 +379,7 @@
       }
     }
 
+    BR.organise?.mount(node);
     input.oninput = function() { if (loaded) update(); };
     clear.onclick = function() { input.value = ''; input.focus(); input.oninput(); };
     content.onclick = async function(e) {
@@ -365,6 +409,7 @@
         if (!result?.ok || (adding && !result.added)) throw new Error('Unconfirmed library change');
         await readLibrary();
         if (listFor(kind).some(function(row) { return row.id === id; }) !== adding) throw new Error('Library change not found');
+        if (!adding) BR.organise?.forget(node, kind, id);
         if (node.isConnected) {
           if (adding && input.value === queryBefore) input.value = '';
           if (document.activeElement === button || document.activeElement === document.body) input.focus();
@@ -580,7 +625,7 @@
     if (al) al.outerHTML = colHTML(state.libArtists, "artist");
     var ll = scope.querySelector('.lib-list[data-kind="label"]') || document.querySelector('.lib-list[data-kind="label"]');
     if (ll) ll.outerHTML = colHTML(state.libLabels, "label");
-    bindRows(node); filterLists(node);
+    bindRows(scope); filterLists(scope);
     updateLibrarySummary();
     updateInlineAddButtons(scope);
   }
@@ -596,17 +641,20 @@
   }
 
   function filterLists(node) {
+    var organise = BR.organise?.prepare(node);
     var q = (state._libQ || "").toLowerCase();
+    if (BR.follow.urlLike(q.trim())) q = "";
     var attentionOnly = !!state._libNeedsAttention;
     $$(".lib-row", node).forEach(function(r) {
       var n = (r.querySelector(".lib-name") || {}).textContent || "";
       var matchesText = !q || n.toLowerCase().indexOf(q) >= 0;
       var matchesAttention = !attentionOnly || r.dataset.status !== "matched";
-      r.closest(".lib-row-wrap").style.display = (matchesText && matchesAttention) ? "" : "none";
+      r.closest(".lib-row-wrap").style.display = (matchesText && matchesAttention && (!organise || organise.matches(r))) ? "" : "none";
     });
-    var filtered = q || attentionOnly;
+    var filtered = q || attentionOnly || organise?.filtered();
     var artCt = document.querySelector("#libArtCt"); if (artCt) { var v = 0; $$(".lib-list[data-kind='artist'] .lib-row-wrap", node).forEach(function(w) { if (w.style.display !== "none") v++; }); artCt.textContent = (filtered ? v + "/" : "") + state.libArtists.length; }
     var lblCt = document.querySelector("#libLblCt"); if (lblCt) { var lv = 0; $$(".lib-list[data-kind='label'] .lib-row-wrap", node).forEach(function(w) { if (w.style.display !== "none") lv++; }); lblCt.textContent = (filtered ? lv + "/" : "") + state.libLabels.length; }
+    organise?.finish();
     updateLibrarySummary();
   }
 
@@ -616,6 +664,7 @@
     var req = state._matchFocus;
     if (!req || !req.id) return;
     state._matchFocus = null;
+    BR.organise?.clearFilters(node);
     state._libQ = "";
     var search = node.querySelector("#libSearch");
     if (search) search.value = "";
@@ -632,7 +681,7 @@
         ? state.libArtists.find(function(a) { return String(a.id) === String(req.id); })
         : state.libLabels.find(function(l) { return String(l.id) === String(req.id); });
       var chip = row.querySelector(".chip.warn");
-      if (req.kind === "artist" && item && item.candidates && item.candidates.length && chip) {
+      if (!req.edit && req.kind === "artist" && item && item.candidates && item.candidates.length && chip) {
         chip.click();
         return;
       }
@@ -641,104 +690,15 @@
     }, 80);
   }
 
-  function currentLibrarySearch(node) {
-    var input = (node && node.querySelector("#libSearch")) || document.querySelector("#libSearch");
-    return input ? input.value.trim() : "";
-  }
-
-  function hasLibraryItem(kind, name) {
-    var key = normName(name);
-    if (!key) return false;
-    return listFor(kind).some(function(item) { return normName(item.name) === key; });
-  }
-
   function updateInlineAddButtons(node) {
-    var scope = (node && node.querySelector) ? node : document;
-    var value = currentLibrarySearch(scope);
-    var group = scope.querySelector("#libInlineAdd") || document.querySelector("#libInlineAdd");
-    var artistBtn = scope.querySelector("#libAddArtistFromSearch") || document.querySelector("#libAddArtistFromSearch");
-    var labelBtn = scope.querySelector("#libAddLabelFromSearch") || document.querySelector("#libAddLabelFromSearch");
-    if (!artistBtn || !labelBtn) return;
-
-    if (!value) {
-      if (group) group.hidden = true;
-      artistBtn.hidden = true;
-      labelBtn.hidden = true;
-      artistBtn.disabled = false;
-      labelBtn.disabled = false;
-      artistBtn.title = "Add search text as an artist";
-      labelBtn.title = "Add search text as a label";
-      return;
-    }
-
-    var artistExists = hasLibraryItem("artist", value);
-    var labelExists = hasLibraryItem("label", value);
-    if (group) group.hidden = false;
-    artistBtn.hidden = false;
-    labelBtn.hidden = false;
-    artistBtn.disabled = liveInlinePending || artistExists;
-    labelBtn.disabled = liveInlinePending || labelExists;
-    artistBtn.title = artistExists ? value + " is already tracked as an artist" : 'Add "' + value + '" as an artist';
-    labelBtn.title = labelExists ? value + " is already tracked as a label" : 'Add "' + value + '" as a label';
-  }
-
-  var liveInlinePending = false;
-  async function addFromLibrarySearch(kind, node) {
-    if (liveInlinePending) return;
-    var input = (node && node.querySelector("#libSearch")) || document.querySelector("#libSearch");
-    var submitted = input ? input.value : "";
-    var name = submitted.trim();
-    if (!name) {
-      if (input) input.focus();
-      return;
-    }
-    if (hasLibraryItem(kind, name)) {
-      BR.toast("Duplicate", name + " already in your library", "warn");
-      updateInlineAddButtons(node);
-      return;
-    }
-
-    var artist = kind === "artist";
-    liveInlinePending = true;
-    updateInlineAddButtons(node);
-    try {
-      var result = await saveLibraryNames(kind, [name]);
-      var accepted = confirmedIngest(result);
-      if (artist && accepted && result.added) window.API.syncArtists().catch(function() {});
-      var data = await loadFromAPI(node);
-      if (!accepted) {
-        BR.toast("Couldn’t confirm add", "Check your library and try again.", "err");
-        return;
-      }
-      var loaded = data && (artist ? data.artistsLoaded : data.labelsLoaded);
-      var saved = loaded && listFor(kind).find(function(item) { return normName(item.name) === normName(name); });
-      if (!saved) {
-        if (result.added) BR.toast("Couldn’t verify " + name, "Check your library before trying again.", "warn");
-        else BR.toast("Nothing added", name, "warn");
-        return;
-      }
-      if (node.isConnected && input.value === submitted) {
-        input.value = state._libQ = "";
-        filterLists(node);
-      }
-      if (!result.added) {
-        BR.toast("Already in your library", name, "warn");
-        return;
-      }
-      BR.toast(artist ? "Artist added" : "Label added", name, "ok");
-      if (!artist && saved.id) window.API.syncLabel(saved.id, (state._settings && state._settings.monthsBack) || 12).catch(function() {});
-    } finally {
-      liveInlinePending = false;
-      updateInlineAddButtons(node);
-    }
-  }
-
-  function bindAdd(node) {
-    var artistBtn = node.querySelector("#libAddArtistFromSearch");
-    var labelBtn = node.querySelector("#libAddLabelFromSearch");
-    if (artistBtn) artistBtn.onclick = function() { addFromLibrarySearch("artist", node); };
-    if (labelBtn) labelBtn.onclick = function() { addFromLibrarySearch("label", node); };
-    updateInlineAddButtons(node);
+    var input = node.querySelector('#libSearch');
+    if (!input) return;
+    var value = input.value.trim(), isLink = BR.follow.urlLike(value);
+    node.querySelector('#libInlineAdd').hidden = !value || isLink;
+    node.querySelector('#libLookupLink').hidden = !isLink;
+    ['#libAddArtistFromSearch', '#libAddLabelFromSearch'].forEach(function(id) {
+      node.querySelector(id).hidden = !value || isLink;
+    });
   } 
   function esc(str) { if (!str) return ""; return str.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
   function showImportModal(parsed, node, fileName) {
@@ -821,9 +781,7 @@ function bindRows(node) {
           if (state.selected.has(key)) { state.selected.delete(key); }
           else { state.selected.add(key); }
           refreshSel(node);
-          // Track last index for range select
-          var all = $$(".lib-row", node).filter(function(r) { return r.closest(".lib-row-wrap").style.display !== "none"; });
-          lastIdx = all.indexOf(row);
+          node._libRangeAnchor = key;
           return;
         }
 
@@ -831,13 +789,16 @@ function bindRows(node) {
         var det = wrap.querySelector(".lib-detail");
 
         // Shift-click: multi-select
-        if (e.shiftKey && lastIdx != null) {
+        if (e.shiftKey && node._libRangeAnchor) {
           var all = $$(".lib-row", node).filter(function(r) { return r.closest(".lib-row-wrap").style.display !== "none"; });
           var cur = all.indexOf(row);
-          var a = Math.min(lastIdx, cur), b = Math.max(lastIdx, cur);
-          for (var i = a; i <= b; i++) { state.selected.add(all[i].dataset.key); }
-          refreshSel(node);
-          return;
+          var anchor = all.findIndex(function(r) { return r.dataset.key === node._libRangeAnchor; });
+          if (anchor !== -1 && cur !== -1) {
+            var a = Math.min(anchor, cur), b = Math.max(anchor, cur);
+            for (var i = a; i <= b; i++) { state.selected.add(all[i].dataset.key); }
+            refreshSel(node);
+            return;
+          }
         }
 
         // Normal click: expand this row, collapse all others
@@ -864,12 +825,11 @@ function bindRows(node) {
         }
 
         // Track last clicked for range select
-        var all = $$(".lib-row", node).filter(function(r) { return r.closest(".lib-row-wrap").style.display !== "none"; });
-        lastIdx = all.indexOf(row);
+        node._libRangeAnchor = row.dataset.key;
       };
 
       // Ambiguous chip click → resolve dialog
-      var chip = row.querySelector(".chip.warn");
+      var chip = row.querySelector(".chip.warn:not(.lib-sync-issue)");
       if (chip && row.dataset.key.startsWith('artist:')) chip.onclick = function(e) {
         e.stopPropagation();
         var artist = state.libArtists.find(function(a) { return a.id === row.dataset.id; });
@@ -877,25 +837,14 @@ function bindRows(node) {
         showResolveDialog(artist, node);
       };
 
-      // View releases → artist discography page
-      var discBtn = row.querySelector(".lib-disc-btn");
-      if (discBtn) discBtn.onclick = function(e) {
-        e.stopPropagation();
-        var id = row.dataset.id;
-        var artist = state.libArtists.find(function(a) { return String(a.id) === String(id); });
-        if (row.dataset.key.startsWith("label:")) {
-          const label = state.libLabels.find(l => l.id === id);
-          if (!label) return;
-          artist = { ...label, libraryKind: "label" };
-        }
-        if (!artist) artist = { id: id, name: (row.querySelector(".lib-name") || {}).textContent || "" };
-        state._artist = artist;
-        state._artistId = id || "";
-        BR.goTo("artist");
-      };
+
 
       // Edit button → accordion-expand and focus first input
       var editBtn = row.querySelector(".lib-edit-btn");
+      row.querySelector('.lib-sync-issue')?.addEventListener('click', function(e) {
+        e.stopPropagation();
+        editBtn?.click();
+      });
       if (editBtn) editBtn.onclick = function(e) {
         e.stopPropagation();
         var wrap = row.closest(".lib-row-wrap");
@@ -914,7 +863,8 @@ function bindRows(node) {
         // Show all URL inputs and save button
         var inps = det.querySelectorAll(".detail-inp");
         inps.forEach(function(inp) { inp.style.display = ""; });
-        var firstInp = inps[0]; if (firstInp) setTimeout(function() { firstInp.focus(); }, 100);
+        var firstInp = row.querySelector('.lib-sync-issue') ? det.querySelector('[data-key=musicbrainz]') : inps[0];
+        if (firstInp) firstInp.focus();
         var saveBtn = det.querySelector(".detail-save");
         if (saveBtn) saveBtn.style.display = "";
       };
@@ -963,7 +913,7 @@ function bindRows(node) {
           inputs.forEach(input => input.readOnly = true);
           try {
             const result = await window.API.updateLabel(row.dataset.id, changes);
-            if (result?.status === 400) { error.textContent = 'Use a Discogs label page or a Bandcamp homepage, starting with https://'; return; }
+            if (result?.status === 400) { error.textContent = 'Use an HTTPS link to a MusicBrainz or Discogs label profile, or a Bandcamp homepage.'; return; }
             if (!result?.ok || result.error) throw new Error();
             state.selected.delete(row.dataset.key);
             state._libLoaded = false;
@@ -987,13 +937,17 @@ function bindRows(node) {
         e.stopPropagation();
         var id = save.dataset.id;
         var links = {};
-        det.querySelectorAll(".detail-inp").forEach(function(inp) { if (inp.value.trim()) links[inp.dataset.key] = inp.value.trim(); });
+        var error = det.querySelector('[role=alert]');
+        error.textContent = '';
+        det.querySelectorAll(".detail-inp").forEach(function(inp) {
+          if (inp.dataset.key !== 'name' && inp.value.trim() !== inp.defaultValue) links[inp.dataset.key] = inp.value.trim();
+        });
         var nameInp = det.querySelector(".detail-inp[data-key=name]"); var newName = nameInp ? nameInp.value.trim() : "";
-        delete links.name;
-        var payload = { matchedLinks: links }; if (newName) payload.name = newName;
+        var payload = { matchedLinks: links }; if (newName && newName !== nameInp.defaultValue) payload.name = newName;
+        if (!Object.keys(links).length && !payload.name) { error.textContent = 'Enter or change an artist name or profile URL first.'; return; }
         save.disabled = true;
         window.API.updateArtist(id, payload).then(function(result) {
-          if (!result?.ok || result.error) throw new Error("Update failed");
+          if (!result?.ok || result.error) { error.textContent = result?.error || 'Check the artist name and links, then try again.'; return; }
           BR.toast("Saved", "The next release check will use your changes. Existing releases are kept.", "ok");
           return loadFromAPI(node);
         }).catch(function() {
@@ -1057,7 +1011,7 @@ function bindRows(node) {
   }
 
   function refreshSel(node) { $$(".lib-row", node).forEach(function(r) { r.classList.toggle("sel", state.selected.has(r.dataset.key)); }); updateBulk(); }
-  function updateBulk() { var b = document.querySelector("#bulkbar"); if (!b) return; b.classList.toggle("show", state.selected.size > 0); var c = document.querySelector("#bulkCt"); if (c) c.textContent = state.selected.size; }
+  function updateBulk() { var b = document.querySelector("#bulkbar"); if (!b) return; b.classList.toggle("show", state.selected.size > 0); var c = document.querySelector("#bulkCt"); if (c) c.textContent = state.selected.size; BR.organise?.selection(b); }
 
   async function doDelete(node) {
     var artistIds = [], labelIds = [];
@@ -1092,7 +1046,7 @@ function bindRows(node) {
       '<div style="padding:4px 0 12px">' +
         '<p class="eyebrow">Artist identity</p>' +
         '<h3 style="font-size:18px;font-weight:600;letter-spacing:-0.01em;margin-bottom:4px">' + esc(artist.name) + '</h3>' +
-        '<p style="color:var(--text-3);font-size:13px">Multiple matches found \u2014 pick the right one below.</p>' +
+        '<p style="color:var(--text-3);font-size:13px">Choose the artist profile to follow.</p>' +
       '</div>' +
       '<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px">' +
       candidates.map(function(c, i) {
@@ -1108,7 +1062,7 @@ function bindRows(node) {
             '<div style="font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(c.name) + '</div>' +
             '<div style="font-size:11px;color:var(--text-3);margin-top:2px;display:flex;align-items:center;gap:4px">' +
               '<span style="width:14px;height:14px;display:inline-grid;place-items:center;opacity:0.7">' + provIcon + '</span>' +
-              esc(prov) + (c.genre ? ' \u00b7 ' + esc(c.genre) : '') +
+              esc(prov) + ' \u00b7 ' + esc(c.providerId || '') + (c.genre ? ' \u00b7 ' + esc(c.genre) : '') +
             '</div>' +
           '</div>' +
           '<span class="resolve-check">' + IC.check + '</span>' +
@@ -1138,7 +1092,7 @@ function bindRows(node) {
       if (selected < 0) return;
       var btn = document.querySelector("#resolveConfirm");
       btn.disabled = true; btn.textContent = "Saving\u2026";
-      window.API.resolveArtist(artist.id, selected).then(function(result) {
+      window.API.resolveArtist(artist.id, selected, candidates[selected]).then(function(result) {
         if (!result?.ok || result.error) throw new Error("Match not saved");
         BR.closeSheet();
         loadFromAPI(node);  // node is the page container \u2014 correct reference

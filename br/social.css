@@ -1,0 +1,54 @@
+.social-view,
+.social-preview {
+  width: min(100%, 56rem);
+  margin-inline: auto;
+  padding: var(--s5);
+  overflow-wrap: anywhere;
+}
+.social-preview { width: min(100%, 32rem); padding-block-start: var(--s7); }
+.social-view h1, .social-preview h1 { margin-block: var(--s2) var(--s4); }
+.social-box,
+.social-artist {
+  padding: var(--s4);
+  margin-block: var(--s3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.social-box h2, .social-dialog > h2 { font-size: 1.15rem; }
+.social-box h3, .social-artist h3 { font-size: 1rem; }
+.social-muted { color: var(--text-2); margin-block: var(--s2); }
+.social-status { color: var(--text-2); margin-block: var(--s2); }
+.social-status:empty { margin: 0; }
+.social-field { display: grid; gap: var(--s1); margin-block: var(--s3); }
+.social-field .input { min-inline-size: 0; inline-size: 100%; }
+.social-toggle + .social-toggle, .social-line + .social-line { border-block-start: 1px solid var(--line); }
+.social-toggle, .social-line { padding-block: var(--s3); }
+.social-toggle label { display: flex; align-items: baseline; gap: var(--s2); }
+.social-toggle input { accent-color: var(--accent); }
+.social-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-block-start: var(--s2); }
+.social-actions .btn { max-inline-size: 100%; white-space: normal; }
+.social-provider { display: inline-block; margin-block-start: var(--s2); text-decoration: underline; }
+.social-box ul { padding-inline-start: var(--s5); margin-block: var(--s2); }
+.social-dialog {
+  box-sizing: border-box;
+  width: min(calc(100% - var(--s4)), 34rem);
+  max-block-size: calc(100dvh - var(--s5));
+  margin: auto;
+  padding: var(--s4);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  background: var(--bg-elev);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-xl);
+}
+.social-dialog::backdrop { background: var(--scrim); }
+.social-dialog img { display: block; max-width: 100%; height: auto; margin-block-start: var(--s3); }
+.social-library-share { align-self: flex-start; }
+.social-listening-control { margin-block: var(--s3); }
+.social-listening-control [hidden] { display: none; }
+@media (max-width: 880px) {
+  .social-view, .social-preview { padding-inline: var(--s4); }
+  .social-view .btn, .social-dialog .btn { min-block-size: var(--s7); }
+}

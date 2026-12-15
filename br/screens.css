@@ -1578,6 +1578,32 @@ body.dock-expanded .sheet-footer { padding-bottom: 360px; }
 }
 
 .lib-add-inline-btn[hidden] { display: none; }
+.lib-link-import {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s3);
+  margin-bottom: var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.lib-link-import[hidden] { display: none; }
+.lib-link-import p { margin: 0; }
+.lib-link-candidate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--s2);
+  min-width: 0;
+  padding-top: var(--s2);
+  border-top: 1px solid var(--line);
+}
+.lib-link-candidate label { display: grid; min-width: 0; gap: var(--s1); }
+.lib-link-candidate .input { min-width: 0; }
+.lib-link-candidate strong, .lib-link-url { flex: 1 1 100%; overflow-wrap: anywhere; }
+.lib-link-url { color: var(--text-3); }
+.lib-link-error { flex-basis: 100%; color: var(--err); }
+.lib-link-error:empty { display: none; }
 .lib-attention-toggle.is-active {
   background: var(--accent-soft);
   border-color: var(--accent-line);

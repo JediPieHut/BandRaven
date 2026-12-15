@@ -1,0 +1,43 @@
+.launch-waitlist,
+.launch-waitlist-owner form {
+  width: min(100%, 520px);
+  margin-top: var(--s4);
+}
+.launch-waitlist {
+  padding: var(--s3);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+}
+.launch-waitlist-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--s2);
+  margin-top: var(--s1);
+}
+.launch-waitlist-row .input { flex: 1 1 120px; min-width: 0; width: auto; }
+.launch-waitlist-row .btn { flex: 1 0 auto; }
+.launch-waitlist-row :is(.input, .btn) { min-height: 44px; }
+.launch-waitlist p,
+.launch-waitlist-owner form p {
+  margin-top: var(--s2);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.launch-waitlist a { color: inherit; text-decoration: underline; }
+.launch-waitlist p[role="status"]:empty,
+.launch-waitlist-owner p[role="status"]:empty { margin: 0; }
+
+.landing-hero:has(.launch-waitlist) { padding-top: var(--s5); }
+.landing-hero-copy:has(.launch-waitlist) { padding-top: var(--s3); }
+.landing-hero-copy:has(.launch-waitlist) h1 { font-size: clamp(40px, 6vw, 72px); }
+.landing-hero-copy:has(.launch-waitlist) .landing-lede { margin-top: var(--s3); }
+.landing-hero-copy:has(.launch-waitlist) .landing-hero-actions { margin-top: var(--s4); }
+
+@media (max-width: 760px) {
+  .landing-hero:has(.launch-waitlist) { padding-top: var(--s4); }
+  .landing-hero-copy:has(.launch-waitlist) h1 { font-size: clamp(34px, 10vw, 46px); }
+}

@@ -10,6 +10,8 @@ It aggregates new releases from Apple Music, Discogs, Bandcamp, and Spotify into
 
 ## Hard Constraints (DO NOT VIOLATE)
 
+- Public sets must support artists only and artists plus labels without exposing hidden track data. See [rule 01](docs/01-set-visibility.md).
+
 1. **No external JS libraries** — no React, no jQuery, no npm frontend deps. Vanilla ES only.
 2. **Preserve existing DOM element IDs** — the app's JS references nodes by ID. Re-style and re-structure markup around them, but keep these IDs:
 

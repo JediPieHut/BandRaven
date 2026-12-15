@@ -13,7 +13,16 @@ import type { HonoVariables } from "./types.js";
 import { migrate } from "./db/migrate.js";
 import { authRoutes } from "./routes/auth.js";
 import { libraryRoutes } from "./routes/library.js";
+import { intelligenceRoutes } from "./routes/intelligence.js";
+import { organiseRoutes } from "./routes/organise.js";
+import { profileLinkRoutes } from "./routes/profileLinks.js";
+import { socialRoutes } from "./routes/social.js";
 import { emailImportRoutes } from "./routes/emailImport.js";
+import { gigsRoutes } from "./routes/gigs.js";
+import { clearGigs } from "./services/gigs.js";
+import { signalsRoutes } from "./routes/signals.js";
+import { eventRefreshRoutes } from "./routes/eventRefresh.js";
+import { wipePrivateSignals } from "./services/signals.js";
 import { sessionMiddleware } from "./middleware/session.js";
 import { permissionsFor, sessionUser } from "./utils/accessPolicy.js";
 import { publicPreferences } from "./utils/preferences.js";
@@ -28,6 +37,7 @@ import { stripe, WEBHOOK_SECRET } from "./utils/stripe.js";
 import { getReleaseMatchingMetrics } from "./services/releaseSearch.js";
 import { sql } from "drizzle-orm";
 import type { AuthenticatorTransportFuture, VerifiedRegistrationResponse } from "@simplewebauthn/server";
+import { launchWaitlistRoutes, launchWaitlistAdminRoutes } from "./routes/launchWaitlist.js";
 
 type ApiRecord = Record<string, unknown>;
 type SqlRows<T extends ApiRecord = ApiRecord> = { rows?: T[] };
@@ -89,6 +99,7 @@ app.get("/ready", async (c) => {
 
 // Auth routes (no session required — rate limiting applied inside auth.ts)
 app.route("/auth", authRoutes);
+app.route("/", launchWaitlistRoutes);
 
 // ── Apple Music OAuth / MusicKit ─────────────────────────────────────────────
 
@@ -237,8 +248,15 @@ app.get("/auth/apple/callback", async (c) => {
 app.use("/me/*", sessionMiddleware);
 app.use("/library/*", sessionMiddleware);
 app.use("/admin/*", sessionMiddleware);
+app.route("/", profileLinkRoutes);
 app.route("/", libraryRoutes);
+app.route("/intelligence", intelligenceRoutes);
+app.route("/library/organise", organiseRoutes);
 app.route("/", emailImportRoutes);
+app.route("/gigs", gigsRoutes);
+app.route("/signals", signalsRoutes);
+app.route("/jobs", eventRefreshRoutes);
+app.route("/", socialRoutes);
 
 function requireAdmin(c: Context<{ Variables: HonoVariables }>): boolean {
   return permissionsFor(c.var.user).canAccessAdmin;
@@ -248,6 +266,8 @@ function csvCell(v: unknown): string {
   const s = String(v ?? "");
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
+
+app.route("/", launchWaitlistAdminRoutes);
 
 /* ── Admin — owner-only overview ───────────────────────────── */
 app.get("/admin/overview", async (c) => {
@@ -440,6 +460,7 @@ app.post("/admin/users/:id/wipe-library", async (c) => {
   if (!requireAdmin(c)) return c.json({ error: "Forbidden" }, 403);
   const userId = c.req.param("id");
   if (String(c.var.user.id) === userId) return c.json({ error: "Refusing to wipe your own library from admin" }, 400);
+  await clearGigs(userId);
   const { db } = await import("./db/index.js");
   const { releases, watchlistArtists, libraryLabels, purchaseItems } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
@@ -447,6 +468,7 @@ app.post("/admin/users/:id/wipe-library", async (c) => {
   await db.delete(releases).where(eq(releases.userId, userId));
   await db.delete(watchlistArtists).where(eq(watchlistArtists.userId, userId));
   await db.delete(libraryLabels).where(eq(libraryLabels.userId, userId));
+  await wipePrivateSignals(userId);
   return c.json({ ok: true });
 });
 
@@ -498,7 +520,7 @@ app.get("/me", async (c) => {
   const [user] = await db.select().from(users).where(eq(users.id, session.userId)).limit(1);
   if (!user) return c.json({ user: null });
 
-  return c.json({ user: sessionUser(user) });
+  return c.json({ user: await sessionUser(user) });
 });
 
 // Delete account
@@ -525,13 +547,20 @@ app.delete("/me", sessionMiddleware, async (c) => {
 // Wipe library data (keep account)
 app.delete("/me/data", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
+  await clearGigs(userId);
   const { db } = await import("./db/index.js");
   const { releases, watchlistArtists, libraryLabels, purchaseItems } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
-  await db.delete(purchaseItems).where(eq(purchaseItems.userId, userId));
-  await db.delete(releases).where(eq(releases.userId, userId));
-  await db.delete(watchlistArtists).where(eq(watchlistArtists.userId, userId));
-  await db.delete(libraryLabels).where(eq(libraryLabels.userId, userId));
+  await db.transaction(async (tx) => {
+    // Social settings own the alias, invites, friendships and listening shares.
+    // Friendship and source-artist cascades remove direct and public artist shares.
+    await tx.execute(sql`DELETE FROM social_settings WHERE user_id=${userId}`);
+    await tx.delete(purchaseItems).where(eq(purchaseItems.userId, userId));
+    await tx.delete(releases).where(eq(releases.userId, userId));
+    await tx.delete(watchlistArtists).where(eq(watchlistArtists.userId, userId));
+    await tx.delete(libraryLabels).where(eq(libraryLabels.userId, userId));
+  });
+  await wipePrivateSignals(userId);
   return c.json({ ok: true });
 });
 
@@ -620,7 +649,7 @@ app.patch("/me/profile", sessionMiddleware, async (c) => {
     });
   }
 
-  return c.json({ ok: true, emailChanged, user: sessionUser(updatedUser) });
+  return c.json({ ok: true, emailChanged, user: await sessionUser(updatedUser) });
 });
 
 // Profile — change password
@@ -1421,7 +1450,7 @@ app.post("/admin/digest", async (c) => {
 // Serve frontend SPA
 const publicDir = resolve(__dirname, "..");
 app.use("/br/*", async (c, next) => {
-  if (c.req.path.endsWith(".js")) c.header("Cache-Control", "no-store");
+  if (c.req.path.endsWith(".js") || c.req.path.startsWith("/br/demo-audio/")) c.header("Cache-Control", "no-store");
   await next();
 });
 app.use("/br/*", serveStatic({ root: publicDir }));
@@ -1479,7 +1508,7 @@ app.onError((err, c) => {
 // 404 — redirect API routes to JSON, everything else to the app
 app.notFound((c) => {
   const path = new URL(c.req.url).pathname;
-  if (path.startsWith("/api/") || path.startsWith("/auth/") || path.startsWith("/me/") || path.startsWith("/library/") || path.startsWith("/admin/") || path.startsWith("/webhooks/")) {
+  if (path.startsWith("/api/") || path.startsWith("/auth/") || path.startsWith("/me/") || path.startsWith("/library/") || path.startsWith("/admin/") || path.startsWith("/webhooks/") || path === "/signals" || path.startsWith("/signals/")) {
     return c.json({ error: "Not found" }, 404);
   }
   return c.redirect("/app.html");
@@ -1526,8 +1555,28 @@ app.get("/privacy", (c) => c.html(legalPage("Privacy", `
 <div class="meta">Updated: December 2026</div>
 <p>The demo uses a fictional music catalogue. Your demo library, filters, playlist queue and purchase list are stored in this browser, separately from any account. Choose Reset in the demo to start again. If your browser blocks storage, changes last only until you reload.</p>
 <p>BandRaven is a personal project by Brooke Whatnall in Berlin. It runs on my own server and is not taking new sign-ups.</p>
-<p>If you already have an account, BandRaven stores your email address, a hashed password, your artists, labels and purchase list, your settings, and your sign-in sessions with the browser and IP address they came from. If you connect Apple Music or a Bandcamp email inbox, it also stores the access details for that, encrypted, plus the release details it reads from those emails. One cookie keeps you signed in. There is no analytics and no advertising, and nothing is sold.</p>
-<p>To get a copy of your data, email <a href="mailto:info@brookewhatnall.com">info@brookewhatnall.com</a>. You can delete your account yourself in Settings, and everything above goes with it.</p>
+<h2>Accounts</h2>
+<p>BandRaven stores your email address, username, profile, hashed password, Library, saved releases, purchase list and settings. Sign-in records include your IP address and browser information. One BandRaven session cookie keeps you signed in. If you connect Apple Music, BandRaven stores your user token encrypted. BandRaven does not run its own analytics or ads or sell your data.</p>
+<h2>Signals and Bandcamp email</h2>
+<p>Signals saves release details and evidence from notices you paste, feed files you upload or email you choose to import. It also stores your Radar preferences and aliases. Publisher requests and review notes are visible to you and the designated reviewer.</p>
+<p>If you connect a mailbox, BandRaven stores the server, username, chosen folder and connection settings, and encrypts the app password. Signals uses read-only IMAP over TLS to check that folder for recent Bandcamp messages. It reads sender, subject, message ID, date and message content to find release notices. It saves extracted release details, the source link, the message date when available and a deduplication fingerprint that can include a hash of the message ID. It does not keep the full message, raw message ID or sender address in Signals.</p>
+<p>Release email import starts off. You can scan on request, or choose <strong>Allow scheduled scans</strong> to let a configured background job scan without opening BandRaven. BandRaven saves the scan setting, scan times and whether the last scan failed. Signals scans do not import purchase receipts or add follows. The separate Bandcamp receipt importer can run when you open the app if you enable auto-sync. It may add artists to your Library and stores receipt metadata including the subject, message ID, mailbox UID, link and dates.</p>
+<p>Turning off scanning or disconnecting the mailbox does not delete notices already saved in Signals. You can delete a notice and its evidence from Signals or clear release evidence with the library wipe in Settings. Disconnecting removes the mailbox connection and receipt import records, not Library entries already added by the receipt importer.</p>
+<h2>Friends and shared links</h2>
+<p>If you use Friends, BandRaven stores a generated alias, friend requests and connections, sharing settings and consent, and the shares you create. Requests and connections show your alias, not your account email. Invite links expire after one day and need an explicit request and acceptance. Artist shares include the public artist name and profile. A share sent to a friend is private to that connection. Anyone with the link or QR code for an artist share can see its preview. Links expire after seven days unless you revoke them sooner. BandRaven stores hashes of invite and share codes.</p>
+<p>Sharing your following list and sharing listening are separate choices, both off by default. Accepted friends can see followed artist names only if you enable following sharing. If you enable listening sharing, you can manually share a release. Friends see its artist, title and the time you shared it, not a measured play. BandRaven does not track what you play for Friends. Friends can see manual listening shares for up to seven days. Turning off listening sharing removes those saved shares.</p>
+<h2>Catalogues and playback</h2>
+<p>BandRaven sends search terms such as artist or label names and catalogue IDs to providers as needed. Catalogue searches and lookups use Apple Music and iTunes, Discogs and MusicBrainz. BandRaven does not scrape Bandcamp pages. Bandcamp release information can come from links or notices you supply or choose to import.</p>
+<p>Opening a release or its playback chooser does not load a player from a provider. If you choose to load an available Apple Music or Bandcamp player, your browser connects to that provider. Bandcamp releases without a supported embed can link out instead. Providers can receive your IP address and browser information and use their own cookies or storage. External sites and players follow their own privacy policies. Artwork and fonts can load from outside BandRaven separately from playback.</p>
+<h2>Gigs</h2>
+<p>If you use Gigs, your account stores the calendars you add, their imported events, any gigs you enter, your saved area and your alert history. Gigs does not send email. In the demo, gig preferences and read alerts stay in your browser and are cleared by Reset.</p>
+<h2>Your data</h2>
+<p>To request a copy of your data, email <a href="mailto:info@brookewhatnall.com">info@brookewhatnall.com</a>. Deleting your account in Settings removes it and its linked records from BandRaven’s active database. It does not erase data from your mailbox, browser or external providers.</p>
+<h2 id="launch-waitlist">Launch waiting list</h2>
+<p>I rely on your consent under Article 6(1)(a) of the GDPR. I’ll remove your entry from the active list when you withdraw consent, when I send the launch email or if I cancel the launch, whichever comes first.</p>
+<p>If you join, I store your email address, when you joined and the version of the consent notice you agreed to. Your consent covers one email when BandRaven launches. Joining does not create an account or sign you up for other messages. I use IP addresses briefly in memory to limit abuse but do not save them with the waiting list.</p>
+<p>To withdraw your consent or have your address removed, email <a href="mailto:info@brookewhatnall.com?subject=BandRaven%20waiting%20list">info@brookewhatnall.com</a> and tell me which address you used. If you have a BandRaven account, deleting it does not remove a separate waiting-list entry.</p>
+
 `)));
 
 app.get("/terms", (c) => c.redirect("/privacy", 301));

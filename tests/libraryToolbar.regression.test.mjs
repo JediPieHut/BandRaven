@@ -11,8 +11,8 @@ const screensSource = await readFile(resolve(root, "br/screens.css"), "utf8");
 test("library add actions live inline with the search bar", () => {
   assert.ok(librarySource.includes("libAddArtistFromSearch"), "artist add button is rendered from search");
   assert.ok(librarySource.includes("libAddLabelFromSearch"), "label add button is rendered from search");
-  assert.ok(librarySource.includes('addFromLibrarySearch("artist"'), "artist add action uses search text");
-  assert.ok(librarySource.includes('addFromLibrarySearch("label"'), "label add action uses search text");
+  assert.ok(librarySource.includes("finder.open(s.value, 'artist')"), "artist action searches with artists first");
+  assert.ok(librarySource.includes("finder.open(s.value, 'label')"), "label action searches with labels first");
 });
 
 test("library no longer renders separate column add inputs", () => {

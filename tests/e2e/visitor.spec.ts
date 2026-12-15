@@ -7,7 +7,12 @@ for (const width of [390, 1440]) {
     page.on('request', req => {
       if (/^\/(me|library|auth|admin|status)(\/|$)/.test(new URL(req.url()).pathname)) calls.push(req.url());
     });
-    const nav = (id: string) => page.locator(`${width < 880 ? '#tabbar' : '#railNav'} [data-route="${id}"]`).click();
+    const nav = async (id: string) => {
+      if (width <= 880 && ['purchase', 'apple-sync'].includes(id)) {
+        await page.locator('#tabbar').getByRole('button', {name:'More',exact:true}).click();
+      }
+      await page.locator(`${width <= 880 ? '#tabbar' : '#railNav'} [data-route="${id}"]`).click();
+    };
     await page.goto('/app.html?demo=1');
     await expect(page.locator('#demoBar')).toBeVisible();
     await nav('library');

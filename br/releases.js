@@ -17,11 +17,7 @@
     var links = releaseLinks(rel);
     if (links.bc_album_id) return "bc:" + links.bc_album_id;
     if (links.bandcamp) return "bcurl:" + String(links.bandcamp).toLowerCase().split("?")[0].replace(/\/$/, "");
-    var artist = normName(rel.artistName || rel.artist_name || "");
-    var title = normReleaseTitle(rel.title || "");
-    var date = String(rel.releaseDate || rel.release_date || "").slice(0, 10);
-    if (artist && title) return "name:" + artist + ":" + title + ":" + date;
-    return "title:" + title + ":" + date;
+    return rel.id;
   }
   function releaseMergeScore(rel) {
     var links = releaseLinks(rel);
@@ -86,127 +82,14 @@
     var key = normName(name);
     return (items || []).find(function(i) { return normName(i.name) === key || normName(i.matchedName || "") === key; });
   }
-  function openLibraryMatch(kind, item) {
-    state._matchFocus = { kind: kind, id: item && item.id, name: item && item.name };
-    BR.goTo("library");
-  }
-  function notifyNeedsMatch(kind, item) {
-    var name = (item && (item.name || item.matchedName)) || (kind === "label" ? "This label" : "This artist");
-    BR.toast(kind === "label" ? "Label needs a match" : "Artist needs a match", name + " was added, but BandRaven could not match it automatically.", "warn", {
-      label: kind === "label" ? "Match label" : "Match artist",
-      onClick: function() { openLibraryMatch(kind, item); },
-    });
-  }
-  function waitForArtistMatch(name) {
-    var attempts = 0;
-    return new Promise(function(resolve) {
-      function poll() {
-        attempts++;
-        refreshArtistsFromAPI().then(function(artists) {
-          var artist = findByName(artists, name);
-          var status = artist && (artist.status || artist.matchStatus || "unmatched");
-          if (attempts < 30 && (!artist || (status !== "matched" && status !== "ambiguous" && status !== "not_found"))) {
-            setTimeout(poll, 1500);
-            return;
-          }
-          resolve(artist || null);
-        }).catch(function() { resolve(null); });
-      }
-      poll();
-    });
-  }
+
   function activeReleaseNode(node) {
     if (node && node.isConnected && node.querySelector && node.querySelector("#relGrid")) return node;
     var view = document.querySelector("#view");
     if (view && view.querySelector("#relGrid")) return view;
     return document;
   }
-  function showArtistReleaseGrid(node) {
-    var scope = activeReleaseNode(node);
-    state.relTab = "artists";
-    $$(".pill[data-rel-tab]", scope).forEach(function(p) {
-      p.classList.toggle("active", p.dataset.relTab === "artists");
-    });
-    var av = scope.querySelector("#relArtistsView");
-    var lv = scope.querySelector("#relLabelsView");
-    if (av) av.style.display = "";
-    if (lv) lv.style.display = "none";
-    return scope;
-  }
-  function refreshArtistReleaseGrid(node, opts) {
-    opts = opts || {};
-    var attempts = 0;
-    var beforeCount = typeof opts.beforeCount === "number" ? opts.beforeCount : liveReleases.length;
-    var expectedAdded = opts.expectedAdded || 0;
-    return new Promise(function(resolve) {
-      function run() {
-        attempts++;
-        loadReleases().then(function() {
-          state.relView = "ready";
-          var scope = showArtistReleaseGrid(node);
-          renderGrid(scope);
-          if (expectedAdded > 0 && liveReleases.length <= beforeCount && attempts < 4) {
-            setTimeout(run, 700);
-            return;
-          }
-          resolve(liveReleases);
-        }).catch(function() {
-          if (attempts < 4) {
-            setTimeout(run, 700);
-            return;
-          }
-          resolve(liveReleases);
-        });
-      }
-      run();
-    });
-  }
-  function syncMatchedArtist(name, node) {
-    BR.toast("Matching artist", name, "");
-    var countBefore = liveReleases.length;
-    return window.API.syncArtists().then(function() {
-      return waitForArtistMatch(name);
-    }).then(function(artist) {
-      if (!artist || artist.status !== "matched") {
-        if (artist) notifyNeedsMatch("artist", artist);
-        return { ok: false, matched: false };
-      }
-      BR.toast("Checking releases", artist.matchedName || artist.name, "");
-      return window.API.syncArtist(artist.id, activeMonthsBack()).then(function(res) {
-        if (!res?.ok || res.error) throw new Error("Release check failed");
-        var added = (res && res.added) || 0;
-        return refreshArtistReleaseGrid(node, { beforeCount: countBefore, expectedAdded: added }).then(function() {
-          BR.toast("Music check complete", added > 0 ? added + " release" + (added === 1 ? "" : "s") + " added" : "No new releases found", added > 0 ? "ok" : "");
-          return { ok: true, matched: true, added: added };
-        });
-      });
-    });
-  }
-  function syncMatchedLabel(label, node, openDetail) {
-    if (!label || label.status !== "matched") {
-      if (label) notifyNeedsMatch("label", label);
-      if (node && (state.relTab || "artists") === "labels") renderLabelsView(node);
-      return Promise.resolve({ ok: false, matched: false });
-    }
-    BR.toast("Checking label releases", label.matchedName || label.name, "");
-    return window.API.syncLabel(label.id, null, LABEL_FETCH_COUNT).then(function(res) {
-      return refreshLabelsFromAPI().then(function(labels) {
-        var fresh = labels.find(function(l) { return l.id === label.id; }) || label;
-        if (openDetail) {
-          selectedLabelId = fresh.id;
-          return window.API.getLabelReleases(fresh.id).then(function(lr) {
-            renderLabelReleases(fresh, lr.releases || [], node);
-            return res;
-          });
-        }
-        return res;
-      }).then(function() {
-        var added = (res && res.added) || 0;
-        BR.toast("Label check complete", added > 0 ? added + " release" + (added === 1 ? "" : "s") + " added" : "No new releases found", added > 0 ? "ok" : "");
-        return { ok: true, matched: true, added: added };
-      });
-    });
-  }
+
   function refreshAddButton(node) {
     var btn = node && node.querySelector("#relAddFromSearch");
     var inp = node && node.querySelector("#relSearch");
@@ -222,8 +105,7 @@
       if (hint) hint.textContent = 'Try searching for ' + demo.catalogue.hints[isLabel ? 'label' : 'artist'] + '.';
       return;
     }
-    btn.innerHTML = IC.plus + '<span>' + (tab === "labels" ? "Add label" : "Add artist") + '</span>';
-    btn.title = tab === "labels" ? "Add search text as a label" : "Add search text as an artist";
+    btn.innerHTML = IC.search + '<span>' + (BR.follow.urlLike(inp.value.trim()) ? 'Look up link' : 'Find artists and labels') + '</span>';
     btn.hidden = !inp.value.trim();
   }
 
@@ -299,6 +181,11 @@
   function releaseDateValue(rel) {
     return rel.releaseDate || rel.release_date || "";
   }
+  function isReleased(rel, cutoff, today) {
+    var date = releaseDateValue(rel);
+    return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= cutoff && date <= today &&
+      Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
+  }
 
   function releaseTypeValue(rel) {
     return rel.releaseType || rel.release_type || "Album";
@@ -350,11 +237,15 @@
     var artist = releaseArtistName(rel);
     var artistId = releaseArtistId(rel);
     var label = rel.label || "";
-    var isNew = rel.isNew && !state.dismissed.has(rel.id);
+    var today = new Date().toISOString().slice(0, 10);
+    var isNew = rel.isNew && !state.dismissed.has(rel.id) && isReleased(rel, '0000-01-01', today);
     var isQueued = state.queue.has(rel.id);
     var isPurchased = isReleasePurchased(rel);
     var showLabel = label && label.toLowerCase() !== artist.toLowerCase();
-    var meta = [date, type].filter(Boolean).join(" \u00b7 ");
+    var artistLink = BR.entityHistory.nameLink({ kind: 'artist', name: artist, id: artistId });
+    var labelLink = BR.entityHistory.nameLink({ kind: 'label', name: label, id: rel.labelId || rel.label_id });
+    var dateNote = /^\d{4}(?:-\d\d)?$/.test(date) ? 'Approximate date' : date > today ? 'Upcoming' : '';
+    var meta = [date, dateNote, type].filter(Boolean).join(" \u00b7 ");
     return '<div class="rel-card' + (isNew ? " rel-card-new" : "") + '" data-id="' + esc(rel.id) + '" data-artist-id="' + esc(artistId) + '" data-artist-name="' + esc(artist) + '" style="animation-delay:' + ((idx % 5) * 40) + 'ms">' +
       artHTML(rel) +
       (isNew ? '<span class="rel-new mono">New</span>' : '') +
@@ -372,8 +263,8 @@
         '</button>' +
       '</div>' +
       '<div class="rel-srcs">' + sourceBadge(rel) + (demo && hasPreview(rel) ? '<span class="rel-src mono">Preview</span>' : '') + '</div>' +
-      '<div class="rel-cap"><div class="a mono">' + esc(artist) + ' \u00b7 <span>' + esc(rel.title) + '</span></div>' +
-        (showLabel ? '<div class="l mono">' + esc(label) + '</div>' : '') +
+      '<div class="rel-cap"><div class="a mono">' + artistLink + ' \u00b7 <span>' + esc(rel.title) + '</span></div>' +
+        (showLabel ? '<div class="l mono">' + labelLink + '</div>' : '') +
         (meta ? '<div class="d mono">' + esc(meta) + '</div>' : '') +
       '</div>' +
     '</div>';
@@ -396,7 +287,7 @@
           '<p>No releases in your current window. Run a check to scan your artists and labels, or widen the sync window in Settings &rsaquo; Library.</p>' +
           '<button class="btn btn-primary" id="emptySync" style="margin-top:12px">Check for new music</button>'
         : '<h2>Start your radar.</h2>' +
-          '<p>Paste a few artists you follow — one per line. BandRaven checks Bandcamp, Apple Music, and Discogs and builds your release feed. Labels can be added from the Labels tab.</p>' +
+          '<p>Paste a few artists you follow, one per line. BandRaven checks Apple Music and Discogs for releases. Choose a MusicBrainz profile to check that catalogue too.</p>' +
           '<textarea class="input" id="emptySeed" rows="5" placeholder="Four Tet\nKettama\nObjekt" style="width:min(360px,100%);margin:14px auto 10px;display:block;resize:vertical;font-family:var(--mono);font-size:13px;line-height:1.6"></textarea>' +
           '<button class="btn btn-primary" id="emptyAddSync">Add and check for releases</button>') +
       '</div>';
@@ -554,14 +445,8 @@
     cutoff.setMonth(cutoff.getMonth() - activeMonthsBack());
     cutoff.setHours(0, 0, 0, 0);
     var cutoffStr = cutoff.toISOString().slice(0, 10);
-    var visible = liveReleases.filter(function(r) {
-      var d = r.releaseDate || r.release_date;
-      if (!d) return true;
-      if (typeof d !== "string") return true;
-      if (d === "undefined" || d === "null" || d === "NaN") return true;
-      if (!d.match(/^\d{4}-\d{2}-\d{2}$/)) return true;
-      return d >= cutoffStr;
-    });
+    var today = new Date().toISOString().slice(0, 10);
+    var visible = liveReleases.filter(r => isReleased(r, cutoffStr, today));
     if (!visible.length) return emptyHTML();
     var bar = filterBarHTML();
     var filtered = filterAndSort(visible);
@@ -626,7 +511,7 @@
           (l.matchedArtwork ? '<img class="lbl-art-img" src="' + esc(l.matchedArtwork) + '" alt="" />' : '<span class="lbl-art-fallback">' + IC.library + '</span>') +
         '</div>' +
         '<div class="rel-cap lbl-card-cap">' +
-          '<div class="a lbl-card-name">' + esc(l.matchedName || l.name) + '</div>' +
+          '<div class="a lbl-card-name">' + BR.entityHistory.nameLink({ kind: 'label', name: l.name, id: l.id }) + '</div>' +
         '</div>' +
       '</div>';
     });
@@ -636,7 +521,8 @@
     animateCards(labelsGrid);
 
     $$(".lbl-card", labelsGrid).forEach(function(card) {
-      card.onclick = function() {
+      card.onclick = function(e) {
+        if (e.target.closest('a')) return;
         var lid = card.dataset.labelId;
         if (!lid) return;
         card.classList.add("lbl-card-loading");
@@ -729,14 +615,9 @@
     var label = liveLabels.find(function(l) { return l.id === labelId; });
     if (!label) return;
     renderLabelDetailLoading(label, node);
-    window.API.getLabels().then(function(res) {
-      if (selectedLabelId !== labelId) return;
-      var labels = (res.labels || []);
-      liveLabels = labels.map(function(l) { return { id: l.id, name: l.name, matchStatus: l.matchStatus, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork, matchedName: l.matchedName, matchedProvider: l.matchedProvider }; });
-      label = liveLabels.find(function(l) { return l.id === labelId; }) || label;
-    }).catch(function() {});
     window.API.getLabelReleases(labelId).then(function(res) {
       if (selectedLabelId !== labelId) return;
+      label = res.label || label;
       var releases = (res.releases || []);
       renderLabelReleases(label, releases, node);
     }).catch(function() {
@@ -769,10 +650,17 @@
     if (back) back.onclick = function() { showLabelsOverview(node); };
   }
 
+  function editSyncProfile(kind, id) {
+    BR.state._matchFocus = { kind, id, edit: true };
+    BR.goTo('library');
+  }
+
   function renderLabelReleases(label, labelReleases, node, fetchedMsg) {
     var grid = node.querySelector("#labelsGrid");
     if (!grid) return;
-    labelReleases = dedupeReleaseRows(labelReleases, label.name);
+    // Account API already groups editions with all known provider evidence.
+    // Never regroup those results on title, date or only one of their IDs.
+    if (demo) labelReleases = dedupeReleaseRows(labelReleases, label.name);
     liveLabelReleases = labelReleases;
 
     var filtered = labelReleases.filter(function(r) {
@@ -781,7 +669,8 @@
 
     var fetchMoreBtn = demo ? '' :
       '<div class="lbl-fetch-more" id="lblFetchMoreWrap">' +
-        (fetchedMsg ? '<p class="lbl-fetch-msg">' + esc(fetchedMsg) + '</p>' : '') +
+        (fetchedMsg || label.syncIssue ? '<p class="lbl-fetch-msg" role="status">' + esc(fetchedMsg || label.syncIssue) + '</p>' : '') +
+        (label.syncIssue ? '<button class="btn btn-sm" type="button" data-edit-label-profile>Edit profile links</button> ' : '') +
         '<button class="btn btn-sm" id="lblFetchMore">' + IC.search + ' Fetch ' + LABEL_FETCH_COUNT + ' more releases</button>' +
       '</div>';
 
@@ -790,6 +679,7 @@
         '<button class="btn btn-sm btn-ghost" id="lblBack">\u2190 All labels</button>' +
         '<h2>' + esc(label.matchedName || label.name) + '</h2>' +
         '<span class="ct mono">' + filtered.length + ' release' + (filtered.length === 1 ? '' : 's') + '</span>' +
+        '<a class="btn btn-sm" href="' + esc(BR.entityHistory.href({ kind: 'label', name: label.name, id: label.id })) + '">History</a>' +
         (demo ? '' : '<button class="btn btn-sm lbl-sync-btn lbl-refresh-btn" id="lblRefresh" data-id="' + esc(label.id) + '">' + IC.sync + ' Refresh</button>') +
       '</div>';
 
@@ -797,7 +687,7 @@
       grid.innerHTML = labelHeader +
         '<div class="lbl-empty">' +
           (demo ? '<p>No releases to show for this label.</p>' : '<p>No synced releases yet.</p>' +
-          '<p>Fetch more to explore the label\u2019s catalog.</p>') +
+          (label.syncIssue ? '' : '<p>Fetch more to explore the label\u2019s catalogue.</p>')) +
         '</div>' +
         fetchMoreBtn;
       var back = grid.querySelector("#lblBack");
@@ -851,14 +741,15 @@
         var added = res.added || 0;
         return window.API.getLabelReleases(label.id).then(function(lr) {
           liveLabelReleases = lr.releases || [];
-          renderLabelReleases(label, liveLabelReleases, node);
+          renderLabelReleases(lr.label || label, liveLabelReleases, node, res.warning);
+          if (res.warning) return;
           BR.toast(esc(label.matchedName || label.name),
             added > 0 ? added + ' release' + (added === 1 ? '' : 's') + ' added' : 'No new releases',
             added > 0 ? 'ok' : '');
         });
-      }).catch(function() {
+      }).catch(function(error) {
         if (stopProgress) stopProgress();
-        BR.toast('Error', 'Refresh failed', 'err');
+        BR.toast('Refresh failed', error.message || 'Try again.', 'err');
         // Re-render to restore the button to its idle state
         window.API.getLabelReleases(label.id).then(function(lr) {
           renderLabelReleases(label, lr.releases || [], node);
@@ -868,6 +759,8 @@
   }
 
   function bindFetchMore(label, node) {
+    var edit = node.querySelector('[data-edit-label-profile]');
+    if (edit) edit.onclick = () => editSyncProfile('label', label.id);
     var btn = node.querySelector("#lblFetchMore");
     if (!btn) return;
     btn.onclick = function() {
@@ -888,21 +781,18 @@
       window.API.syncLabel(label.id, null, LABEL_FETCH_COUNT).then(function(res) {
         if (stopProgress) stopProgress();
         var added = res.added || 0;
-        var msg = added > 0
+        var msg = res.warning || (added > 0
           ? added + ' new release' + (added === 1 ? '' : 's') + ' loaded'
-          : 'No more unseen releases found for this label.';
+          : 'No more unseen releases found for this label.');
         return window.API.getLabelReleases(label.id).then(function(lr) {
           liveLabelReleases = lr.releases || [];
-          renderLabelReleases(label, liveLabelReleases, node, msg);
+          renderLabelReleases(lr.label || label, liveLabelReleases, node, msg);
           if (added > 0) BR.toast(esc(label.matchedName || label.name), added + ' more release' + (added === 1 ? '' : 's') + ' loaded', 'ok');
         });
-      }).catch(function() {
+      }).catch(function(error) {
         if (stopProgress) stopProgress();
-        BR.toast('Error', 'Could not fetch more releases', 'err');
-        // Re-render to restore the button
-        window.API.getLabelReleases(label.id).then(function(lr) {
-          renderLabelReleases(label, lr.releases || [], node, 'Fetch failed. Try again.');
-        }).catch(function() {});
+        var message = error.message || 'Couldn’t load the catalogue. Try again.';
+        renderLabelReleases(error.status === 422 ? { ...label, syncIssue: message } : label, liveLabelReleases, node, message);
       });
     };
   }
@@ -910,7 +800,6 @@
   /* ── page ────────────────────────────────────── */
   BR.pages.releases = {
     render: function() {
-      var newCt = liveReleases.filter(function(r) { return r.isNew && !state.dismissed.has(r.id); }).length;
       var tab = state.relTab || "artists";
       return '<header class="rel-header">' +
           '<div class="rel-header-inner">' +
@@ -940,8 +829,9 @@
         '</header>' +
         '<div class="wrap" style="padding-top:var(--s4)">' +
         (demo ? '<p class="demo-release-hint" id="demoReleaseHint"></p><p class="demo-release-hint" id="demoReleaseNoResults" role="status" hidden>No matches in this view.</p>' : '') +
+        (demo ? '' : '<section class="follow-panel" id="relFollowPanel" aria-label="Find artists and labels" hidden></section>') +
+        '<div id="syncPanel" style="display:none"></div>' +
         '<div id="relArtistsView"' + (tab === "labels" ? ' style="display:none"' : '') + '>' +
-          '<div id="syncPanel" style="display:none"></div>' +
           '<div id="relGrid">' + (state.relView === "loading" || !_loadedOnce ? skeletonHTML() : gridHTML()) + '</div>' +
         '</div>' +
         '<div id="relLabelsView"' + (tab === "artists" ? ' style="display:none"' : '') + '>' +
@@ -977,9 +867,16 @@
       if (state.relView !== "loading") animateCards(node);
 
       var search = $("#relSearch", node);
-      if (search) search.oninput = function() {
+      var finder = demo ? null : BR.follow.mount($("#relFollowPanel", node), function(result) { return verifyReleaseFollow(result, node); });
+      function openSearch(button) {
+        if (demo) return addFromSearch(node, button);
+        finder.open(search.value, state.relTab === 'labels' ? 'label' : 'artist');
+      }
+      if (search) search.oninput = function(e) {
         refreshAddButton(node);
         if (demo) { applyRelSearch(node); return; }
+        finder.reset();
+        if (e?.inputType === 'insertFromPaste' && BR.follow.urlLike(search.value.trim())) finder.open(search.value);
         // When the field is cleared, reveal everything; otherwise apply the query.
         if (!search.value) {
           $$(".rel-card", node).forEach(function(c) { c.style.display = ""; });
@@ -989,15 +886,15 @@
         }
       };
       if (search) search.onkeydown = function(e) {
-        if (e.key !== "Enter") return;
+        if (e.key !== "Enter" || e.isComposing) return;
         var addBtn = node.querySelector("#relAddFromSearch");
         if (!addBtn || addBtn.disabled || (demo && addBtn.hidden) || !search.value.trim()) return;
         e.preventDefault();
-        addFromSearch(node, addBtn);
+        openSearch(addBtn);
       };
 
       var addBtn = node.querySelector("#relAddFromSearch");
-      if (addBtn) addBtn.onclick = function() { addFromSearch(node, addBtn); };
+      if (addBtn) addBtn.onclick = function() { openSearch(addBtn); };
       refreshAddButton(node);
 
       bindGrid(node);
@@ -1014,108 +911,6 @@
       btn.disabled = false;
       refreshAddButton(btn.closest(".view-enter") || document);
     }
-  }
-
-  /* ── persistent-dock player helpers ─────────────────────────────────────
-     The live Bandcamp <iframe> lives ONLY in the dock (#pdockEmbed),
-     created via BR.player.showEmbed and never reparented (reparenting reloads
-     an iframe and kills playback). Opening a card just reflects player state;
-     it never stops audio. Playback changes only on explicit user action. */
-
-  function bandcampEmbedHTML(bcId) {
-    return '<iframe style="border:0;width:100%;height:340px;border-radius:8px" ' +
-      'src="https://bandcamp.com/EmbeddedPlayer/album=' + esc(bcId) +
-      '/size=large/bgcol=0d0d0f/linkcol=6366f1/tracklist=true/artwork=small/transparent=true/" ' +
-      'seamless></iframe>';
-  }
-
-  // Reflect the current player in the dock for the open card, without changing playback.
-  // Expanded (pinned as the card footer) only when this very card is the active embed;
-  // otherwise the dock stays as the floating mini-bar, or hidden when nothing plays.
-  function syncDockForOpenCard(id) {
-    var pd = document.getElementById("playerDock");
-    if (!pd || !BR.player) return;
-    var cur = BR.player.cur;
-    if (!cur) { pd.classList.add("sheet-hidden"); return; }
-    pd.classList.remove("sheet-hidden");
-    BR.player.show();
-    BR.player.setExpanded(cur.kind === "embed" && cur.id === id);
-  }
-
-  function nowPlayingHint() {
-    return '<div class="sheet-now-playing">' + (IC.play || "") + ' Playing below</div>';
-  }
-
-  function setSheetPlayerWrap(html, compact) {
-    var wrap = document.querySelector("#sheetPlayerWrap");
-    if (!wrap) return null;
-    wrap.innerHTML = html || "";
-    wrap.classList.toggle("compact", !!compact);
-    return wrap;
-  }
-
-  // Load an embed into the dock as the result of an explicit user play (or idle auto-load).
-  function playEmbedInDock(rel, embedHTML, engaged) {
-    BR.player.showEmbed(rel, embedHTML);
-    if (engaged) BR.player.engaged = true;
-    BR.player.setExpanded(true);
-    setSheetPlayerWrap(nowPlayingHint(), true);
-  }
-
-  // Resolve a Bandcamp bc_album_id lazily, then load it into the dock. `engaged` marks
-  // an explicit user play; without it this is an idle auto-load that must not clobber
-  // anything that started playing in the meantime.
-  function resolveAndLoadEmbed(rel, engaged) {
-    if (!rel || !rel.id || !window.API || !window.API.getRelease) return;
-    if (engaged) setSheetPlayerWrap('<div class="sheet-player-loading">Loading player…</div>', true);
-    window.API.getRelease(rel.id).then(function(res) {
-      var detail = (res && res.release) || res || {};
-      var links = detail.deepLinks || detail.deep_links || {};
-      var bcId = links.bc_album_id || "";
-      if (!bcId) { if (!engaged) setSheetPlayerWrap("", true); return; }
-      if (BR.player.openSheetId !== rel.id) return;               // user moved on
-      if (!engaged && BR.player.cur && BR.player.cur.id !== rel.id) return; // idle: don't clobber
-      playEmbedInDock(detail.id ? detail : rel, bandcampEmbedHTML(bcId), engaged);
-    }).catch(function() {});
-  }
-
-  // Decide what the open card shows + how the dock reflects state. Never stops audio
-  // except the idle auto-load branch (nothing was playing).
-  function applyPlayerForOpenCard(rel, hasEmbed, embedHTML, lazyBandcamp) {
-    var cur = BR.player.cur;
-
-    // This card is already the active player → keep it; just show/pin the dock.
-    if (cur && cur.id === rel.id) {
-      syncDockForOpenCard(rel.id);
-      setSheetPlayerWrap(cur.kind === "embed" ? nowPlayingHint() : "", true);
-      return;
-    }
-
-    // No embed for this card → nothing in the wrap; previews (if any) play via the
-    // tracklist. Keep whatever else is playing visible as the mini-bar.
-    if (!hasEmbed) {
-      setSheetPlayerWrap("", false);
-      syncDockForOpenCard(rel.id);
-      return;
-    }
-
-    // Embed available and nothing is playing → auto-load it (no playback to interrupt).
-    if (!cur) {
-      if (lazyBandcamp) resolveAndLoadEmbed(rel, false);
-      else playEmbedInDock(rel, embedHTML, false);
-      return;
-    }
-
-    // Embed available but something ELSE is playing → offer a Play button; don't touch
-    // the dock so the current track keeps playing (shown as the mini-bar).
-    syncDockForOpenCard(rel.id);
-    setSheetPlayerWrap('<button class="sheet-play-cta" id="sheetPlayCta">' +
-      (IC.playFill || IC.play || "") + ' <span>Play</span></button>', true);
-    var cta = document.getElementById("sheetPlayCta");
-    if (cta) cta.onclick = function() {
-      if (lazyBandcamp) resolveAndLoadEmbed(rel, true);
-      else playEmbedInDock(rel, embedHTML, true);
-    };
   }
 
   async function refreshDemoReleases(node, button) {
@@ -1165,65 +960,15 @@
   }
 
   function addFromSearch(node, btn) {
-    var inp = node.querySelector("#relSearch");
-    if (!inp) return;
-    var q = inp.value.trim();
-    if (!q) return;
-    var addingLabel = (state.relTab || "artists") === "labels";
-    var existing = addingLabel ? state.libLabels : state.libArtists;
-    if (existing.some(function(i) { return normName(i.name) === normName(q); })) {
-      BR.toast("Duplicate", q + " is already in your library", "warn");
-      return;
-    }
-    if (demo) return followDemoSearch(node, btn, inp, q, addingLabel);
-    btn.disabled = true;
-    btn.innerHTML = "\u2026";
+    var inp = node.querySelector('#relSearch');
+    if (!demo || !inp?.value.trim()) return;
+    return followDemoSearch(node, btn, inp, inp.value.trim(), state.relTab === 'labels');
+  }
 
-    if (addingLabel) {
-      window.API.ingestLabels([q]).then(function(res) {
-        if (res && (res.error === "free_limit_reached" || res.error === "label_limit_reached")) { handleLimitReached(btn); return; }
-        return refreshLabelsFromAPI().then(function(labels) {
-          var label = findByName(labels, q);
-          inp.value = "";
-          btn.disabled = false;
-          refreshAddButton(node);
-          if (label && res.added > 0) return syncMatchedLabel(label, node, true);
-          renderLabelsView(node);
-          BR.toast("Already in library", q, "");
-          return null;
-        }).then(function() {
-          inp.value = "";
-          btn.disabled = false;
-          refreshAddButton(node);
-        });
-      }).catch(function() {
-        BR.toast("Error", "Could not add " + q, "err");
-        btn.disabled = false;
-        refreshAddButton(node);
-      });
-      return;
-    }
-
-    window.API.ingestArtists([q]).then(function(res) {
-      if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) { handleLimitReached(btn); return; }
-      if (!res || !res.ok || res.error) throw new Error("Artist write failed");
-      return refreshArtistsFromAPI().then(function(artists) {
-        if (!findByName(artists, q)) throw new Error("Artist not found in library");
-        inp.value = "";
-        btn.disabled = false;
-        refreshAddButton(node);
-        if (res.added > 0) {
-          return syncMatchedArtist(q, node).then(function(syncRes) {
-            if (syncRes && syncRes.matched) doSync(node);
-          }).catch(function() { BR.toast("Artist saved", "Could not check for releases.", "err"); });
-        }
-        BR.toast("Already in library", q, "");
-      });
-    }).catch(function() {
-      BR.toast("Could not confirm artist was added", q, "err");
-      btn.disabled = false;
-      refreshAddButton(node);
-    });
+  async function verifyReleaseFollow(result, node) {
+    const items = await (result.kind === 'artist' ? refreshArtistsFromAPI() : refreshLabelsFromAPI());
+    if (node?.isConnected && result.kind === 'label' && state.relTab === 'labels') renderLabelsView(node);
+    return items.some(item => item.id === result.id);
   }
 
   // Apply the current #relSearch query to the rendered cards (display toggling +
@@ -1445,7 +1190,7 @@
   function bindGrid(node) {
     $$(".rel-card", node).forEach(function(card) {
       card.onclick = function(e) {
-        if (e.target.closest(".rel-act") || e.target.closest(".rel-card-action")) return;
+        if (e.target.closest(".rel-act, .rel-card-action, a")) return;
         openDetail(card.dataset.id);
       };
       var rel = findReleaseById(card.dataset.id);
@@ -1561,7 +1306,7 @@
     if (!prog || prog.phase === "idle") { hidePanel(); return; }
     ensurePanel();
 
-    var totalJobs = (prog.total || 0) + (prog.labelTotal || 0);
+    var totalJobs = prog.total || 0;
     var doneJobs = (prog.done || 0) + (prog.labelDone || 0);
     var pct = totalJobs > 0 ? Math.round(Math.min(100, (doneJobs / totalJobs) * 100)) : 0;
     if (prog.phase === "done") pct = 100;
@@ -1580,7 +1325,8 @@
         : "Starting\u2026";
 
     var metaParts = [];
-    if (prog.total > 0) metaParts.push(prog.done + " of " + prog.total + " artists");
+    var artistTotal = (prog.total || 0) - (prog.labelTotal || 0);
+    if (artistTotal > 0) metaParts.push(prog.done + " of " + artistTotal + " artists");
     if (prog.labelTotal > 0) metaParts.push(prog.labelDone + " of " + prog.labelTotal + " labels");
     if (prog.added > 0) metaParts.push(prog.added + " found");
     if (eta) metaParts.push(eta);
@@ -1615,12 +1361,13 @@
     renderPanel({ phase: "searching", total: 0, done: 0, current: "", sources: "", added: 0 }, startedAt);
 
     window.API.startReleaseSync().then(function(res) {
+      if (!res?.ok || res.error) throw Error(res?.error || 'Try again.');
       var total = (res && res.total) || 0;
       if (total === 0) {
         hidePanel();
         return loadReleases().then(function() {
           state.relView = "ready"; renderGrid(node); setSyncBtn(false);
-          BR.toast("Library", "Add artists to your library first", "");
+          BR.toast("Library", "Follow an artist or label first.", "");
           syncing = false;
         });
       }
@@ -1644,10 +1391,19 @@
               var msg = added > 0
                 ? added + " new release" + (added === 1 ? "" : "s") + " added"
                 : liveReleases.length > 0 ? "Up to date — " + liveReleases.length + " releases" : "No releases found";
-              BR.toast("Sync complete", msg, added > 0 ? "ok" : "");
+              if (prog.issues?.length) {
+                showPanel('<section class="sync-panel" aria-label="Catalogue sync results"><div><strong>Some catalogues could not be fully checked</strong></div><ul>' + prog.issues.map(issue =>
+                  '<li><strong>' + esc(issue.name || issue.kind) + '</strong>: ' + esc(issue.message) +
+                  (issue.edit ? ' <button type="button" class="btn btn-sm" data-edit-sync="' + esc(issue.id) + '" data-kind="' + esc(issue.kind) + '">Edit profile links</button>' : '') + '</li>').join('') + '</ul></section>');
+                $$('#syncPanel [data-edit-sync]', node).forEach(button => {
+                  button.onclick = () => editSyncProfile(button.dataset.kind, button.dataset.editSync);
+                });
+                BR.toast('Sync needs attention', 'See the catalogue results above the release list.', 'warn');
+              } else {
+                BR.toast("Sync complete", msg, added > 0 ? "ok" : "");
+                setTimeout(hidePanel, 2000);
+              }
               syncing = false;
-              // Panel fades out after a moment
-              setTimeout(hidePanel, 2000);
               // Artwork backfill
               window.API.resolveArtwork().catch(function() {});
               startArtPoll(node);
@@ -1675,16 +1431,16 @@
           hidePanel();
           loadReleases().then(function() { state.relView = "ready"; renderGrid(node); });
           setSyncBtn(false);
-          BR.toast("Sync complete", liveReleases.length + " releases tracked", "");
+          BR.toast('Sync is still running', 'Check again shortly to see the result.', 'warn');
           syncing = false;
         }
       }, maxMs);
 
-    }).catch(function() {
+    }).catch(function(error) {
       hidePanel();
       loadReleases().then(function() { state.relView = "ready"; renderGrid(node); });
       setSyncBtn(false);
-      BR.toast("Sync failed", "Check your connection", "err");
+      BR.toast("Sync failed", error.message || 'Check your connection and try again.', "err");
       syncing = false;
     });
   }
@@ -1715,22 +1471,29 @@
     if (!rel) return;
 
     BR.player.openSheetId = id;
-    // Opening a card never touches playback — only reflect the current player's state.
-    syncDockForOpenCard(id);
+    // For link-only releases keep the stored data and offer the original.
+    var links = releaseLinks(rel);
+    if (!demo && links.bandcamp && !BR.player.sources(rel).some(function(source) {
+      return source.key === "bandcamp" && source.src;
+    })) {
+      BR.openSheet("");
+      renderDetailSheet(rel, onQueueChange);
+      return;
+    }
 
     // Show sheet immediately with loading state
     BR.openSheet(sheetLoadingHTML(rel));
     document.getElementById("sheetClose").onclick = BR.closeSheet;
     document.getElementById("scrim").onclick = BR.closeSheet;
 
-    // Fetch enriched detail (lazy-resolves tracklist + Bandcamp embed)
+    // Fetch existing rich details, never as a side effect of loading a player.
     window.API.getRelease(id).then(function(res) {
-      if (demo && BR.player.openSheetId !== id) return;
+      if (BR.player.openSheetId !== id) return;
       var enriched = res.release || rel;
       if (!enriched.coverUrl && rel.coverUrl) enriched.coverUrl = rel.coverUrl;
       renderDetailSheet(enriched, onQueueChange);
     }).catch(function() {
-      if (!demo || BR.player.openSheetId === id) renderDetailSheet(rel, onQueueChange);
+      if (BR.player.openSheetId === id) renderDetailSheet(rel, onQueueChange);
     });
   }
 
@@ -1760,26 +1523,12 @@
     if (!sheet) return;
 
     var links = demo ? {} : rel.deepLinks || rel.deep_links || {};
-    var bandcampUrl = links.bandcamp || "";
-    var bcAlbumId = links.bc_album_id || "";
-    var appleUrl = links.apple_music || "";
+    var providers = demo ? [] : BR.player.sources(rel);
+    var bandcampUrl = providers.find(function(p) { return p.key === "bandcamp"; })?.href;
+    var appleUrl = providers.find(function(p) { return p.key === "apple"; })?.href;
     var discogsUrl = links.discogs || "";
+    var musicbrainzUrl = /^https:\/\/musicbrainz\.org\/release\/[0-9a-f-]{36}$/i.test(links.musicbrainz || '') ? links.musicbrainz : '';
     var beatportUrl = links.beatport || "";
-
-    // Player: Bandcamp embeds use the persistent dock so the live iframe is never
-    // reparented. Apple-only releases rely on BandRaven's preview-track player and
-    // the source link; Apple album iframes are too tall/bright for the detail sheet.
-    var embedHTML = "";
-    var hasEmbed = false;
-    var lazyBandcampPlayer = false;
-    if (bcAlbumId) {
-      embedHTML = bandcampEmbedHTML(bcAlbumId);
-      hasEmbed = true;
-    } else if (bandcampUrl) {
-      // bc_album_id not resolved yet — applyPlayerForOpenCard will lazily resolve it.
-      lazyBandcampPlayer = true;
-      hasEmbed = true;
-    }
 
     var date = rel.releaseDate || rel.release_date || "";
 
@@ -1796,22 +1545,18 @@
       '</button>' +
     '</div>';
 
-    var hasBandcampMatch = !!(bandcampUrl || bcAlbumId);
-
-    // Tracklist previews are Apple/iTunes-backed; hide them when Bandcamp wins
-    // the player slot so the Bandcamp embed remains the only in-card player.
     var tracksHTML = demo ? '<p class="demo-preview-note">' + (hasPreview(rel) ? 'Listen to a short preview.' : 'No preview clips for this release.') + '</p>' : '';
-    if (!hasBandcampMatch && rel.tracks && rel.tracks.length) {
+    if (rel.tracks && rel.tracks.length) {
       tracksHTML += '<div class="tracklist">' +
         rel.tracks.map(function(t, i) {
-          var hasPreview = t.previewUrl;
+          var clip = demo && BR.player.demoClip(t.previewUrl);
           var trackName = esc(t.name || t.title || "Track " + (i + 1));
-          return '<div class="track' + (hasPreview ? " track-playable" : "") + '" ' +
-            (hasPreview ? 'data-preview="' + esc(t.previewUrl) + '"' : '') + '>' +
-            '<span class="track-n">' + String(t.n || i + 1).padStart(2, "0") + '</span>' +
-            '<span class="track-name">' + esc(t.name || t.title || "Track " + (i + 1)) + '</span>' +
+          return '<div class="track' + (clip ? " track-playable" : "") + '" ' +
+            (clip ? 'data-preview="' + esc(clip) + '" data-release-id="' + esc(rel.id) + '"' : '') + '>' +
+            '<span class="track-n">' + esc(String(t.n || i + 1).padStart(2, "0")) + '</span>' +
+            '<span class="track-name">' + trackName + '</span>' +
             '<span class="track-dur">' + esc(t.dur || t.duration || "") + '</span>' +
-            (hasPreview ? (demo ? '<button class="track-play demo-preview-play" type="button" title="Toggle preview" aria-label="Play preview: ' + trackName + '">' + IC.play + '</button>' : '<span class="track-play" title="30s preview">' + IC.play + '</span>') : '') +
+            (clip ? '<button class="track-play demo-preview-play" type="button" aria-label="Play preview: ' + trackName + '">' + IC.play + '</button>' : '') +
             '</div>';
         }).join("") +
       '</div>';
@@ -1826,6 +1571,8 @@
 
     var artistName = esc(rel.artistName || rel.artist_name || "");
     var labelName = esc(rel.label || "");
+    var artistEntity = { kind: 'artist', name: releaseArtistName(rel), id: releaseArtistId(rel) };
+    var labelEntity = { kind: 'label', name: rel.label || '', id: rel.labelId || rel.label_id };
     var releaseTitle = esc(rel.title);
 
     var artistAlready = state.libArtists.some(function(a) { return normName(a.name) === normName(rel.artistName || rel.artist_name || ""); });
@@ -1843,9 +1590,9 @@
           '<div class="sheet-info-main">' +
             '<div class="sheet-titleblock">' +
               '<p class="eyebrow">' +
-                '<a id="eyebrowArtist">' + artistName + '</a>' +
+                BR.entityHistory.nameLink(artistEntity, 'id="eyebrowArtist"') +
                 ' \u00b7 ' + releaseTitle +
-                (rel.label ? ' \u00b7 ' + (demo ? labelName : '<a id="eyebrowLabel">' + labelName + '</a>') : '') +
+                (rel.label ? ' \u00b7 ' + BR.entityHistory.nameLink(labelEntity, 'id="eyebrowLabel"') : '') +
               '</p>' +
             '</div>' +
             '<div class="sheet-meta">' +
@@ -1858,89 +1605,61 @@
           '<button class="btn btn-sm' + (artistAlready ? ' on' : '') + '"' + (artistAlready ? ' disabled' : '') + ' id="sheetFollowArtist">' + (artistAlready ? (IC.check || "") : (IC.plus || "+")) + ' ' + artistBtnText + '</button>' +
           (rel.label ? '<button class="btn btn-sm' + (labelAlready ? ' on' : '') + '"' + (labelAlready ? ' disabled' : '') + ' id="sheetFollowLabel">' + (labelAlready ? (IC.check || "") : (IC.plus || "+")) + ' ' + labelBtnText + '</button>' : '') +
         '</div>' +
+        (demo ? '' : '<section class="follow-panel" id="sheetFollowPanel" aria-label="Find artists and labels" hidden></section>') +
         actionHTML +
         (demo ? '' : '<div class="sheet-links">' +
           (appleUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(appleUrl) + '" target="_blank">' + (IC.apple || "") + ' Apple Music</a>' : "") +
           (bandcampUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(bandcampUrl) + '" target="_blank">' + (IC.bandcamp || "") + ' Bandcamp</a>' : "") +
+          (musicbrainzUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(musicbrainzUrl) + '" target="_blank" rel="noopener noreferrer">MusicBrainz</a>' : "") +
           (discogsUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(discogsUrl) + '" target="_blank">' + (IC.discogs || "") + ' Discogs</a>' : "") +
           (beatportUrl ? '<a class="btn btn-sm sheet-link" href="' + esc(beatportUrl) + '" target="_blank"><span style="font-size:11px">BP</span> Beatport</a>' : "") +
         '</div>') +
+        '<div id="sheetPlayerWrap">' + (demo ? '' : providers.some(function(p) { return p.src; }) ?
+          '<button class="btn btn-sm btn-primary br-dock-entry" id="sheetPlayCta" type="button">' + IC.play + ' Listen</button>' :
+          '<p class="br-dock-hint">' + (providers.length ? 'Listen on the original site.' : 'No playback source is available for this release.') + '</p>') + '</div>' +
         tracksHTML +
-      '</div>' +
-      '<div class="sheet-player-wrap" id="sheetPlayerWrap"></div>';
+      '</div>';
 
     sheet.innerHTML = html;
+    BR.social?.mountListeningShare(sheet.querySelector('#sheetPlayerWrap'), rel.id);
     document.getElementById("sheetClose").onclick = BR.closeSheet;
     document.getElementById("scrim").onclick = BR.closeSheet;
 
-    // Reconcile the player for the freshly-opened card. This NEVER mutates playback
-    // except the idle auto-load case (nothing was playing) — opening a card cannot
-    // stop audio that is already playing in another card.
-    applyPlayerForOpenCard(rel, hasEmbed, embedHTML, lazyBandcampPlayer);
+    var listen = document.getElementById("sheetPlayCta");
+    if (listen) listen.onclick = function() { BR.player.open(rel, listen); };
 
-    
-    // Eyebrow label → for now shows a toast; future: label page
-    var el = document.getElementById("eyebrowLabel");
-    if (el) el.onclick = function(e) {
-      e.preventDefault();
-      var lbl = rel.label || "";
-      BR.toast("Label", lbl, "");
-    };
 
-    // Follow artist button
-    var fa = document.getElementById("sheetFollowArtist");
-    if (fa) fa.onclick = function() {
-      var nm = rel.artistName || rel.artist_name || "";
-      var already = state.libArtists.some(function(a) { return normName(a.name) === normName(nm); });
-      if (already) { BR.toast("Already following", nm + " is in your library", ""); return; }
-      fa.disabled = true;
-      window.API.ingestArtists([nm]).then(function(res) {
-        if (res && (res.error === "free_limit_reached" || res.error === "artist_limit_reached")) { fa.disabled = false; handleLimitReached(null); return { limited: true }; }
-        if (!res || !res.ok || res.error) throw new Error("Artist write failed");
-        return refreshArtistsFromAPI().then(function(artists) {
-          if (!findByName(artists, nm)) throw new Error("Artist not found in library");
-          return { added: res.added > 0 };
-        });
-      }).then(function(result) {
-        if (result && result.limited) return;
-        BR.persist(); BR.renderRail();
-        fa.disabled = false;
-        fa.classList.add("on");
-        fa.disabled = true;
-        fa.innerHTML = (IC.check || "") + " Following Artist";
-        BR.toast("Following", nm + " is in your library", "ok");
-        if (!result.added) return;
-        if (demo) return loadReleases().then(function() { renderGrid(document); });
-        return syncMatchedArtist(nm, document).catch(function() {
-          BR.toast("Artist saved", "Could not check for releases.", "err");
-        });
-      }).catch(function() { fa.disabled = false; BR.toast("Could not confirm artist was followed", nm, "err"); });
-    };
 
-    // Follow label button
-    var fl = document.getElementById("sheetFollowLabel");
-    if (fl) fl.onclick = function() {
-      var lbl = rel.label || "";
-      var already = state.libLabels.some(function(l) { return normName(l.name) === normName(lbl); });
-      if (already) { BR.toast("Already following", lbl + " is in your library", ""); return; }
-      fl.disabled = true;
-      window.API.ingestLabels([lbl]).then(function(res) {
-        if (res && (res.error === "free_limit_reached" || res.error === "label_limit_reached")) { fl.disabled = false; handleLimitReached(null); return { limited: true }; }
-        return refreshLabelsFromAPI().then(function(labels) {
-          var label = findByName(labels, lbl);
-          if (!demo && label && res.added > 0) return syncMatchedLabel(label, document, false);
-          return null;
-        });
-      }).then(function(result) {
-        if (result && result.limited) return;
-        BR.persist(); BR.renderRail();
-        fl.disabled = false;
-        fl.classList.add("on");
-        fl.disabled = true;
-        fl.innerHTML = (IC.check || "") + " Following Label";
-        BR.toast("Following", lbl + " added to your library", "ok");
-      }).catch(function() { fl.disabled = false; BR.toast("Error", "Could not follow label", "err"); });
-    };
+    var fa = document.getElementById('sheetFollowArtist');
+    var fl = document.getElementById('sheetFollowLabel');
+    if (!demo) {
+      var finder = BR.follow.mount(sheet.querySelector('#sheetFollowPanel'), function(result) { return verifyReleaseFollow(result); });
+      if (fa) fa.onclick = () => finder.open(artistEntity.name, 'artist');
+      if (fl) fl.onclick = () => finder.open(labelEntity.name, 'label');
+    } else {
+      function bindDemoFollow(button, entity) {
+        if (!button) return;
+        button.onclick = async function() {
+          button.disabled = true;
+          try {
+            var artist = entity.kind === 'artist';
+            var result = await (artist ? window.API.ingestArtists([entity.name]) : window.API.ingestLabels([entity.name]));
+            if (!result?.ok || result.error) throw Error();
+            var rows = await (artist ? refreshArtistsFromAPI() : refreshLabelsFromAPI());
+            if (!findByName(rows, entity.name)) throw Error();
+            button.classList.add('on');
+            button.innerHTML = (IC.check || '') + (artist ? ' Following Artist' : ' Following Label');
+            BR.toast('Following', entity.name, 'ok');
+            if (artist && result.added) await loadReleases().then(function() { renderGrid(document); });
+          } catch {
+            button.disabled = false;
+            BR.toast('Could not confirm follow', entity.name, 'err');
+          }
+        };
+      }
+      bindDemoFollow(fa, artistEntity);
+      bindDemoFollow(fl, labelEntity);
+    }
 
     // Add to purchase list
     var purchaseBtn = document.getElementById("sheetAddPurchase");
@@ -1986,30 +1705,16 @@
       if (s2) s2.textContent = "In Playlist Queue";
     };
 
-    // 30s preview clips → routed through the persistent player dock so they keep
-    // playing (with the track title shown) when the card is collapsed.
     $$(".track-playable", sheet).forEach(function(row) {
       row.onclick = function(e) {
-        if (!e.target.closest(".track-play")) return;
+        var button = e.target.closest(".track-play");
+        if (!button) return;
         e.stopPropagation();
-        var url = row.dataset.preview;
         var name = (row.querySelector(".track-name") || {}).textContent || "";
-        var isCurrent = BR.player.cur && BR.player.cur.kind === "preview" &&
-          BR.player.cur.id === rel.id && BR.player.cur.track === name && BR.player.audio;
-        if (isCurrent) { BR.player.togglePreview(); row.classList.toggle("playing", BR.player.playing); return; }
-        $$(".track-playable.playing", sheet).forEach(function(r) { r.classList.remove("playing"); });
-        row.classList.add("playing");
-        BR.player.playPreview(rel, name, url);
+        BR.player.playPreview(rel, name, row.dataset.preview, button);
       };
     });
-
-    // Keep the currently-playing track highlighted when the card is re-opened.
-    if (BR.player.cur && BR.player.cur.kind === "preview" && BR.player.cur.id === rel.id && BR.player.playing) {
-      $$(".track-playable", sheet).forEach(function(row) {
-        var name = (row.querySelector(".track-name") || {}).textContent || "";
-        if (name === BR.player.cur.track) row.classList.add("playing");
-      });
-    }
+    BR.player.syncRows();
   }
   BR.openReleaseDetail = openDetail;
 })();

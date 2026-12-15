@@ -1,4 +1,5 @@
 import type { UserRow } from "../types.js";
+import { pool } from "../db/index.js";
 
 type Env = Record<string, string | undefined>;
 
@@ -17,7 +18,11 @@ export function permissionsFor(user: Pick<UserRow, "email" | "emailVerified"> | 
   };
 }
 
-export function sessionUser(user: UserRow) {
+export async function sessionUser(user: UserRow) {
+  // Piggyback on the existing authenticated session projection. Opening a
+  // release (including its player) never polls listening consent.
+  const { rows: [settings] } = await pool.query<{ listening_consent: string | null }>(
+    "SELECT listening_consent FROM social_settings WHERE user_id=$1", [user.id]);
   return {
     id: user.id,
     email: user.email,
@@ -26,6 +31,7 @@ export function sessionUser(user: UserRow) {
     avatarUrl: user.avatarUrl || null,
     subscriptionStatus: user.subscriptionStatus || "free",
     emailVerified: user.emailVerified ?? false,
+    listeningConsent: settings?.listening_consent ?? null,
     ...permissionsFor(user),
   };
 }

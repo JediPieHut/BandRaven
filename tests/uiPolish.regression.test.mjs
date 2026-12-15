@@ -42,7 +42,8 @@ test("§6 onboarding wizard remains available for preview but does not run on si
   assert.equal(auth.includes("New users skip onboarding and go straight into the app"), false, "blank-slate stub removed");
   assert.ok(app.includes('else if (b.dataset.r === "onb") BR.showOnboarding()'), "explicit preview still opens the wizard");
   assert.doesNotMatch(auth, /BR\.showOnboarding\(\)|data-m="register"|\bafConfirm\b|API\.register\(/, "auth cannot start onboarding or register");
-  assert.ok(auth.includes("window.API.ingestArtists") && auth.includes("startReleaseSync"), "reuses add-artist + sync endpoints");
+  assert.ok(auth.includes("BR.follow.mount(") && auth.includes("startReleaseSync"), "reuses confirmed follow and release sync");
+  assert.doesNotMatch(auth, /window\.API\.(?:ingestArtists|syncArtists)\b/, "onboarding must not fall back to name-only matching");
   assert.ok(app.includes("onboarded: state.onboarded"), "onboarded flag is persisted");
 });
 

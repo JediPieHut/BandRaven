@@ -1,7 +1,7 @@
 {
   "startedAt": "2026-06-04T14:06:57.379Z",
   "finishedAt": "2026-06-04T14:08:42.505Z",
-  "fixturePath": "/Users/brooke/BandRaven/tests/fixtures/matching-benchmark.json",
+  "fixturePath": "tests/fixtures/matching-benchmark.json",
   "offline": false,
   "representedGenres": [
     "ambient",

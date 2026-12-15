@@ -39,7 +39,7 @@
       return '<div class="conn-card">' +
         '<div class="conn-logo" style="background:var(--surface-3);color:var(--text)">' + IC.apple + '</div>' +
         '<div class="conn-meta"><div class="conn-name">Apple Music</div>' +
-          '<div class="conn-sub">Catalog search · album embeds · 30s previews · playlist sync</div></div>' +
+          '<div class="conn-sub">Catalogue search · optional album player · playlist sync</div></div>' +
         '<span class="chip ok"><span class="dot"></span>Connected</span>' +
         '<button class="btn btn-sm btn-ghost" id="appleDisco" style="color:var(--err);margin-left:4px">Disconnect</button>' +
       '</div>';

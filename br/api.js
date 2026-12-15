@@ -5,6 +5,29 @@ async function readIngestResult(response) {
   return { ok: false, status: response.status, added: data?.added || 0,
     error: typeof data?.error === "string" && data.error || "ingest_failed" };
 }
+async function postLibraryLink(path, body) {
+  const res = await fetch(path, {
+    method: "POST", credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data || data.error) {
+    throw new Error(typeof data?.error === "string" && data.error || "");
+  }
+  return data;
+}
+async function readCatalogue(path, params, key, optional = false, timeout = 21000) {
+  const res = await fetch(path + "?" + new URLSearchParams(params), {
+    credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(timeout),
+  });
+  if (optional && (res.status === 404 || res.status === 405)) return null;
+  if (!res.ok) throw new Error("Catalogue request failed");
+  if (optional && !res.headers.get("content-type")?.includes("application/json")) return null;
+  const data = await res.json();
+  if (!Array.isArray(data?.[key])) throw new Error("Invalid catalogue response");
+  return data;
+}
 window.API = {
   me: function () {
     return fetch("/me", { credentials: "same-origin" })
@@ -72,6 +95,25 @@ window.API = {
   },
   logout: function() {
     return fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+  },
+  resolveLibraryLink: function(url) {
+    return postLibraryLink("/library/resolve-link", { url });
+  },
+  importLibraryLink: function(url, name, kind) {
+    return postLibraryLink("/library/import-link", { url, name, kind });
+  },
+  searchFollowCandidates: function(q, kind) {
+    return readCatalogue("/library/follow/search", kind ? { q, kind } : { q }, "results", false, kind ? 30000 : 21000);
+  },
+  searchDiscoveryCandidates: function(q) {
+    return readCatalogue("/intelligence/search", { q, profiles: '1' }, "results", true);
+  },
+  followEntity: function(body) { return postLibraryLink("/library/follow", body); },
+  getEntityHistory: function(kind, name, source, link, page) {
+    return readCatalogue("/library/history", { kind, name, source, link, page }, "releases");
+  },
+  getDiscoveryHistory: function(kind, mbid) {
+    return readCatalogue("/intelligence/history", { kind, mbid }, "releases", true);
   },
   ingestArtists: function(names) {
     return fetch("/library/artists/ingest", {
@@ -145,15 +187,15 @@ window.API = {
     return fetch("/library/artists/" + encodeURIComponent(artistId) + "/sync" + query, { method: "POST", credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
-  resolveArtist: function(artistId, candidateIndex) {
+  resolveArtist: function(artistId, candidateIndex, candidate) {
     return fetch("/library/artists/" + encodeURIComponent(artistId) + "/resolve", {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ candidateIndex: candidateIndex })
+      body: JSON.stringify({ candidateIndex, provider: candidate.provider, providerId: candidate.providerId })
     }).then(function(r) { return r.json(); });
   },
-  searchArtists: function(name) {
-    return fetch("/library/artists/search?name=" + encodeURIComponent(name), { credentials: "same-origin" })
+  searchArtists: function(name, options) {
+    return fetch("/library/artists/search?name=" + encodeURIComponent(name), { credentials: "same-origin", signal: options?.signal })
       .then(function(r) { return r.json(); });
   },
   deleteArtistReleases: function(artistId) {
@@ -173,11 +215,11 @@ window.API = {
     if (!response.ok) return { ok: false, status: response.status };
     return response.json();
   },
-  ingestLabels: function(names) {
+  ingestLabels: function(names, options) {
     return fetch("/library/labels/ingest", {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ names: Array.isArray(names) ? names.join("\n") : names })
+      body: JSON.stringify({ names: Array.isArray(names) && !options?.literal ? names.join("\n") : names })
     }).then(readIngestResult);
   },
   syncLabel: function(id, months, count) {
@@ -185,7 +227,11 @@ window.API = {
     if (count) query += "&count=" + encodeURIComponent(count);
     return fetch("/library/labels/" + encodeURIComponent(id) + "/sync" + query, {
       method: "POST", credentials: "same-origin"
-    }).then(function(r) { return r.json(); });
+    }).then(async function(r) {
+      const data = await r.json();
+      if (!r.ok || data.error) throw Object.assign(new Error(data.error || 'Couldn’t sync this label.'), { status: r.status });
+      return data;
+    });
   },
   getLabelSyncProgress: function(id) {
     return fetch("/library/labels/" + encodeURIComponent(id) + "/sync/progress", { credentials: "same-origin" })

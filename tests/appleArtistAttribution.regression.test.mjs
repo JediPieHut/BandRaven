@@ -106,74 +106,67 @@ test("Apple title enrichment with an ID prefers a real ID credit over an exact n
   assert.equal(match?.deepLinks.apple_music, "https://music.apple.com/us/album/202");
 });
 
-function mockSources(t, { appleSearch = [], appleScoped = [], bandcampArtist }) {
-  const unexpected = [];
-  t.after(() => assert.deepEqual(unexpected, []));
-  t.mock.method(globalThis, "fetch", async (input, init) => {
+test("Apple title enrichment abstains when same-credit editions have tied evidence", async (t) => {
+  mockCatalog(t, [album("701", "Shared Title", "Keepsakes"), album("702", "Shared Title", "Keepsakes")]);
+  assert.equal(await findAppleReleaseMatch("Keepsakes", "Shared Title", { releaseDate }), null);
+});
+
+function mockSources(t, { appleDown = false, discogsDown = false } = {}) {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (input) => {
     const url = new URL(input);
-    if (url.origin === "https://api.music.apple.com") {
-      if (url.pathname.endsWith("/search")) return Response.json({ results: { albums: { data: appleSearch } } });
-      if (url.pathname.endsWith("/artists/1/albums")) return Response.json({ data: appleScoped });
+    calls.push(url);
+    if (url.hostname === "api.music.apple.com") {
+      if (appleDown) return new Response(null, { status: 503 });
+      assert.match(url.pathname, /\/artists\/71\/albums$/);
+      return Response.json({ data: [
+        { ...titleCollision, relationships: { artists: { data: [appleCredit('99')] } } },
+        album("301", "Shared Title", "Keepsakes", [appleCredit('71')]), album("302", "Shared Title", "Keepsakes", [appleCredit('71')]),
+      ] });
     }
-    if (url.origin === "https://api.discogs.com" && url.pathname === "/database/search") {
-      return Response.json({ results: [] });
+    if (url.hostname === "api.discogs.com") {
+      if (discogsDown) return new Response(null, { status: 429 });
+      if (url.pathname === "/database/search") return Response.json({ results: [
+        { id: 88, title: "The Keepsakes Band" }, { id: 90, title: "Keepsakes" },
+      ] });
+      if (url.pathname === "/artists/90/releases") return Response.json({ releases: [
+        { id: 41, role: "Main", title: "Shared Title", released: releaseDate },
+        { id: 42, role: "TrackAppearance", title: "Keepsakes", released: releaseDate },
+      ] });
     }
-    if (url.origin === "https://bandcamp.com") {
-      if (url.pathname.endsWith("/autocomplete_elastic")) {
-        const { search_filter } = JSON.parse(init.body);
-        const results = search_filter === "b" ? [{ type: "b", name: "Keepsakes", id: 30, item_url_root: "https://keepsakes.bandcamp.com" }] : [];
-        return Response.json({ auto: { results } });
-      }
-      if (url.pathname.endsWith("/band_details")) {
-        return Response.json({ discography: [{ item_id: 31, title: "Shared Title", artist_name: bandcampArtist, release_date: releaseDate }] });
-      }
-    }
-    unexpected.push(url.href);
     throw new Error("Unexpected request in offline fixture");
   });
+  t.after(() => assert.ok(calls.every(url => ["api.discogs.com", "api.music.apple.com"].includes(url.hostname))));
+  return calls;
 }
 
-test("cross-source sync does not merge an Apple release into a different artist's same-title Bandcamp release", async (t) => {
-  const apple = album("301", "Shared Title", "Keepsakes");
-  delete apple.attributes.recordLabel;
-  mockSources(t, { appleSearch: [apple], bandcampArtist: "Other Artist" });
-  const results = await searchAllReleases("Keepsakes");
-  assert.deepEqual(results.map(r => [r.artistName, Boolean(r.deepLinks.apple_music), Boolean(r.deepLinks.bandcamp)]), [
-    ["Keepsakes", true, false],
-    ["Other Artist", false, true],
+test("artist sync keeps same-day editions and does not infer a provider link from shared title", async (t) => {
+  mockSources(t);
+  const releases = await searchAllReleases("Keepsakes", { appleArtistId: '71', discogsArtistId: 90, bandcampArtistHost: "keepsakes.bandcamp.com" });
+  assert.deepEqual(releases.map(row => [row.title, row.deepLinks.apple_music || row.deepLinks.discogs]), [
+    ["Shared Title", "https://music.apple.com/us/album/301"],
+    ["Shared Title", "https://music.apple.com/us/album/302"],
+    ["Shared Title", "https://www.discogs.com/release/41"],
   ]);
+  assert.ok(releases.every(row => !row.deepLinks.bandcamp));
 });
 
-test("cross-source sync passes the known Apple artist ID when enriching that artist's Bandcamp release", async (t) => {
-  const wrong = album("201", "Shared Title", "Keepsakes", [appleCredit("2", "Keepsakes")]);
-  mockSources(t, { appleSearch: [wrong], bandcampArtist: "Keepsakes" });
-  const [result] = await searchAllReleases("Keepsakes", { appleArtistId: "1" });
-  assert.equal(result.deepLinks.bandcamp, "https://keepsakes.bandcamp.com/album/shared-title");
-  assert.equal(result.deepLinks.apple_music, undefined);
+test("artist sync survives Apple failure and uses the selected Discogs ID", async (t) => {
+  mockSources(t, { appleDown: true });
+  const results = await searchAllReleases("Keepsakes", { appleArtistId: '71', discogsArtistId: 90 });
+  assert.deepEqual(results.map(row => row.deepLinks.discogs), ["https://www.discogs.com/release/41"]);
 });
 
-test("cross-source sync does not bypass a known Apple ID for a differently credited Bandcamp row", async (t) => {
-  const wrong = album("205", "Shared Title", "Other Artist", [appleCredit("2", "Other Artist")]);
-  mockSources(t, { appleSearch: [wrong], bandcampArtist: "Other Artist" });
-  const [result] = await searchAllReleases("Keepsakes", { appleArtistId: "1" });
-  assert.equal(result.artistName, "Other Artist");
-  assert.equal(result.deepLinks.apple_music, undefined);
+test("artist sync survives Discogs rate limits without falling back to Bandcamp", async (t) => {
+  mockSources(t, { discogsDown: true });
+  const results = await searchAllReleases("Keepsakes", { appleArtistId: '71', discogsArtistId: 90 });
+  assert.equal(results.length, 2);
+  assert.ok(results.every(row => row.source === "apple_music"));
 });
 
-test("cross-source sync requires the Bandcamp credit too when its artist differs from the watchlist artist", async (t) => {
-  const wrongCredit = album("206", "Shared Title", "Keepsakes", [appleCredit("1", "Keepsakes")]);
-  const bothCredits = album("207", "Shared Title", "Keepsakes & Other Artist", [appleCredit("1", "Keepsakes"), appleCredit("2", "Other Artist")]);
-  mockSources(t, { appleSearch: [wrongCredit, bothCredits], bandcampArtist: "Other Artist" });
-  const [result] = await searchAllReleases("Keepsakes", { appleArtistId: "1" });
-  assert.equal(result.deepLinks.apple_music, "https://music.apple.com/us/album/207");
-});
-
-test("cross-source sync retains both links for a verified release by the same artist", async (t) => {
-  const apple = album("301", "Shared Title", "Keepsakes", [appleCredit("1", "Keepsakes")]);
-  delete apple.attributes.recordLabel;
-  mockSources(t, { appleSearch: [apple], appleScoped: [apple], bandcampArtist: "KEEPSAKES" });
-  const results = await searchAllReleases("Keepsakes", { appleArtistId: "1" });
-  assert.equal(results.length, 1);
-  assert.equal(results[0].deepLinks.apple_music, "https://music.apple.com/us/album/301");
-  assert.equal(results[0].deepLinks.bandcamp, "https://keepsakes.bandcamp.com/album/shared-title");
+test("name-only artist sync does not guess any provider, even with one exact result", async (t) => {
+  const calls = mockSources(t);
+  const results = await searchAllReleases("Keepsakes");
+  assert.deepEqual(results, []);
+  assert.deepEqual(calls, []);
 });

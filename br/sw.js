@@ -6,14 +6,14 @@
  *
  * Strategy:
  *   - shell navigation → network-first, fall back to the cached shell offline
- *   - API (/me, /library, /auth, /admin, /api) → network-first, graceful
+ *   - API (/me, /library, /auth, /admin, /api, /gigs) → network-first, graceful
  *                        {offline:true} JSON when the network is unavailable
  *   - /br/*.js        → network-first, without using the browser's HTTP cache
  *   - other /br/*     → stale-while-revalidate, with versioned CSS URLs
  */
 // Previous versions may contain private addresses in cached JavaScript.
-const SHELL_CACHE = "br-shell-v4";
-const RUNTIME_CACHE = "br-runtime-v4";
+const SHELL_CACHE = "br-shell-v6";
+const RUNTIME_CACHE = "br-runtime-v6";
 const SHELL = ["/app.html", "/br/icons/icon-192.png", "/br/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -38,7 +38,7 @@ self.addEventListener("activate", (event) => {
 });
 
 function isApi(pathname) {
-  return /^\/(api|me|library|auth|admin)\b/.test(pathname);
+  return /^\/(api|me|library|auth|admin|gigs|signals|jobs)\b/.test(pathname);
 }
 
 self.addEventListener("fetch", (event) => {
@@ -46,6 +46,12 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  // Never save audio for offline playback or fall back to a cached clip.
+  if (req.destination === "audio" || url.pathname.startsWith("/br/demo-audio/")) {
+    event.respondWith(fetch(req, { cache: "no-store" }));
+    return;
+  }
 
   // App-shell navigations bypass the HTTP cache. Don't use the offline shell
   // for legal pages, API downloads, or other non-shell browser navigations.

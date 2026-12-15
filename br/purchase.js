@@ -36,6 +36,7 @@
       releaseDate: it.releaseDate || it.release_date || null,
       releaseType: it.releaseType || it.release_type || null,
       source: it.source || null,
+      amEmbedUrl: it.amEmbedUrl || it.am_embed_url || null,
       deepLinks: linksFor(it),
       tracks: it.tracks || [],
     };
@@ -85,7 +86,7 @@
     var queueId = itemReleaseId(it);
     var isQueued = !!(queueId && state.queue && state.queue.has(queueId));
     var meta = metaText(it);
-    var canOpenPlayer = !!queueId || !!linksFor(it).bc_album_id || !!linksFor(it).bandcamp;
+
     return '<div class="pl-item" data-id="' + esc(it.id) + '">' +
       coverHTML(it, "pl-thumb") +
       '<div class="pl-meta">' +
@@ -96,7 +97,7 @@
       '</div>' +
       (demo ? '' : '<div class="pl-row-links">' + sourceLinksHTML(it, true) + '</div>') +
       '<div class="pl-acts">' +
-        '<button class="pl-action pl-play" title="' + (demo ? "View release" : canOpenPlayer ? "Open player card" : "Open details") + '">' + (demo ? IC.info : IC.play || IC.link) + '</button>' +
+        '<button class="pl-action pl-play" type="button" title="View release" aria-label="View release">' + IC.info + '</button>' +
         (queueId ? '<button class="pl-action pl-queue' + (isQueued ? ' on' : '') + '" title="' + (isQueued ? 'Remove from playlist queue' : 'Add to playlist queue') + '" data-queue-id="' + esc(queueId) + '">' + (IC.queue || IC.plus) + '</button>' : "") +
         '<button class="pl-action pl-del" title="Delete">' + IC.x + '</button>' +
       '</div>' +
@@ -109,7 +110,7 @@
           '<div class="pl-item-detail-title">' + esc(it.title || "") + '</div>' +
           (meta ? '<div class="pl-item-detail-desc">' + esc(meta) + '</div>' : "") +
           '<div class="pl-item-detail-actions">' +
-            '<button class="btn btn-sm btn-primary pl-open-card" data-id="' + esc(it.id) + '">' + (demo ? IC.info + ' <span>View release</span>' : (IC.play || IC.link) + ' <span>Open player card</span>') + '</button>' +
+            '<button class="btn btn-sm btn-primary pl-open-card" data-id="' + esc(it.id) + '">' + IC.info + ' <span>View release</span></button>' +
             (queueId ? '<button class="btn btn-sm pl-queue-detail' + (isQueued ? ' on' : '') + '" data-queue-id="' + esc(queueId) + '">' + (IC.queue || IC.plus) + ' <span>' + (demo ? (isQueued ? 'Remove from queue' : 'Add to queue') : (isQueued ? 'In playlist queue' : 'Add to playlist')) + '</span></button>' : "") +
             sourceLinksHTML(it, false) +
             '<button class="btn btn-sm btn-ghost pl-del-detail" data-id="' + esc(it.id) + '">Remove</button>' +
@@ -209,46 +210,22 @@
     }
   }
 
-  function bandcampEmbedHTML(bcId) {
-    return '<iframe style="border:0;width:100%;height:340px;border-radius:8px" ' +
-      'src="https://bandcamp.com/EmbeddedPlayer/album=' + esc(bcId) +
-      '/size=large/bgcol=0d0d0f/linkcol=6366f1/tracklist=true/artwork=small/transparent=true/" ' +
-      'seamless></iframe>';
-  }
-
   function playerSheetHTML(rel, item) {
-    var links = linksFor(Object.assign({}, item || {}, rel || {}));
-    var meta = metaText(Object.assign({}, item || {}, rel || {}));
-    var tracks = Array.isArray(rel.tracks) ? rel.tracks : [];
-    var hasBandcamp = !!links.bc_album_id;
-    var playableTracks = tracks.filter(function(t) { return t.previewUrl; });
+    var details = Object.assign({}, item, rel);
+    var meta = metaText(details);
     return '<div class="pl-player-sheet">' +
-      '<button class="sheet-close" id="plPlayerClose">' + IC.x + '</button>' +
+      '<button class="sheet-close" id="plPlayerClose" type="button" aria-label="Close release details">' + IC.x + '</button>' +
       '<div class="pl-player-head">' +
-        coverHTML(Object.assign({}, item || {}, rel || {}), "pl-player-art") +
+        coverHTML(details, "pl-player-art") +
         '<div class="pl-player-title">' +
-          '<p class="eyebrow">Purchase player</p>' +
+          '<p class="eyebrow">Purchase list</p>' +
           '<h2>' + esc(rel.title || "") + '</h2>' +
-          '<p>' + esc(rel.artistName || rel.artist || "") + '</p>' +
+          '<p>' + esc(rel.artistName || "") + '</p>' +
           (meta ? '<div class="pl-player-meta">' + esc(meta) + '</div>' : "") +
         '</div>' +
       '</div>' +
-      '<div class="pl-player-links">' + sourceLinksHTML(Object.assign({}, item || {}, rel || {}), false) + '</div>' +
-      '<div class="sheet-player-wrap compact" id="plPlayerWrap">' +
-        (hasBandcamp ? '<div class="sheet-now-playing">' + (IC.play || "") + ' Bandcamp player opened below</div>' :
-          playableTracks.length ? '<div class="sheet-now-playing">' + (IC.play || "") + ' Choose a preview track</div>' :
-          '<div class="pl-player-empty">No embeddable player was found for this release yet.</div>') +
-      '</div>' +
-      (playableTracks.length ? '<div class="tracklist pl-player-tracks">' + tracks.map(function(t, i) {
-        var hasPreview = t.previewUrl;
-        return '<div class="track' + (hasPreview ? " track-playable" : "") + '" ' +
-          (hasPreview ? 'data-preview="' + esc(t.previewUrl) + '"' : "") + '>' +
-          '<span class="track-n">' + String(t.n || i + 1).padStart(2, "0") + '</span>' +
-          '<span class="track-name">' + esc(t.name || t.title || "Track " + (i + 1)) + '</span>' +
-          '<span class="track-dur">' + esc(t.dur || t.duration || "") + '</span>' +
-          (hasPreview ? '<span class="track-play" title="30s preview">' + IC.play + '</span>' : "") +
-        '</div>';
-      }).join("") + '</div>' : "") +
+      '<div class="pl-player-links">' + sourceLinksHTML(details, false) + '</div>' +
+      '<div id="plPlayerWrap"><button id="plListen" class="btn btn-sm btn-primary br-dock-entry" type="button">' + IC.play + ' Listen</button></div>' +
     '</div>';
   }
 
@@ -257,39 +234,15 @@
     if (!item) return;
     var releaseId = itemReleaseId(item);
     if (demo) return BR.openReleaseDetail(releaseId, function() { rerender(node); });
-    var fallback = releaseLike(item);
-
-    BR.openSheet(playerSheetHTML(fallback, item));
-    bindPlayerSheet(fallback, item);
-    if (!releaseId || !window.API || !window.API.getRelease) return;
-
-    window.API.getRelease(releaseId).then(function(res) {
-      var rel = (res && res.release) || fallback;
-      if (!rel.coverUrl && fallback.coverUrl) rel.coverUrl = fallback.coverUrl;
-      BR.openSheet(playerSheetHTML(rel, item));
-      bindPlayerSheet(rel, item);
-    }).catch(function() {
-      BR.toast("Player unavailable", "Could not load release details", "err");
-    });
-  }
-
-  function bindPlayerSheet(rel, item) {
-    var close = document.getElementById("plPlayerClose");
-    if (close) close.onclick = BR.closeSheet;
-    document.getElementById("scrim").onclick = BR.closeSheet;
-    var links = linksFor(Object.assign({}, item || {}, rel || {}));
-    if (links.bc_album_id && BR.player) {
-      BR.player.openSheetId = rel.id || item.id;
-      BR.player.showEmbed(rel, bandcampEmbedHTML(links.bc_album_id));
-      BR.player.setExpanded(true);
-    }
-    $$(".pl-player-tracks .track-playable").forEach(function(row) {
-      row.onclick = function() {
-        var url = row.dataset.preview;
-        var name = (row.querySelector(".track-name") || {}).textContent || rel.title || "Preview";
-        if (url && BR.player) BR.player.playPreview(rel, name, url);
-      };
-    });
+    var rel = releaseLike(item);
+    // Purchase rows already carry the linked release’s provider data. Do not
+    // enrich a link-only Bandcamp item by requesting the scraping endpoint.
+    BR.player.openSheetId = null;
+    BR.openSheet(playerSheetHTML(rel, item));
+    $("#plPlayerClose").onclick = BR.closeSheet;
+    $("#scrim").onclick = BR.closeSheet;
+    var listen = $("#plListen");
+    listen.onclick = function() { BR.player.open(rel, listen); };
   }
 
   function bind(node) {

@@ -1,5 +1,9 @@
+import { ensureSocialSchema } from "./socialMigration.js";
 import { pool } from "./index.js";
+import { ensureGigsSchema } from "./gigsMigration.js";
 import type pg from "pg";
+import { ensureOrganiseSchema } from "./organise.js";
+import { migrateSignals } from "./migrateSignals.js";
 
 /** Idempotent passkeys table + columns (CREATE IF NOT EXISTS skips existing tables). */
 async function ensurePasskeysSchema(client: pg.PoolClient) {
@@ -290,6 +294,10 @@ export async function migrate() {
     // Passkeys: separate step so a partial table never blocks column adds
     await ensurePasskeysSchema(client);
     await ensureBandcampEmailImportSchema(client);
+    await ensureOrganiseSchema(client);
+    await ensureGigsSchema(client);
+    await migrateSignals(client);
+    await ensureSocialSchema(client);
 
     // oauth_states.kind — only add when missing (NOT NULL + DEFAULT on existing rows is safe)
     await client.query(`
@@ -304,6 +312,8 @@ export async function migrate() {
       END $$;
     `);
 
+    const { ensureLaunchWaitlistSchema } = await import("./launchWaitlistMigration.js");
+    await ensureLaunchWaitlistSchema(client);
     console.log("[migrate] Schema up-to-date");
   } catch (err) {
     console.error("[migrate] failed:", err);

@@ -63,7 +63,7 @@ for (const width of [390, 1440]) test(`label card expands, checks and saves URLs
   await page.setViewportSize({width,height:900});
   await baseMock(page);
   const label = {id:'label1',name:'Test Press',matchStatus:'unmatched',matchedLinks:{}};
-  const links = {discogs:'https://www.discogs.com/label/123-Test',bandcamp:'https://test-press.bandcamp.com'};
+  const links = {discogs:'https://www.discogs.com/label/123-Test',bandcamp:'https://test-press.bandcamp.com',musicbrainz:'https://musicbrainz.org/label/22222222-2222-4222-8222-222222222222'};
   await page.route('**/library/labels', r => r.fulfill({ json: { labels: [{...label}] } }));
   let attempts = 0;
   await page.route('**/library/labels/label1', r => {
@@ -83,9 +83,10 @@ for (const width of [390, 1440]) test(`label card expands, checks and saves URLs
   await expect(card).toBeHidden();
   await row.locator('.lib-name').click();
   await expect(card).toBeVisible();
-  await expect(card.locator('a')).toHaveCount(2);
+  await expect(card.locator('a')).toHaveCount(3);
   await expect(card.getByText('Search Discogs')).toHaveAttribute('href', 'https://www.discogs.com/search/?type=label&q=Test%20Press');
   await expect(card.getByText('Search Bandcamp')).toHaveAttribute('href', 'https://bandcamp.com/search?q=Test%20Press&item_type=b');
+  await expect(card.getByText('Search MusicBrainz')).toHaveAttribute('href', 'https://musicbrainz.org/search?type=label&query=Test%20Press');
   await expect(page.locator('#libLabelSummary')).toHaveText('1 label');
   await expect(card.locator('[data-key=apple_music]')).toHaveCount(0);
   for (const [key,url] of Object.entries(links)) await card.locator(`[data-key=${key}]`).fill(url);
@@ -106,6 +107,12 @@ for (const width of [390, 1440]) test(`label card expands, checks and saves URLs
   expect(await card.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2);
   await row.locator('.lib-name').click();
   await expect(card).toBeHidden();
+  await page.route('**/library/history?*', r => r.fulfill(json({ status: 'ok', releases: [], nextPage: null, incomplete: false })));
+  await page.route('**/intelligence/history?*', r => r.fulfill(json({ kind:'label', name:label.name, releases: [], aliases: [], relationships: [], labels: [], partial: false })));
   await row.locator('.lib-disc-btn').click();
-  await expect(page.locator('#artistGrid')).toBeVisible();
+  await expect(page).toHaveURL(/#history\?/);
+  await expect(page.getByRole('heading', { name: 'Test Press', exact: true })).toBeVisible();
+  for (const provider of ['Discogs', 'MusicBrainz']) {
+    await expect(page.getByLabel(`${provider} releases`).getByText('No dated releases found in the past year.')).toBeVisible();
+  }
 });

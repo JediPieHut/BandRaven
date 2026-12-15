@@ -123,7 +123,7 @@
       '</div>' +
       '<div class="bc-email-checks">' +
         '<label><input id="bcPageSecure" type="checkbox" ' + (st.secure === false ? '' : 'checked') + ' /> TLS</label>' +
-        '<label><input id="bcPageAuto" type="checkbox" ' + (st.autoSync ? 'checked' : '') + ' /> Auto-sync when opening BandRaven</label>' +
+        '<label><input id="bcPageAuto" type="checkbox" ' + (st.autoSync ? 'checked' : '') + ' /> Import receipts when opening BandRaven</label>' +
       '</div>' +
       '<div class="bc-email-actions">' +
         '<button class="btn btn-primary" id="bcPageConnect">' + (st.connected ? 'Update & test' : 'Connect & test') + '</button>' +
@@ -374,7 +374,7 @@
   }
 
   function disconnect(node, btn) {
-    if (!confirm("Disconnect Bandcamp email import? Stored IMAP credentials and import history will be removed.")) return;
+    if (!confirm("Disconnect Bandcamp email? This removes the mailbox connection and receipt import records. Saved Signals notices and artists already added to your Library will stay.")) return;
     btn.disabled = true;
     btn.textContent = "Disconnecting...";
     window.API.disconnectBandcampEmail().then(function() {

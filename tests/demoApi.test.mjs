@@ -71,6 +71,15 @@ test('search and follow resolve catalogue identities without inventing unknown e
   assert.ok((await api.getLabelReleases(signal.id)).releases.every(({ label }) => label === signal.name));
 });
 
+test('fixture history is available independently of follows and never invents results', async () => {
+  const { api, catalogue } = open();
+  const artist = catalogue.artists.find(row => row.name === 'Night Relay');
+  assert.ok(!(await api.getArtists()).artists.some(row => row.id === artist.id));
+  const history = await api.getDemoHistory('artist', artist.id, artist.name);
+  assert.deepEqual(json(history.releases.map(row => row.title)), json(catalogue.releases.filter(row => row.artistId === artist.id).map(row => row.title)));
+  assert.equal(await api.getDemoHistory('label', artist.id, artist.name), null);
+});
+
 test('release feeds use the app sync window; label pages and details carry their own UI fields', async () => {
   const demo = open({ monthsBack: 1 });
   const { api } = demo;

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const scripts = Object.fromEntries(['demo', 'releases', 'purchase', 'apple-sync'].map(name =>
+const scripts = Object.fromEntries(['demo', 'entity-history', 'releases', 'purchase', 'apple-sync'].map(name =>
   [name, readFileSync(new URL(`../br/${name}.js`, import.meta.url), 'utf8')]));
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
@@ -16,7 +16,9 @@ function load({ demo = true } = {}) {
   const elements = new Map();
   const document = { querySelector: sel => sel === '#sheet' ? sheet : null, querySelectorAll: () => [], getElementById: id => elements.get(id) || (id === 'sheetClose' || id === 'scrim' ? {} : null) };
   const BR = {
-    pages: {}, state, IC: {}, DATA: {}, esc, player: { show() {}, setExpanded() {}, playPreview: (...args) => previews.push(args) },
+    pages: {}, state, IC: {}, DATA: {}, esc, follow: { cleanLinks: () => ({}) }, player: {
+      sources: () => [], demoClip: url => url, syncRows() {}, playPreview: (...args) => previews.push(args),
+    },
     $: (sel, scope = document) => scope.querySelector(sel), $$: (sel, scope) => scope?.querySelectorAll(sel) ?? [],
     goTo: route => routes.push(route), openReleaseDetail: id => opened.push(id),
     openSheet: html => { sheet.innerHTML = html; }, toast: (...args) => toasts.push(args),
@@ -27,6 +29,7 @@ function load({ demo = true } = {}) {
     fetch() { assert.fail('Unexpected live fetch'); }, setTimeout() { assert.fail('Unexpected timer'); } });
   const run = name => vm.runInContext(scripts[name], context, { filename: `${name}.js` });
   run('demo');
+  run('entity-history');
   if (demo) window.API = window.BRDemo.api;
   return { window, BR, routes, opened, previews, toasts, state, storage, run, sheet, elements };
 }
@@ -138,43 +141,29 @@ test('demo release detail plays the local preview and labels tracks without clip
   assert.match(sheet.innerHTML, /No preview clips for this release/);
 });
 
-test('real inline, empty feed and detail follow do not claim a failed artist write succeeded', async () => {
-  const fixture = load();
-  const item = (await fixture.window.API.getRelease('demo-release-fm-042')).release;
-  const { window, BR, state, run, elements, toasts } = load({ demo: false });
-  const follow = { classList: { add: () => assert.fail('Failed follow activated') } };
-  elements.set('sheetFollowArtist', follow);
-  let releaseRows = [];
+// Signed-in inline and release detail search/confirmation are tested in the real shell.
+test('real empty feed playlist input does not claim a failed ingest succeeded', async () => {
+  const { window, BR, state, run, toasts } = load({ demo: false });
+  BR.follow = { mount: () => ({}), urlLike: () => false };
   let writes = 0, readbacks = 0, matches = 0;
   window.API = {
-    getReleases: async () => ({ releases: releaseRows }), getRelease: async () => ({ release: item }),
+    getReleases: async () => ({ releases: [] }),
     ingestArtists: async () => { writes++; return { error: 'server_error' }; },
     getArtists: async () => { readbacks++; return { artists: [] }; },
     syncArtists: async () => { matches++; return { ok: true }; },
   };
   run('releases');
-  const search = { value: 'Missing Artist' }, inline = {}, seedButton = {}, seed = { value: 'Another Artist' }, grid = {};
+  const search = { value: '' }, inline = {}, seedButton = {}, seed = { value: 'Another Artist' }, grid = {};
   const els = { '#relSearch': search, '#relAddFromSearch': inline, '#relGrid': grid, '#emptyAddSync': seedButton, '#emptySeed': seed };
   const node = { isConnected: true, querySelector: sel => els[sel], querySelectorAll: () => [] };
   BR.pages.releases.init(node);
   await flush();
-  inline.onclick();
   seedButton.onclick();
   await flush();
-  assert.equal(search.value, 'Missing Artist');
   assert.equal(seed.value, 'Another Artist');
-  releaseRows = [item];
-  BR.pages.releases.init(node);
-  await flush();
-  BR.openReleaseDetail(item.id);
-  await flush();
-  follow.onclick();
-  await flush();
-  assert.equal(writes, 3);
+  assert.equal(writes, 1);
   assert.equal(readbacks, 0, 'no readback after definitive write failure');
   assert.equal(matches, 0, 'no matching after a failed write');
-  assert.equal(follow.disabled, false);
   assert.equal(state.libArtists.length, 0);
-  assert.equal(toasts.length, 3);
-  assert.ok(toasts.every(([, , kind]) => kind === 'err'));
+  assert.deepEqual(toasts.map(([, , kind]) => kind), ['err']);
 });

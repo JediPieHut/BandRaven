@@ -14,16 +14,7 @@ interface ArtistMatchCandidate {
 }
 
 interface ArtistMatchResult {
-  status: "matched" | "ambiguous" | "not_found";
-  match?: {
-    provider: string;
-    providerId: string;
-    name: string;
-    artworkUrl: string | null;
-    genre: string | null;
-    confidence: number;
-    links: Record<string, string>;
-  };
+  status: "ambiguous" | "not_found";
   candidates?: ArtistMatchCandidate[];
 }
 
@@ -62,88 +53,25 @@ function nameScore(search: string, candidate: string): number {
 }
 
 export async function matchArtist(artistName: string): Promise<ArtistMatchResult> {
-  const [appleResults, discogsResults] = await Promise.all([
-    searchAppleArtists(artistName).catch(() => []),
-    searchDiscogsArtists(artistName).catch(() => []),
+  const replies = await Promise.allSettled([
+    searchAppleArtists(artistName, true), searchDiscogsArtists(artistName, true),
   ]);
-
-  const candidates = Array.from(new Map([...appleResults, ...discogsResults]
-    .filter(c => c.providerId)
-    .map(c => [`${c.provider}:${c.providerId}`, c])).values());
-  if (!candidates.length) return { status: "not_found" };
-
-  // Group by normalized name
-  const groups = new Map<string, ArtistMatchCandidate[]>();
-  for (const c of candidates) {
-    const n = normalize(c.name);
-    if (!groups.has(n)) groups.set(n, []);
-    groups.get(n)?.push(c);
-  }
-
-  // Distinct IDs from the same provider are not the same artist, even if
-  // their display names agree. Let the user choose instead of auto-locking.
-  const bestPerGroup = Array.from(groups.values()).flatMap(g => {
-    const ranked = g.sort((a, b) => {
-      const p = (x: string) => x === "apple_music" ? 0 : x === "spotify" ? 1 : 2;
-      const pa = p(a.provider), pb = p(b.provider);
-      return pa !== pb ? pa - pb : b.nameScore - a.nameScore;
-    });
-    return new Set(ranked.map(c => c.provider)).size < ranked.length ? ranked : ranked.slice(0, 1);
-  });
-
-  const makeMatch = (b: ArtistMatchCandidate, confidence: number): ArtistMatchResult => {
-    const links: Record<string, string> = {};
-    for (const c of groups.get(normalize(b.name)) || []) {
-      links[c.provider] = c.externalUrl;
-    }
-    links[b.provider] = b.externalUrl;
-    return {
-      status: "matched",
-      match: {
-        provider: b.provider,
-        providerId: b.providerId,
-        name: b.name,
-        artworkUrl: b.artworkUrl,
-        genre: b.genre,
-        confidence,
-        links,
-      },
-    };
-  };
-
-  if (bestPerGroup.length === 1 && bestPerGroup[0].nameScore >= 0.99) {
-    return makeMatch(bestPerGroup[0], 0.8);
-  }
-
-  // Multiple candidate groups: if exactly one is an exact name match, auto-resolve to it.
-  // (Avoids forcing manual resolution when e.g. "Aphex Twin" also returns "Not Aphex Twin".)
-  const exact = bestPerGroup.filter(c => c.nameScore >= 0.99);
-  if (exact.length === 1) {
-    return makeMatch(exact[0], 0.85);
-  }
-
-  // Otherwise: distinct viable artists — ambiguous, let the user pick.
-  const viable = bestPerGroup.filter(c => c.nameScore >= 0.5);
-  if (viable.length === 1 && viable[0].nameScore >= 0.75) {
-    return makeMatch(viable[0], 0.6);
-  }
-
-  if (!viable.length) {
-    return { status: "not_found" };
-  }
-
-  return {
-    status: "ambiguous",
-    candidates: viable.slice(0, 5),
-  };
+  // Name-only ingest can propose provider profiles, never choose or join them.
+  const candidates = [...new Map(replies.flatMap(reply => reply.status === "fulfilled" ? reply.value : [])
+    .filter(c => /^[1-9]\d{0,14}$/.test(c.providerId) && c.nameScore >= 0.5)
+    .map(c => [`${c.provider}:${c.providerId}`, c])).values()].sort((a, b) => b.nameScore - a.nameScore);
+  if (candidates.length) return { status: "ambiguous", candidates: candidates.slice(0, 5) };
+  if (replies.some(reply => reply.status === "rejected")) throw Error("Artist search unavailable");
+  return { status: "not_found" };
 }
 
-async function searchAppleArtists(artistName: string): Promise<ArtistMatchCandidate[]> {
+export async function searchAppleArtists(artistName: string, strict = false): Promise<ArtistMatchCandidate[]> {
   const token = await getAppleDevToken();
   if (!token) return [];
 
   const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de,nz,au").split(",").map(s => s.trim());
   const signal = AbortSignal.timeout(15000);
+  let answered = false;
 
   for (const sf of storefronts) {
     if (signal.aborted) break;
@@ -156,6 +84,7 @@ async function searchAppleArtists(artistName: string): Promise<ArtistMatchCandid
 
       const data = await res.json();
       const artists = data.results?.artists?.data || [];
+      answered = true;
       if (!Array.isArray(artists) || !artists.length) continue;
       return artists.map((a: ApiRecord) => {
         const attrs = rec(a.attributes);
@@ -174,15 +103,16 @@ async function searchAppleArtists(artistName: string): Promise<ArtistMatchCandid
           nameScore: nameScore(artistName, name),
         };
       });
-    } catch (e) {
+    } catch {
       continue;
     }
   }
 
+  if (strict && !answered) throw new Error("Apple Music search unavailable");
   return [];
 }
 
-async function searchDiscogsArtists(artistName: string): Promise<ArtistMatchCandidate[]> {
+export async function searchDiscogsArtists(artistName: string, strict = false): Promise<ArtistMatchCandidate[]> {
   // Discogs allows unauthenticated requests (rate-limited); token raises the limit but isn't required.
   const token = process.env.DISCOGS_TOKEN;
 
@@ -194,13 +124,16 @@ async function searchDiscogsArtists(artistName: string): Promise<ArtistMatchCand
       `https://api.discogs.com/database/search?type=artist&q=${encodeURIComponent(artistName)}&per_page=5`,
       { headers, signal: AbortSignal.timeout(10000) }
     );
-    if (!res.ok) return [];
+    if (!res.ok) {
+      if (strict) throw new Error("Discogs artist search unavailable");
+      return [];
+    }
 
     const data = await res.json();
+    if (strict && !Array.isArray(data.results)) throw new Error("Invalid Discogs search response");
     const results = data.results || [];
     return arr(results)
       .filter((r) => r.id && r.title)
-      .slice(0, 3)
       .map((r) => ({
         provider: "discogs" as const,
         providerId: String(r.id),
@@ -208,9 +141,10 @@ async function searchDiscogsArtists(artistName: string): Promise<ArtistMatchCand
         artworkUrl: str(r.cover_image) || str(r.thumb) || null,
         genre: null,
         externalUrl: `https://www.discogs.com/artist/${r.id}`,
-        nameScore: nameScore(artistName, str(r.title)),
+        nameScore: nameScore(artistName, str(r.title).replace(/ \(\d+\)$/, "")),
       }));
   } catch (e) {
+    if (strict) throw e;
     return [];
   }
 }

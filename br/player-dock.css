@@ -1,0 +1,128 @@
+:root {
+  --br-dock-width: 400px;
+  --br-dock-expanded-width: 550px;
+  --br-dock-header-size: 80px;
+  --br-dock-hit: 44px;
+  --br-dock-nav: 0px;
+  --br-dock-shadow: 0 var(--s4) var(--s8) var(--scrim);
+}
+
+#playerDock.br-player-dock {
+  inset: auto max(var(--s4), env(safe-area-inset-right)) calc(var(--br-dock-nav) + var(--s3) + env(safe-area-inset-bottom)) auto;
+  width: var(--br-dock-width);
+  max-width: calc(100% - var(--s6));
+  max-height: calc(100dvh - var(--br-dock-nav) - var(--s6) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+  box-shadow: var(--br-dock-shadow);
+  color: var(--text);
+  transition: none;
+}
+#playerDock.br-player-dock.expanded { width: var(--br-dock-expanded-width); }
+#playerDock.br-player-dock [hidden], #playerDock.br-player-dock[hidden] { display: none; }
+.br-dock-bar {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) repeat(3, auto);
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s3);
+  min-height: var(--br-dock-header-size);
+  background: linear-gradient(110deg, var(--accent-ghost), transparent 70%), var(--surface-2);
+}
+.br-dock-info { display: grid; min-width: 0; gap: var(--s1); line-height: 1.16; }
+.br-dock-info strong, #pdockSub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.br-dock-info strong { font-size: .95rem; }
+#pdockSub { color: var(--text-2); font-size: .8rem; }
+.br-dock-source {
+  font: 600 .65rem/1 var(--mono);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.br-dock-art, .br-dock-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--br-dock-hit);
+  height: var(--br-dock-hit);
+  padding: 0;
+  color: var(--text-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+.br-dock-art { overflow: hidden; }
+.br-dock-art img, .br-dock-art .vinyl { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.br-dock-icon svg { width: var(--s4); height: var(--s4); }
+.br-dock-icon:hover, .br-dock-art:hover { background: var(--surface-4); color: var(--text); }
+#pdockToggle { grid-column: 4; }
+#pdockClose { grid-column: 5; }
+.br-dock-play { background: var(--accent-soft); color: var(--text); border-color: var(--accent-line); }
+.br-player-dock :is(button, a, iframe):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.br-dock-panel {
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--line-2);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-3) var(--surface);
+  overscroll-behavior: contain;
+}
+.br-dock-full-title, .br-dock-hint, .br-dock-error { margin: 0; overflow-wrap: anywhere; }
+.br-dock-full-title { padding: var(--s2) var(--s3) 0; font-size: .82rem; font-weight: 600; }
+.br-dock-hint { padding: var(--s2) var(--s3); font-size: .8rem; color: var(--text-2); }
+.br-dock-choices { padding: var(--s2) var(--s3) 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); }
+.br-dock-provider { display: flex; flex-wrap: wrap; gap: 0 var(--s1); align-items: center; }
+.br-dock-choice, .br-dock-original {
+  padding: 0 var(--s2);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--br-dock-hit);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  font-size: .78rem;
+  font-weight: 600;
+}
+.br-dock-choice:hover, .br-dock-original:hover { background: var(--surface-4); }
+.br-dock-choice[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); cursor: default; }
+.br-dock-original { background: transparent; border-color: transparent; text-decoration: underline; text-underline-offset: .2em; color: var(--text-2); }
+#pdockEmbed:empty { display: none; }
+#pdockEmbed iframe { display: block; width: 100%; border: 0; background: var(--bg-elev); }
+.br-dock-timeline {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: 0 var(--s3) var(--s3);
+  color: var(--text-2);
+  font: .73rem var(--mono);
+}
+.br-dock-timeline progress { accent-color: var(--accent); flex: 1; min-width: 0; }
+.br-dock-error { flex: none; background: var(--err-bg); color: var(--text); padding: var(--s2) var(--s3); }
+
+/* The mini dock sits over the sheet. Leave its footer controls scrollable. */
+#sheet.show:has(~ #playerDock.show) { overflow-y: auto; }
+#sheet:has(~ #playerDock.show) :is(.sheet-footer, .pl-player-sheet) {
+  padding-bottom: calc(var(--br-dock-header-size) + var(--s7) + var(--br-dock-nav));
+}
+.br-dock-entry { margin-top: var(--s2); }
+@media (max-width: 880px) {
+  #playerDock.br-player-dock {
+    /* Keep both sets of controls usable without unmounting a playing iframe. */
+    --br-dock-nav: calc(var(--mobile-nav-height) + var(--mobile-more-reserve));
+    left: max(var(--s2), env(safe-area-inset-left));
+    right: max(var(--s2), env(safe-area-inset-right));
+    width: auto;
+    max-width: none;
+  }
+  #playerDock.br-player-dock.expanded { width: auto; }
+  body:has(#playerDock.show) .wrap { padding-bottom: calc(var(--br-dock-header-size) + var(--mobile-nav-height) + var(--s6) + env(safe-area-inset-bottom)); }
+}

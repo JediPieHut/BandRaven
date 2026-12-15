@@ -98,7 +98,7 @@
   const samplePlaylist = { id: 'demo-playlist-after-hours', name: 'After Hours — Demo Playlist', trackCount: sampleTracks.length };
   const seed = {
     artists: artists.slice(0, 4).map((a) => a.id), labels: labels.slice(0, 2).map((l) => l.id),
-    purchase: [releases[2].id], dismissed: [], clearedArtists: [],
+    purchase: [releases[2].id], dismissed: [], clearedArtists: [], organisation: [],
   };
   const catalogue = freezeTree({
     artists, labels, releases, samplePlaylist,
@@ -117,7 +117,12 @@
         const parsed = JSON.parse(raw);
         const keys = Object.keys(stateKinds);
         if (parsed && keys.every((key) => Array.isArray(parsed[key]))) {
-          return Object.fromEntries(keys.map((key) => [key, [...new Set(parsed[key].filter((id) => stateKinds[key].has(id)))]]));
+          const restored = Object.fromEntries(keys.map((key) => [key, [...new Set(parsed[key].filter((id) => stateKinds[key].has(id)))]]));
+          restored.organisation = (Array.isArray(parsed.organisation) ? parsed.organisation : []).filter((item) =>
+            item && (item.kind === 'artist' || item.kind === 'label') && restored[item.kind + 's'].includes(item.id) &&
+            typeof item.starred === 'boolean' && Array.isArray(item.tags) && item.tags.length <= 20 &&
+            item.tags.every(tag => typeof tag === 'string' && tag.length > 0 && tag.length <= 40));
+          return restored;
         }
       } catch (_) { /* Invalid demo data: use seeds and repair on the next write. */ }
     }
@@ -151,12 +156,12 @@
       id: row.id, name: row.name, genre: row.genre, artworkUrl: row.matchedArtwork, url: '',
     })) : [] };
   }
-  function ingest(kind, input) {
+  function ingest(kind, input, options) {
     const raw = typeof input === 'string' ? input : Array.isArray(input) ? input.filter((s) => typeof s === 'string').join('\n') : '';
     const seen = new Set();
     const unmatched = [];
     let added = 0;
-    for (const entry of raw.split(/[\n,]+/)) {
+    for (const entry of options?.literal && Array.isArray(input) ? input.filter(s => typeof s === 'string') : raw.split(/[\n,]+/)) {
       const normalized = norm(entry);
       if (!normalized || seen.has(normalized)) continue;
       seen.add(normalized);
@@ -173,6 +178,7 @@
   function remove(kind, ids) {
     if (!Array.isArray(ids)) return { ok: false, error: 'invalid_ids' };
     state[kind] = state[kind].filter((id) => !ids.includes(id));
+    state.organisation = state.organisation.filter((item) => item.kind + 's' !== kind || !ids.includes(item.id));
     if (kind === 'artists') state.clearedArtists = state.clearedArtists.filter((id) => !ids.includes(id));
     if (kind === 'labels') ids.forEach((id) => labelProgress.delete(id));
     persist();
@@ -243,10 +249,30 @@
     } } }),
     getArtists: () => ({ artists: followed('artists') }),
     getLabels: () => ({ labels: followed('labels') }),
+    getDemoHistory(kind, id, name) {
+      const byId = kind === 'artist' ? artistFor : kind === 'label' ? labelFor : null;
+      if (!byId) return null;
+      const entity = id ? byId.get(id) : [...byId.values()].find(item => norm(item.name) === norm(name));
+      if (!entity) return null;
+      return { name: entity.name, releases: releases.filter(r => (kind === 'artist' ? r.artistId : r.labelId) === entity.id)
+        .map(r => ({ title: r.title, artist: r.artistName, label: r.label, date: r.releaseDate, type: r.releaseType })) };
+    },
+    getOrganisation: () => ({ items: state.organisation }),
+    saveOrganisation({ items, starred, tags }) {
+      const { kind, id } = items[0] || {};
+      if (items.length !== 1 || !['artist', 'label'].includes(kind) || !state[kind + 's'].includes(id)) return { error: 'not_followed' };
+      const belongs = item => item.kind === kind && item.id === id;
+      const old = state.organisation.find(belongs);
+      const change = { kind, id, starred: starred ?? old?.starred ?? false, tags: tags ?? old?.tags ?? [] };
+      state.organisation = state.organisation.filter(item => !belongs(item));
+      if (change.starred || change.tags.length) state.organisation.push(change);
+      persist();
+      return { items: [change] };
+    },
     searchArtists: (name) => search(artists, name),
     searchLabels: (name) => search(labels, name),
-    ingestArtists: (names) => ingest('artists', names),
-    ingestLabels: (names) => ingest('labels', names),
+    ingestArtists: (names, options) => ingest('artists', names, options),
+    ingestLabels: (names, options) => ingest('labels', names, options),
     deleteArtists: (ids) => remove('artists', ids),
     deleteLabels: (ids) => remove('labels', ids),
     deleteArtistReleases(id) {

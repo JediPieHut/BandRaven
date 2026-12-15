@@ -1,0 +1,50 @@
+:root {
+  color-scheme: dark;
+  --bg: #131315;
+  --panel: #202024;
+  --panel-hover: #2a2a33;
+  --line: #444457;
+  --text: #f5f5fa;
+  --muted: #c5c5d7;
+  --accent: #b4baff;
+  --radius: 8px;
+  --space: 16px;
+  --gap: 8px;
+  --width: 320px;
+  font: 14px/1.45 system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+body { box-sizing: border-box; margin: 0; width: var(--width); padding: var(--space); overflow-wrap: anywhere; }
+header { display: flex; align-items: center; gap: var(--gap); }
+h1 { margin: 0; font-size: 15px; font-weight: 650; }
+p { margin: var(--space) 0 0; color: var(--muted); }
+#status.saved::before { content: '✓ '; color: #71e39e; font-weight: 700; }
+#choices { display: grid; gap: var(--gap); margin-top: var(--gap); }
+#choices form, #choices label { display: grid; gap: var(--gap); }
+#choices form p { margin: 0; }
+#choices input, #choices select {
+  min-width: 0;
+  padding: var(--gap);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--text);
+  background: var(--panel);
+  font: inherit;
+}
+#account { display: inline-block; margin-top: var(--gap); color: var(--accent); }
+[hidden] { display: none !important; }
+button {
+  padding: var(--gap) calc(var(--gap) * 1.5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--text);
+  background: var(--panel);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+button:hover { background: var(--panel-hover); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

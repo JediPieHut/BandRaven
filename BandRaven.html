@@ -17,8 +17,16 @@
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="br/core.css" />
 <link rel="stylesheet" href="br/screens.css" />
+<link rel="stylesheet" href="br/player-dock.css" />
+<link rel="stylesheet" href="br/tracklist-import.css" />
+<link rel="stylesheet" href="br/organise.css" />
+<link rel="stylesheet" href="br/entity-history.css" />
+<link rel="stylesheet" href="br/gigs.css" />
+<link rel="stylesheet" href="br/signals.css" />
+<link rel="stylesheet" href="br/social.css" />
 <link rel="stylesheet" href="br/demo-library.css" />
 <link rel="stylesheet" href="br/demo-releases.css" />
+<link rel="stylesheet" href="br/waitlist.css" />
 </head>
 <body>
 <noscript>BandRaven needs JavaScript to load your release feed. <a href="https://jedipiehut.com/#bandraven-case">Read the case study</a></noscript>
@@ -62,7 +70,16 @@
   </div>
 
   <!-- mobile tab bar -->
-  <nav class="tabbar" id="tabbar"></nav>
+  <nav class="tabbar" id="tabbar" aria-label="Main navigation">
+    <div id="mobileNavPrimary" class="mobile-nav-primary"></div>
+    <div id="mobileNavMore" class="mobile-nav-more">
+      <button id="mobileNavToggle" type="button" class="mobile-nav-tab" aria-expanded="false" aria-controls="mobileNavOverflow">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+        <span class="mobile-nav-label">More</span>
+      </button>
+      <div id="mobileNavOverflow" class="mobile-nav-overflow" hidden></div>
+    </div>
+  </nav>
 
   <!-- detail sheet + scrim -->
   <div id="scrim"></div>
@@ -80,7 +97,7 @@
   </div>
 
   <!-- persistent player dock (mini-bar ↔ expanded card footer) -->
-  <div id="playerDock" aria-hidden="true"></div>
+  <aside class="br-player-dock" id="playerDock" aria-label="Release player" aria-hidden="true" hidden></aside>
 
   <div id="toasts"></div>
 
@@ -100,16 +117,25 @@
   const demoRequested = new URLSearchParams(location.search).get("demo") === "1";
   if (demoRequested) window.API = window.BRDemo?.api || null;
 </script>
+<script src="br/player-dock.js"></script>
 <script src="br/app.js"></script>
+<script src="br/follow.js"></script>
+<script src="br/entity-history.js"></script>
+<script src="br/social.js"></script>
 <script src="br/auth.js"></script>
 <script src="br/releases.js"></script>
+<script src="br/gigs.js"></script>
 <script src="br/artist.js"></script>
 
+<script src="br/tracklist-import.js"></script>
+<script src="br/organise.js"></script>
 <script src="br/library.js"></script>
 <script src="br/purchase.js"></script>
 <script src="br/bandcamp-email.js"></script>
+<script src="br/signals.js"></script>
 <script src="br/settings.js"></script>
 <script src="br/apple-sync.js"></script>
+<script src="br/waitlist.js"></script>
 <script src="br/admin.js"></script>
 <script>
   // Register the service worker from root scope so it controls the whole app.

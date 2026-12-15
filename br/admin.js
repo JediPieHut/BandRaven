@@ -146,6 +146,7 @@
         '</div></div>' +
       '<div id="adminOverview">' + renderOverview() + '</div>' +
       '<div id="adminDiagnostics">' + renderDiagnostics() + '</div>' +
+      (BR.launchWaitlist?.renderOwner() || "") +
       '<section class="admin-users">' +
         '<div class="admin-section-head"><div><p class="eyebrow">Accounts</p><h2>Users</h2></div>' +
           '<div class="admin-search"><span>' + (IC.search || "") + '</span><input class="input" id="adminSearch" placeholder="Search name, username or ID…" value="' + esc(activeQuery) + '" /></div></div>' +
@@ -180,6 +181,7 @@
   function paint(node) {
     node.innerHTML = renderShell();
     bind(node);
+    BR.launchWaitlist?.bindOwner(node);
   }
 
   function load(node, noisy) {

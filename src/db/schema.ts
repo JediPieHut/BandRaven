@@ -1,4 +1,6 @@
 import { pgTable, text, varchar, timestamp, boolean, integer, jsonb, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { defineSignalsSchema } from "./signalsSchema.js";
+export { gigPreferences, gigSources, gigEvents, gigAlerts } from "./gigsSchema.js";
 
 /* ══ users ════════════════════════════════════ */
 export const users = pgTable("users", {
@@ -129,6 +131,18 @@ export const libraryLabels = pgTable("library_labels", {
   index("idx_lbl_user").on(t.userId),
 ]);
 
+export const artistOrganisation = pgTable("artist_organisation", {
+  followId: text("follow_id").primaryKey().references(() => watchlistArtists.id, { onDelete: "cascade" }),
+  starred: boolean("starred").notNull().default(false),
+  tags: text("tags").array().notNull().default([]),
+});
+
+export const labelOrganisation = pgTable("label_organisation", {
+  followId: text("follow_id").primaryKey().references(() => libraryLabels.id, { onDelete: "cascade" }),
+  starred: boolean("starred").notNull().default(false),
+  tags: text("tags").array().notNull().default([]),
+});
+
 /* ══ purchase_items ═══════════════════════════ */
 export const purchaseItems = pgTable("purchase_items", {
   id: text("id").primaryKey(),
@@ -231,6 +245,10 @@ export const imapConnections = pgTable("imap_connections", {
   mailbox: text("mailbox").notNull().default("INBOX"),
   enabled: boolean("enabled").notNull().default(true),
   autoSync: boolean("auto_sync").notNull().default(false),
+  signalMode: text("signal_mode").$type<"off" | "manual" | "scheduled">().notNull().default("off"),
+  signalAttemptAt: timestamp("signal_attempt_at", { withTimezone: true }),
+  signalSyncedAt: timestamp("signal_synced_at", { withTimezone: true }),
+  signalError: boolean("signal_error").notNull().default(false),
   lastSyncedAt: timestamp("last_synced_at"),
   lastError: text("last_error"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -259,3 +277,5 @@ export const bandcampEmailImports = pgTable("bandcamp_email_imports", {
   uniqueIndex("idx_bc_email_user_msg").on(t.userId, t.mailbox, t.messageUid),
   index("idx_bc_email_user_artist").on(t.userId, t.normalizedArtistName),
 ]);
+
+export const { signalReleases, signalEvidence, signalFollowPrefs, signalSubmissions } = defineSignalsSchema(users);

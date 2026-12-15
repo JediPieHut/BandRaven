@@ -18,8 +18,8 @@ test("purchase list renders full-width information rows", () => {
 
 test("purchase rows expose player and marketplace actions", () => {
   assert.ok(purchaseSource.includes("openPlayerCard"), "player card action exists");
-  assert.ok(purchaseSource.includes("BR.player.showEmbed"), "Bandcamp embed can open from purchase");
-  assert.ok(purchaseSource.includes("BR.player.playPreview"), "preview tracks can play from purchase");
+  assert.ok(purchaseSource.includes("BR.player.open"), "purchase uses the shared playback provider chooser");
+  assert.doesNotMatch(purchaseSource, /<iframe|previewUrl/, "purchase does not own another transport");
   assert.ok(purchaseSource.includes("https://www.beatport.com/search"), "Beatport fallback search is available");
   assert.ok(purchaseSource.includes("https://www.discogs.com/search"), "Discogs fallback search is available");
 });

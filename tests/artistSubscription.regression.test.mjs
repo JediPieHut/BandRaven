@@ -6,7 +6,6 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { db, pool } from '../dist/db/index.js';
 import { libraryRoutes } from '../dist/routes/library.js';
 import { matchArtist } from '../dist/services/artistMatch.js';
-import { fetchBandcampBandDiscography } from '../dist/services/releaseSearch.js';
 import { watchlistArtists, releases } from '../dist/db/schema.js';
 
 // Test processes never load an Apple key from the ambient environment.
@@ -178,19 +177,12 @@ test('distinct exact-name IDs on one provider stay individually selectable', asy
   assert.deepEqual(result.candidates.map(c => c.providerId), ['100', '200']);
 });
 
-test('a Bandcamp page override selects the exact host, not another same-name artist', async (t) => {
-  let detail;
-  noNetwork(t, async (url) => {
-    if (url.includes('autocomplete_elastic')) return Response.json({ auto: { results: [
-      { type: 'b', id: 111, name: 'Echo', item_url_root: 'https://other-echo.bandcamp.com/' },
-      { type: 'b', id: 222, name: 'Echo', item_url_root: 'https://chosen-echo.bandcamp.com/' },
-    ] } });
-    detail = new URL(url).searchParams.get('band_id');
-    return Response.json({ discography: [] });
-  });
-  const result = await fetchBandcampBandDiscography('Echo', 'chosen-echo.bandcamp.com');
-  assert.equal(detail, '222');
-  assert.equal(result.bandRootUrl, 'https://chosen-echo.bandcamp.com');
+test('one exact result is still a suggestion, not a confirmed artist identity', async (t) => {
+  noNetwork(t, async () => Response.json({ results: [{ id: 700, title: 'Echo' }] }));
+  const result = await matchArtist('Echo');
+  assert.equal(result.status, 'ambiguous');
+  assert.deepEqual(result.candidates.map(c => c.providerId), ['700']);
+  assert.equal(result.match, undefined);
 });
 
 test('bulk and single-artist sync do not race the same insert, and use the corrected Discogs ID', { timeout: 5000 }, async (t) => {
@@ -204,34 +196,29 @@ test('bulk and single-artist sync do not race the same insert, and use the corre
   const firstInsertGate = new Promise(resolve => { releaseFirstInsert = resolve; });
   const stored = [];
   let inserts = 0;
-  noNetwork(t, async (input, init) => {
+  noNetwork(t, async (input) => {
     const url = new URL(input);
-    if (url.hostname === 'api.discogs.com') {
-      discogsUrls.push(url.pathname);
-      return Response.json({ releases: [] });
-    }
-    if (url.pathname.endsWith('/autocomplete_elastic') && JSON.parse(init.body).search_filter === 'b') {
-      return Response.json({ auto: { results: [{ type: 'b', id: 100, name: 'Echo', item_url_root: 'https://echo.bandcamp.com' }] } });
-    }
-    if (url.pathname.endsWith('/band_details')) {
-      return Response.json({ discography: [{ item_id: 200, item_type: 'album', title: 'The Record', release_date: date }] });
-    }
-    return new Response('', { status: 404 });
+    assert.equal(url.hostname, 'api.discogs.com');
+    discogsUrls.push(url.pathname);
+    return Response.json({ releases: [{ id: 21, type: 'release', role: 'Main', title: 'The Record', released: date }] });
   });
   t.mock.method(db, 'select', (fields) => ({ from(table) {
     if (table === watchlistArtists) return selection([artist]);
-    if (table === releases && fields?.title) return selection([...stored]);
+    if (table === releases) return selection([...stored]);
     return selection([]);
   } }));
-  t.mock.method(db, 'insert', (table) => ({ async values(row) {
-    if (table !== releases) return;
-    if (++inserts === 1) {
-      signalFirstInsert();
-      await firstInsertGate;
-    }
-    stored.push(row);
+  t.mock.method(db, 'insert', (table) => ({ values(row) {
+    if (table !== releases) return { onConflictDoUpdate: async () => {} };
+    return (async () => {
+      if (++inserts === 1) {
+        signalFirstInsert();
+        await firstInsertGate;
+      }
+      stored.push(row);
+    })();
   } }));
   t.mock.method(db, 'update', () => ({ set: () => ({ where: async () => {} }) }));
+  t.mock.method(db, 'transaction', async fn => fn({ execute: async () => {}, select: db.select, insert: db.insert, update: db.update }));
   const single = request('artists/release-artist/sync', 'POST');
   let bulk;
   try {

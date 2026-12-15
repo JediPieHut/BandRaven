@@ -30,12 +30,13 @@ function mount({ demo = true, initLive = false, disk = new Map(), api = (client)
   const vm = { window, document, URLSearchParams, fetch: forbidden, confirm: forbidden, FileReader, TextDecoder };
   runInNewContext(source('demo'), vm);
   window.API = api(window.BRDemo?.api);
-  for (const name of ['library', 'artist']) runInNewContext(source(name), vm);
+  for (const name of ['follow', 'entity-history', 'library', 'artist']) runInNewContext(source(name), vm);
 
   function htmlNodes(markup) {
     return Object.fromEntries([...markup.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => [id, {
       value: '', innerHTML: '', textContent: '', hidden: false, focus() { document.activeElement = this; },
       classList: { toggle() {} }, style: {}, isConnected: true,
+      replaceChildren(...children) { this.children = children; this.innerHTML = ''; this.textContent = ''; },
     }]));
   }
   function render(route) {
@@ -145,22 +146,7 @@ test('live Library still renders its original add, upload and match controls', (
   assert.doesNotMatch(markup, /libDemoContent/);
 });
 
-const unavailable = async () => { throw new Error('offline'); };
-
-for (const [kind, fail] of [['Artist', async () => ({ error: 'unauthorized' })], ['Label', unavailable]]) {
-  test(`live ${kind.toLowerCase()} add keeps the input and never shows a phantom row on failed ingest and readback`, async () => {
-    const app = mount({ demo: false, initLive: true, api: () => ({
-      getArtists: unavailable, getLabels: unavailable, [`ingest${kind}s`]: fail,
-    }) });
-    await app.type('Try Again');
-    app.nodes[`libAdd${kind}FromSearch`].onclick();
-    assert.equal(app.state[`lib${kind}s`].length, 0, 'pending input must not appear as a follow');
-    await settle();
-    assert.equal(app.state[`lib${kind}s`].length, 0);
-    assert.equal(app.nodes.libSearch.value, 'Try Again');
-    assert.deepEqual(app.toasts.map((toast) => toast[2]), ['err']);
-  });
-}
+// Signed-in search and confirmation are covered in follow-history.browser.mjs.
 
 test('live import stays open on failure and reports the server count on retry', async () => {
   let attempt = 0;
@@ -183,35 +169,4 @@ test('live import stays open on failure and reports the server count on retry', 
   assert.equal(app.sheet().importConfirm, undefined);
   assert.equal(app.state.libArtists.map((artist) => artist.id).join(','), 'real-artist');
   assert.deepEqual(app.toasts.at(-1), ['Imported', '1 artist added', 'ok']);
-});
-
-test('live inline add with no saved row does not report success when the API returns zero', async () => {
-  const app = mount({ demo: false, initLive: true, api: () => ({
-    getArtists: async () => ({ artists: [] }), getLabels: async () => ({ labels: [] }),
-    ingestArtists: async () => ({ ok: true, added: 0 }),
-  }) });
-  await app.type('Unknown');
-  app.nodes.libAddArtistFromSearch.onclick();
-  await settle();
-  assert.equal(app.nodes.libSearch.value, 'Unknown');
-  assert.equal(app.toasts.at(-1)?.[2], 'warn');
-  assert.equal(app.state.libArtists.length, 0);
-});
-
-test('live label add uses the saved ID for release sync', async () => {
-  let saved = false;
-  const synced = [];
-  const app = mount({ demo: false, initLive: true, api: () => ({
-    getArtists: async () => ({ artists: [] }),
-    getLabels: async () => ({ labels: saved ? [{ id: 'real-label', name: 'Test Label' }] : [] }),
-    ingestLabels: async () => { saved = true; return { ok: true, added: 1 }; },
-    syncLabel: async (id) => synced.push(id),
-  }) });
-  await app.type('Test Label');
-  app.nodes.libAddLabelFromSearch.onclick();
-  await settle();
-  assert.equal(app.nodes.libSearch.value, '');
-  assert.equal(app.state.libLabels[0].id, 'real-label');
-  assert.deepEqual(synced, ['real-label']);
-  assert.deepEqual(app.toasts.at(-1), ['Label added', 'Test Label', 'ok']);
 });

@@ -84,6 +84,7 @@
                   <a class="btn btn-lg" href="https://jedipiehut.com/#bandraven-case">Read the case study</a>
                 </div>
                 <p class="demo-invite">The artists and labels in the demo are fictional. Anything you save stays in this browser.</p>
+                ${BR.launchWaitlist?.renderLanding() || ""}
 
               </div>
 
@@ -183,7 +184,7 @@
                 </details>
                 <details>
                   <summary>Where do the releases come from?</summary>
-                  <p>BandRaven checks Bandcamp and Discogs and puts the releases it finds in date order. If two artists have the same name, I can give it a link to the right one.</p>
+                  <p>BandRaven checks MusicBrainz, Discogs and Apple Music and puts the releases it finds in date order. If two artists have the same name, I can give it a link to the right one.</p>
                 </details>
                 <details>
                   <summary>What happened to the Apple Music playlist?</summary>
@@ -227,6 +228,7 @@
       var forgotBtn = document.getElementById("authForgot");
       if (forgotBtn) forgotBtn.onclick = function() { forgotMode = true; draw(); };
       $("#authForm").onsubmit = submit;
+      BR.launchWaitlist?.bindLanding(a);
 
       // Passkey sign-in (login only)
       var pkBtn = document.querySelector(".auth-passkey");
@@ -425,7 +427,7 @@
 
   /* ══ ONBOARDING — 4-step first-run wizard (preview only) ═══════════════════
      Portfolio mode does not start onboarding during sign-in.
-     Every step is skippable. Reuses the existing add-artist search + ingest and
+     Every step is skippable. Reuses profile search and confirmed follows, plus
      the release sync/progress endpoints. */
   BR.showOnboarding = function () {
     var state = BR.state, esc = BR.esc, IC = BR.IC || {};
@@ -436,7 +438,7 @@
     onb.classList.remove("hidden");
 
     var SPINE = ["Follow", "Add artists", "Sync", "Done"];
-    var added = [];          // artist names added
+    var added = [];          // confirmed artist IDs
     var followMode = "artists";
     var foundCount = 0;
     var searchTimer = null;
@@ -485,7 +487,7 @@
     function step1() {
       shell(1, '<div class="onb-step">' +
         '<h2 class="onb-q">Add your first <i>artists</i></h2>' +
-        '<p class="onb-sub">Search and add a few — we&rsquo;ll find their latest releases.</p>' +
+        '<p class="onb-sub">Search for an artist, then choose and confirm their profile.</p>' +
         '<div class="search"><span>' + (IC.search || "") + '</span><input class="input" id="onbSearch" placeholder="Search artists…" autocomplete="off" /></div>' +
         '<div id="onbResults" class="seed-chips" style="margin-top:12px"></div>' +
         '<p class="onb-sub" style="margin-top:14px"><span id="onbCount">0</span> added</p>' +
@@ -494,48 +496,53 @@
       '</div>');
       var input = onb.querySelector("#onbSearch");
       var results = onb.querySelector("#onbResults");
+      var revision = 0;
+      var account = state.user?.id;
+      var review = BR.follow.mount(results, async function (saved) {
+        const library = await window.API.getArtists();
+        if (state.user?.id !== account || !results.isConnected || !library?.artists?.some(a => a.id === saved.id)) return false;
+        if (!added.includes(saved.id)) added.push(saved.id);
+        refreshCount();
+        return true;
+      });
       function refreshCount() {
         onb.querySelector("#onbCount").textContent = added.length;
         onb.querySelector("#onbNext1").disabled = added.length === 0;
       }
-      function renderResults(list) {
-        results.innerHTML = (list || []).slice(0, 8).map(function (a) {
-          var on = added.indexOf(a.name) > -1;
-          return '<button type="button" class="seed-chip' + (on ? " sel" : "") + '" data-name="' + esc(a.name) + '">' + esc(a.name) + '</button>';
+      function renderResults(data) {
+        var profiles = data.results.filter(a => a.kind === 'artist').slice(0, 8);
+        results.hidden = false;
+        results.innerHTML = (data.partial || !data.available ? '<p role="status">Some catalogues did not respond.</p>' : '') +
+          (!profiles.length && data.available && !data.partial && !data.truncated ? '<p role="status">No artist profiles found.</p>' : '') +
+          profiles.map(function (a, i) {
+            return '<button type="button" class="seed-chip" data-profile="' + i + '">' + esc(a.name) +
+              ' · ' + esc(BR.follow.candidateCaption(a)) + '</button>';
         }).join("");
         results.querySelectorAll(".seed-chip").forEach(function (chip) {
-          chip.onclick = function () {
-            var name = chip.dataset.name;
-            if (added.indexOf(name) > -1) return;
-            chip.disabled = true;
-            window.API.ingestArtists([name]).then(function (res) {
-              if (!res.ok || res.error) throw new Error("Not saved");
-              if (!added.includes(name)) added.push(name);
-              chip.classList.add("sel"); refreshCount();
-            }).catch(function () {
-              chip.disabled = false;
-              BR.toast("Couldn’t save artist", "Check your connection and try again.", "err");
-            });
-          };
+          chip.onclick = function () { review.review({ ...profiles[Number(chip.dataset.profile)], fixedProfile: true }, () => renderResults(data)); };
         });
       }
       input.oninput = function () {
         clearTimeout(searchTimer);
+        review.reset();
+        var current = ++revision;
         var q = input.value.trim();
-        if (q.length < 2) { results.innerHTML = ""; return; }
+        if (q.length < 2) return;
         searchTimer = setTimeout(function () {
-          if (window.API.searchArtists) window.API.searchArtists(q).then(function (res) { renderResults(res && res.results); }).catch(function () {});
+          const render = data => { if (current === revision && results.isConnected && state.user?.id === account) renderResults(data); };
+          BR.follow.search(q).then(render, () => render({ results: [], available: false }));
         }, 300);
       };
       onb.querySelector("#onbNext1").onclick = step2;
       onb.querySelector("#onbSkip1").onclick = step2;
+      refreshCount();
     }
 
     function step2() {
       clearTimeout(searchTimer); // cancel any pending step-1 search so it can't fire against a detached node
       shell(2, '<div class="onb-step">' +
         '<h2 class="onb-q">Finding <i>releases</i>…</h2>' +
-        '<p class="onb-sub">Scanning Bandcamp, Apple Music and Discogs for your artists.</p>' +
+        '<p class="onb-sub">Checking MusicBrainz, Apple Music and Discogs for releases.</p>' +
         '<div class="onb-counter"><span id="onbFound" class="onb-found">0</span> releases found</div>' +
         '<div class="onb-foot"><button class="btn btn-primary" id="onbNext2" disabled>See my releases &rarr;</button></div>' +
       '</div>');
@@ -550,8 +557,7 @@
         if (foundEl) foundEl.textContent = foundCount;
         cta.disabled = false;
       }
-      var startSync = window.API.syncArtists ? window.API.syncArtists().catch(function () { return null; }) : Promise.resolve();
-      startSync.then(function () { return window.API.startReleaseSync ? window.API.startReleaseSync().catch(function () { return null; }) : null; });
+      window.API.startReleaseSync?.().catch(function () { return null; });
       poll = setInterval(function () {
         if (!window.API.getSyncProgress) { complete(0); return; }
         window.API.getSyncProgress().then(function (p) {
