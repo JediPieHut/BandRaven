@@ -6,7 +6,7 @@
   var liveReleases = [];
   var _loadedOnce = false; // false until the first release fetch resolves — drives skeletons
   var sheetAudio = null; // module-scoped so playback survives sheet swaps
-  function normName(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim(); }
+  function normName(s) { return String(s || "").toLowerCase().normalize("NFC").replace(/[^\p{L}\p{M}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim(); }
   function normReleaseTitle(s) { return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, ""); }
   function activeMonthsBack() {
     var n = parseInt((state._settings && state._settings.monthsBack) || 3, 10);

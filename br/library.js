@@ -4,7 +4,7 @@
 
   var STATUS = { matched: ["ok", "Matched"], ambiguous: ["warn", "Resolve ›"], pending: ["warn", "Pending"], unmatched: ["err", "New"], matching: ["pending", "..."], not_found: ["err", "Not found"] };
   function prov(p) { return p === "apple_music" ? IC.apple : p === "spotify" ? IC.spotify : p === "discogs" ? IC.discogs : ""; }
-  function normName(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim(); }
+  function normName(s) { return String(s || "").toLowerCase().normalize("NFC").replace(/[^\p{L}\p{M}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim(); }
   function mapArtist(a) { return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates }; }
   function mapLabel(l) { return { id: l.id, name: l.name, status: l.matchStatus || "unmatched", matchedProvider: l.matchedProvider, matchedName: l.matchedName, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork }; }
 
@@ -22,8 +22,9 @@
           (pIcon ? '<span class="prov">' + prov(pIcon) + '</span>' : "") +
         '</span>' +
         '<span class="lib-status"><span class="chip ' + cls + '"><span class="dot"></span>' + label + '</span></span>' +
-        (key === "artist" ? '<button class="lib-disc-btn" title="View releases" data-disc-id="' + esc(item.id || "") + '">' + IC.releases + '</button>' : '') +
-        '<button class="lib-edit-btn" title="Edit links" data-id="' + esc(item.id || "") + '">' + IC.pencil + '</button><button class="lib-del-btn" title="Delete artist" data-id="' + esc(item.id || "") + '">' + IC.x + '</button>' +
+        '<button class="lib-disc-btn" title="View releases" data-disc-id="' + esc(item.id || "") + '">' + IC.releases + '</button>' +
+        (key.startsWith('artist:') ? '<button class="lib-edit-btn" title="Edit links" data-id="' + esc(item.id || "") + '">' + IC.pencil + '</button>' : '') +
+        '<button class="lib-del-btn" title="Remove ' + esc(item.name) + '" data-id="' + esc(item.id || "") + '">' + IC.x + '</button>' +
       '</div>' +
       '<div class="lib-detail" style="display:none;padding:0 12px 12px 44px;border-bottom:1px solid var(--line)">' +
         '<div style="display:flex;flex-direction:column;gap:8px;max-width:480px">' +
@@ -57,7 +58,7 @@
     }
     var dir = state._libSort || "az";
     var s = items.slice().sort(function(a, b) { var na = (a.name||"").toLowerCase(), nb = (b.name||"").toLowerCase(); return na < nb ? (dir==="za"?1:-1) : na > nb ? (dir==="za"?-1:1) : 0; });
-    return '<div class="lib-list" data-kind="' + kind + '">' + s.map(function(it, i) { return rowHTML(it, kind + ":" + i); }).join("") + '</div>';
+    return '<div class="lib-list" data-kind="' + kind + '">' + s.map(function(it, i) { return rowHTML(it, kind + ":" + esc(it.id || i)); }).join("") + '</div>';
   }
 
   function needsAttention(item) {
@@ -822,6 +823,7 @@ function bindRows(node) {
         }
 
         // Normal click: expand this row, collapse all others
+        if (row.dataset.key.startsWith("label:")) { row.querySelector(".lib-disc-btn").click(); return; }
         if (det) {
           var wasOpen = det.style.display !== "none";
           // Close all other expanded rows
@@ -864,6 +866,11 @@ function bindRows(node) {
         e.stopPropagation();
         var id = row.dataset.id;
         var artist = state.libArtists.find(function(a) { return String(a.id) === String(id); });
+        if (row.dataset.key.startsWith("label:")) {
+          const label = state.libLabels.find(l => l.id === id);
+          if (!label) return;
+          artist = { ...label, libraryKind: "label" };
+        }
         if (!artist) artist = { id: id, name: (row.querySelector(".lib-name") || {}).textContent || "" };
         state._artist = artist;
         state._artistId = id || "";
@@ -907,7 +914,9 @@ function bindRows(node) {
         var item = isLabel ? state.libLabels.find(function(l) { return l.id === id; }) : state.libArtists.find(function(a) { return a.id === id; });
         var name = item ? item.name : "this item";
         if (!confirm("Delete " + name + "? ")) return;
-        (isLabel ? window.API.deleteLabels([id]) : window.API.deleteArtists([id])).then(function() {
+        (isLabel ? window.API.deleteLabels([id]) : window.API.deleteArtists([id])).then(function(result) {
+          if (!result?.ok || result.error) throw new Error("Remove failed");
+          state.selected.delete(key);
           if (isLabel) state.libLabels = state.libLabels.filter(function(l) { return l.id !== id; });
           else state.libArtists = state.libArtists.filter(function(a) { return a.id !== id; });
           reRender(node); BR.persist();
@@ -1002,21 +1011,27 @@ function bindRows(node) {
   function refreshSel(node) { $$(".lib-row", node).forEach(function(r) { r.classList.toggle("sel", state.selected.has(r.dataset.key)); }); updateBulk(); }
   function updateBulk() { var b = document.querySelector("#bulkbar"); if (!b) return; b.classList.toggle("show", state.selected.size > 0); var c = document.querySelector("#bulkCt"); if (c) c.textContent = state.selected.size; }
 
-  function doDelete(node) {
+  async function doDelete(node) {
     var artistIds = [], labelIds = [];
     $$(".lib-row.sel", node).forEach(function(row) {
       var id = row.dataset.id;
       if (!id) return;
       if ((row.dataset.key || "").indexOf("label:") === 0) labelIds.push(id);
       else artistIds.push(id);
-      // Also remove from local state arrays by matching ID
-      state.libArtists = state.libArtists.filter(function(a) { return a.id !== id; });
-      state.libLabels = state.libLabels.filter(function(l) { return l.id !== id; });
     });
-    if (artistIds.length) window.API.deleteArtists(artistIds).catch(function() {});
-    if (labelIds.length) window.API.deleteLabels(labelIds).catch(function() {});
-    state.selected.clear(); reRender(node); updateBulk(); BR.persist();
     var total = artistIds.length + labelIds.length;
+    if (!total || !confirm("Remove " + total + " selected from your library?")) return;
+    const jobs = [];
+    if (artistIds.length) jobs.push(window.API.deleteArtists(artistIds));
+    if (labelIds.length) jobs.push(window.API.deleteLabels(labelIds));
+    const results = await Promise.allSettled(jobs);
+    state.selected.clear();
+    if (node.isConnected) await loadFromAPI(node);
+    updateBulk();
+    if (results.some(r => r.status !== "fulfilled" || !r.value?.ok || r.value.error)) {
+      BR.toast("Couldn’t confirm every removal", "Check your library before trying again.", "err");
+      return;
+    }
     BR.toast("Removed", total + " item" + (total === 1 ? "" : "s"), "ok");
   }
 

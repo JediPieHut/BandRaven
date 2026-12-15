@@ -2072,6 +2072,10 @@ body.dock-expanded .sheet-footer { padding-bottom: 360px; }
 .lib-row:hover .lib-disc-btn, .lib-row.expanded .lib-disc-btn { opacity: 1; }
 .lib-disc-btn:hover { background: var(--accent); color: #fff; }
 .lib-disc-btn svg { width: 15px; height: 15px; }
+.lib-row:focus-within :is(.lib-disc-btn,.lib-edit-btn,.lib-del-btn) { opacity: 1; }
+@media (hover: none) {
+  .lib-row :is(.lib-disc-btn,.lib-edit-btn,.lib-del-btn) { opacity: 1; min-height: 36px; }
+}
 /* once a disc button claims margin-left:auto, the edit/del buttons sit flush after it */
 .lib-row .lib-disc-btn ~ .lib-edit-btn { margin-left: 0; }
 

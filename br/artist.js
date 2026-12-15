@@ -8,7 +8,7 @@
   };
 
   function detailKind() {
-    return window.BRDemo && state._artist?.libraryKind === "label" ? "label" : "artist";
+    return state._artist?.libraryKind === "label" ? "label" : "artist";
   }
 
   function renderDetail(a, kind) {
@@ -50,7 +50,7 @@
       var wantName = (a.matchedName || a.name || "").toLowerCase().trim();
 
       (isLabel ? window.API.getLabelReleases(wantId) : window.API.getArtistReleases(wantId)).then(function(res) {
-        if (window.BRDemo && res?.error) throw new Error('Could not load catalogue releases');
+        if (res?.error || !Array.isArray(res?.releases)) throw new Error('Could not load catalogue releases');
         var all = (res && res.releases) || [];
         var rels = isLabel ? all : all.filter(function(r) {
           var rid = String(r.artistId || r.artist_id || "");
@@ -90,7 +90,7 @@
     if (!releases.length) {
       grid.innerHTML = window.BRDemo
         ? demoEmpty("No releases to show", "You can still find other artists and labels in your library.")
-        : emptyState("Nothing tracked yet", "No releases from this artist are in your radar. Run a sync to check for new music.");
+        : emptyState("Nothing tracked yet", "No saved releases for this " + detailKind() + ". Check for new music from Releases.");
       return;
     }
 
