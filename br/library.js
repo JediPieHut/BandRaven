@@ -926,13 +926,10 @@ function bindRows(node) {
       var wrap = row.closest(".lib-row-wrap");
       var det = wrap.querySelector(".lib-detail");
       if (!det) return;
-      det.addEventListener("click", function(e) {
-        var a = e.target.closest("a");
-        if (!a) return;
-        e.preventDefault();
-        var field = a.parentElement;
-        field.querySelector("input").style.display = "";
-        det.querySelector(".detail-save").style.display = "";
+      // The inputs are already visible. Leave provider navigation to the browser.
+      det.querySelectorAll('a[href]').forEach(function(link) {
+        if (!['https:', 'http:'].includes(link.protocol)) link.removeAttribute('href');
+        else link.rel = 'noopener noreferrer';
       });
       var save = det.querySelector(".detail-save");
       if (save) save.onclick = function(e) {

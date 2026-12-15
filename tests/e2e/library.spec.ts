@@ -29,3 +29,30 @@ test("keyboard help modal opens with ? and closes with Escape", async ({ page })
   await page.keyboard.press("Escape");
   await expect(page.locator("#kbShortcutsModal")).toBeHidden();
 });
+test('expanded artist links open the saved provider in a new tab without losing edits', async ({ page, context }) => {
+  await baseMock(page);
+  const matchedLinks = {
+    discogs: 'https://www.discogs.com/artist/123-Unit',
+    bandcamp: 'https://unit-zero.bandcamp.com/',
+    apple_music: 'https://music.apple.com/de/artist/unit-zero/123'
+  };
+  await page.route('**/library/artists', r => r.fulfill(json({ artists: [
+    { id: 'fixture', name: 'Unit Zero', matchStatus: 'matched', matchedLinks }
+  ] })));
+  for (const url of Object.values(matchedLinks)) {
+    await context.route(url, r => r.fulfill({ contentType: 'text/plain', body: 'Test destination' }));
+  }
+  await page.goto('/app.html');
+  await page.click('#railNav [data-route=library]');
+  await page.locator('.lib-row .lib-name').filter({ hasText: 'Unit Zero' }).click();
+  const name = page.locator('.lib-detail:visible [data-key=name]');
+  await name.fill('Unsaved edit');
+  for (const url of Object.values(matchedLinks)) {
+    const link = page.getByRole('link', { name: url, exact: true });
+    const [tab] = await Promise.all([page.waitForEvent('popup', { timeout: 3000 }), link.click()]);
+    await expect(tab).toHaveURL(url);
+    await tab.close();
+    await expect(name).toHaveValue('Unsaved edit');
+    await expect(page.locator('.detail-save')).toBeVisible();
+  }
+});
