@@ -51,7 +51,29 @@ test("privacy boundaries on HTTP with a disposable Postgres cluster", { skip: !b
   const guard = join(dir, "guard.cjs");
   await writeFile(guard, `
     const net = require('node:net');
-    globalThis.fetch = async () => { throw Error('Fixture blocks provider fetch'); };
+    globalThis.fetch = async (input, options) => {
+      const url = new URL(input);
+      if (url.href === 'https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic') {
+        const { search_text, search_filter } = JSON.parse(options.body);
+        if (search_filter === 'b' && ['Fixture Label', 'manual-catalog'].includes(search_text)) {
+          return Response.json({ auto: { results: [
+            { type: 'b', name: 'Fixture Label', item_url_root: 'https://fixturelabel.bandcamp.com', id: 501 },
+            ...(search_text === 'manual-catalog' ? [{ type: 'b', name: 'Other Name', item_url_root: 'https://manual-catalog.bandcamp.com', id: 502 }] : []),
+          ] } });
+        }
+      }
+      if (url.origin === 'https://bandcamp.com' && url.pathname === '/api/mobile/24/band_details') {
+        const band = Number(url.searchParams.get('band_id'));
+        if (band === 501 || band === 502) return Response.json({ discography: [{
+          item_id: band + 100, band_id: band, title: band === 502 ? 'Selected Catalog' : 'Wrong Catalog',
+          artist_name: 'Fixture Release Artist', release_date: new Date().toISOString(),
+        }] });
+      }
+      if (url.href === 'https://bandcamp.com/api/mobile/24/tralbum_details?band_id=502&tralbum_type=a&tralbum_id=602') {
+        return Response.json({ bandcamp_url: 'https://manual-catalog.bandcamp.com/album/selected-catalog' });
+      }
+      throw Error('Fixture blocks provider fetch');
+    };
     const connect = net.Socket.prototype.connect;
     net.Socket.prototype.connect = function (...args) {
       const opts = Array.isArray(args[0]) ? args[0][0] : args[0];
@@ -163,6 +185,92 @@ test("privacy boundaries on HTTP with a disposable Postgres cluster", { skip: !b
     assert.equal((await (await post('/sync', {})).json()).total,0);
     assert.equal((await request(root, {...member, method:'DELETE',body:{ids}})).status,200);
     assert.deepEqual(await read(),[]);
+  });
+
+  await t.test("label URL patches are owner-only, validate both fields, and preserve omitted links", async () => {
+    await client.query(`INSERT INTO library_labels (id, user_id, name, normalized_name, matched_links)
+      VALUES ('manual-label','member','Fixture Label','fixture label',$1)`, [{ other: "keep", bandcamp: "https://old.bandcamp.com", bandcampUrl: "https://old.bandcamp.com", bandcampArtistId: "501" }]);
+    const root = "/library/labels";
+    const patch = (matchedLinks, account = member, id = "manual-label") => request(`${root}/${id}`, { ...account, method: "PATCH", body: { matchedLinks } });
+    const read = async () => (await (await request(root, member)).json()).labels[0];
+    const discogs = "https://www.discogs.com/label/123-Fixture-Label";
+    const bandcamp = "https://manual-catalog.bandcamp.com";
+    const anon = await patch({ bandcamp }, {});
+    assert.equal(anon.status, 401);
+    for (const [account, id] of [[tester, "manual-label"], [member, "missing-label"]]) {
+      const response = await patch({ bandcamp }, account, id);
+      assert.equal(response.status, 404);
+      assert.equal(typeof (await response.json()).error, "string");
+    }
+    for (const links of [null, [], { bandcamp: false }, { other: "no" },
+      { bandcamp: "https://manual-catalog.bandcamp.com/album/no" },
+      { bandcamp: "https://manual-catalog.bandcamp.com.evil.test" },
+      { bandcamp: "https://manual-catalog.bandcamp.com:8443" },
+      { bandcamp: "https://manual-catalog.bandcamp.com/?redirect=elsewhere" },
+      { bandcamp: "https://manual-catalog.bandcamp.com@elsewhere.test" },
+      { bandcamp: "http://manual-catalog.bandcamp.com" },
+      { discogs: "https://discogs.com/artist/123", bandcamp },
+      { discogs: "https://discogs.com.evil.test/label/123" }]) {
+      const response = await patch(links);
+      assert.equal(response.status, 400, JSON.stringify(links));
+      assert.equal(typeof (await response.json()).error, "string");
+    }
+    const before = await read();
+    assert.equal(before.matchedLinks.bandcamp, "https://old.bandcamp.com");
+    const saves = await Promise.all([patch({ discogs }), patch({ bandcamp })]);
+    for (const response of saves) {
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { ok: true });
+    }
+    const saved = await read();
+    assert.equal(saved.name, before.name);
+    assert.equal(saved.matchedLinks.other, "keep");
+    assert.equal(saved.matchedLinks.discogs, discogs);
+    assert.equal(saved.matchedLinks.bandcamp, bandcamp);
+    assert.equal(saved.matchedLinks.bandcampArtistId, undefined);
+    assert.equal(saved.matchStatus, 'matched');
+    assert.equal(saved.matchedProvider, 'bandcamp');
+    await patch({bandcamp: ''});
+    assert.equal((await read()).matchedProviderId, '123');
+    await patch({discogs: ''});
+    assert.equal((await read()).matchStatus, 'unmatched');
+    await patch({discogs, bandcamp});
+  });
+
+  await t.test("both label scans use the saved Bandcamp host, and clearing survives sync", async () => {
+    const root = "/library/labels/manual-label";
+    const releases = async () => (await (await request(`${root}/releases`, member)).json()).releases;
+    const assertSelected = async () => {
+      const rows = await releases();
+      assert.deepEqual(rows.map(row => row.title), ["Selected Catalog"]);
+      assert.equal(rows[0].deepLinks.bandcamp, "https://manual-catalog.bandcamp.com/album/selected-catalog");
+    };
+    const one = await request(`${root}/sync?count=1`, { ...member, method: "POST" });
+    assert.deepEqual(await one.json(), { ok: true, added: 1 });
+    await assertSelected();
+    await client.query("DELETE FROM releases WHERE user_id='member' AND label='Fixture Label'");
+    const all = await request("/library/releases/sync", { ...member, method: "POST", body: { months: 1 } });
+    assert.deepEqual(await all.json(), { ok: true, total: 1, added: 0 });
+    for (let i = 0; i < 60; i++) {
+      const progress = await request("/library/releases/sync/progress", member);
+      if ((await progress.json()).phase === "done") break;
+      await sleep(50);
+    }
+    await assertSelected();
+    const label = async () => (await (await request(`${root}/releases`, member)).json()).label;
+    assert.equal((await label()).matchedLinks.bandcamp, "https://manual-catalog.bandcamp.com");
+    for (const clear of [{ bandcamp: "" }, { discogs: "" }]) {
+      const response = await request(root, { ...member, method: "PATCH", body: { matchedLinks: clear } });
+      assert.deepEqual(await response.json(), { ok: true });
+      assert.equal((await label()).matchedLinks[Object.keys(clear)[0]], undefined);
+      if ("bandcamp" in clear) assert.match((await label()).matchedLinks.discogs, /\/label\/123/);
+    }
+    assert.deepEqual(await (await request(`${root}/sync`, { ...member, method: "POST" })).json(), { ok: true, added: 0 });
+    assert.deepEqual((await label()).matchedLinks.other, "keep");
+    assert.equal((await label()).matchedLinks.bandcampUrl, undefined);
+    await assertSelected();
+    await client.query("DELETE FROM releases WHERE user_id='member' AND label='Fixture Label'");
+    await client.query("DELETE FROM library_labels WHERE id='manual-label'");
   });
 
   await t.test("upgraded shell and JavaScript have fresh URLs and no-store origin headers", async () => {

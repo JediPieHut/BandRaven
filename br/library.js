@@ -8,6 +8,23 @@
   function mapArtist(a) { return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates }; }
   function mapLabel(l) { return { id: l.id, name: l.name, status: l.matchStatus || "unmatched", matchedProvider: l.matchedProvider, matchedName: l.matchedName, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork }; }
 
+  function labelDetail(item, links) {
+    const query = encodeURIComponent(item.name);
+    function field(key, provider, url, example, search) {
+      const saved = url && /^https?:\/\//i.test(url);
+      return `<div class="lib-label-field">
+        <div><strong>${provider}</strong>
+        <a href="${esc(saved ? url : search)}" target="_blank" rel="noopener noreferrer">${saved ? 'Open' : 'Search'} ${provider} ↗</a></div>
+        <input type="url" class="input detail-inp" data-key="${key}" aria-label="${provider} label URL" value="${esc(url || '')}" placeholder="${example}" autocomplete="off" spellcheck="false" />
+      </div>`;
+    }
+    return `<div class="lib-detail lib-label-detail" style="display:none">
+      ${field('discogs','Discogs',links.discogs,'https://www.discogs.com/label/…','https://www.discogs.com/search/?type=label&q='+query)}
+      ${field('bandcamp','Bandcamp',links.bandcamp || links.bandcampUrl,'https://label.bandcamp.com','https://bandcamp.com/search?q='+query+'&item_type=b')}
+      <div role="alert"></div><button type="button" class="btn btn-sm btn-primary detail-save">Save links</button>
+    </div>`;
+  }
+
   function rowHTML(item, key) {
     var s = item.status || item.matchStatus || "unmatched";
     var info = STATUS[s] || STATUS.unmatched;
@@ -23,9 +40,10 @@
         '</span>' +
         '<span class="lib-status"><span class="chip ' + cls + '"><span class="dot"></span>' + label + '</span></span>' +
         '<button class="lib-disc-btn" title="View releases" data-disc-id="' + esc(item.id || "") + '">' + IC.releases + '</button>' +
-        (key.startsWith('artist:') ? '<button class="lib-edit-btn" title="Edit links" data-id="' + esc(item.id || "") + '">' + IC.pencil + '</button>' : '') +
+        '<button class="lib-edit-btn" title="Edit links" data-id="' + esc(item.id || "") + '">' + IC.pencil + '</button>' +
         '<button class="lib-del-btn" title="Remove ' + esc(item.name) + '" data-id="' + esc(item.id || "") + '">' + IC.x + '</button>' +
       '</div>' +
+      (key.startsWith('label:') ? labelDetail(item, links) :
       '<div class="lib-detail" style="display:none;padding:0 12px 12px 44px;border-bottom:1px solid var(--line)">' +
         '<div style="display:flex;flex-direction:column;gap:8px;max-width:480px">' +
           '<div style="display:flex;align-items:center;gap:8px"><span style="width:20px;text-align:center">' + (IC.user || '&nbsp;') + '</span><span style="font-size:11px;width:80px;color:var(--text-3)">Name</span>' +
@@ -44,7 +62,7 @@
             (links.bandcamp ? '<a href="' + esc(links.bandcamp) + '" target="_blank" style="font-size:13px;color:var(--accent);text-decoration:underline;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(links.bandcamp) + '</a>' : '<span style="font-size:13px;color:var(--text-4);flex:1">—</span>') +
             '<input class="input detail-inp" data-key="bandcamp" value="' + esc(links.bandcamp || "") + '" placeholder="https://...bandcamp.com" style="width:200px;height:30px;font-size:12px;display:none" /></div>' +
           '<button class="btn btn-sm btn-primary detail-save" data-id="' + esc(item.id) + '" style="align-self:flex-start;margin-top:4px;display:none">Save</button>' +
-        '</div></div></div>';
+        '</div></div>') + '</div>';
   }
 
   function colHTML(items, kind) {
@@ -77,7 +95,7 @@
       var needsActive = state._libNeedsAttention ? " is-active" : "";
       return '<div class="wrap">' +
         '<div class="page-head">' +
-          '<div><p class="eyebrow">Your radar</p><h1>The <i>library</i></h1><p><span class="count" id="libCount">' + artistTotal + '</span> artists tracked &middot; <span class="lib-stat-accent" id="libMatchedCount">' + matchedCount + ' matched</span> &middot; <span id="libLabelSummary">' + labelTotal + ' labels</span></p></div>' +
+          '<div><p class="eyebrow">Your radar</p><h1>The <i>library</i></h1><p><span class="count" id="libCount">' + artistTotal + '</span> artists tracked &middot; <span class="lib-stat-accent" id="libMatchedCount">' + matchedCount + ' matched</span> &middot; <span id="libLabelSummary">' + labelTotal + (labelTotal === 1 ? ' label' : ' labels') + '</span></p></div>' +
         '</div>' +
         '<div class="lib-toolbar">' +
           '<div class="lib-toolbar-left">' +
@@ -572,7 +590,7 @@
     var needsCt = state.libArtists.concat(state.libLabels).filter(needsAttention).length;
     var tot = document.querySelector("#libCount"); if (tot) tot.textContent = state.libArtists.length;
     var matched = document.querySelector("#libMatchedCount"); if (matched) matched.textContent = matchedCount + " matched";
-    var labels = document.querySelector("#libLabelSummary"); if (labels) labels.textContent = state.libLabels.length + " labels";
+    var labels = document.querySelector("#libLabelSummary"); if (labels) labels.textContent = state.libLabels.length + (state.libLabels.length === 1 ? " label" : " labels");
     var needs = document.querySelector("#libNeedsCt"); if (needs) needs.textContent = needsCt;
     var sort = document.querySelector("#libSortArt"); if (sort) sort.textContent = state._libSort === "za" ? "Z\u2192A" : "A\u2192Z";
   }
@@ -823,7 +841,6 @@ function bindRows(node) {
         }
 
         // Normal click: expand this row, collapse all others
-        if (row.dataset.key.startsWith("label:")) { row.querySelector(".lib-disc-btn").click(); return; }
         if (det) {
           var wasOpen = det.style.display !== "none";
           // Close all other expanded rows
@@ -853,7 +870,7 @@ function bindRows(node) {
 
       // Ambiguous chip click → resolve dialog
       var chip = row.querySelector(".chip.warn");
-      if (chip) chip.onclick = function(e) {
+      if (chip && row.dataset.key.startsWith('artist:')) chip.onclick = function(e) {
         e.stopPropagation();
         var artist = state.libArtists.find(function(a) { return a.id === row.dataset.id; });
         if (!artist || !artist.candidates || !artist.candidates.length) return;
@@ -932,6 +949,40 @@ function bindRows(node) {
         else link.rel = 'noopener noreferrer';
       });
       var save = det.querySelector(".detail-save");
+      if (row.dataset.key.startsWith('label:')) {
+        save.onclick = async function() {
+          const inputs = [...det.querySelectorAll('.detail-inp')];
+          const changes = {};
+          const error = det.querySelector('[role=alert]');
+          error.textContent = '';
+          for (const input of inputs) {
+            if (input.value.trim() !== input.defaultValue) changes[input.dataset.key] = input.value.trim();
+          }
+          if (!Object.keys(changes).length) { error.textContent = 'Enter or change a label URL first.'; return; }
+          save.disabled = true;
+          inputs.forEach(input => input.readOnly = true);
+          try {
+            const result = await window.API.updateLabel(row.dataset.id, changes);
+            if (result?.status === 400) { error.textContent = 'Use a Discogs label page or a Bandcamp homepage, starting with https://'; return; }
+            if (!result?.ok || result.error) throw new Error();
+            state.selected.delete(row.dataset.key);
+            state._libLoaded = false;
+            if (!node.isConnected) return;
+            const refreshed = await loadFromAPI(node);
+            updateBulk();
+            if (!refreshed?.labelsLoaded) { BR.toast('Links saved', 'Reload the library to see them.', 'ok'); return; }
+            const updated = $$('.lib-list[data-kind=label] .lib-row', node).find(r => r.dataset.id === row.dataset.id);
+            if (updated && updated.closest('.lib-row-wrap').style.display !== 'none') updated.click();
+            BR.toast('Label links saved', '', 'ok');
+          } catch {
+            error.textContent = 'Couldn’t confirm the save. Check the links and try again.';
+          } finally {
+            save.disabled = false;
+            inputs.forEach(input => input.readOnly = false);
+          }
+        };
+        return;
+      }
       if (save) save.onclick = function(e) {
         e.stopPropagation();
         var id = save.dataset.id;

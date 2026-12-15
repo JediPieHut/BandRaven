@@ -165,6 +165,14 @@ window.API = {
     return fetch("/library/labels", { credentials: "same-origin" })
       .then(function(r) { return r.json(); });
   },
+  updateLabel: async function(id, matchedLinks) {
+    const response = await fetch('/library/labels/' + encodeURIComponent(id), {
+      method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ matchedLinks })
+    });
+    if (!response.ok) return { ok: false, status: response.status };
+    return response.json();
+  },
   ingestLabels: function(names) {
     return fetch("/library/labels/ingest", {
       method: "POST", credentials: "same-origin",

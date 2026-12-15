@@ -12,7 +12,7 @@ type WatchlistArtistRow = InferSelectModel<typeof watchlistArtists>;
 type LibraryLabelRow = InferSelectModel<typeof libraryLabels>;
 type ReleaseRow = InferSelectModel<typeof releases>;
 import { getPlan, maxMonthsBack, releasesQueryLimit } from "../utils/plans.js";
-import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, findAppleReleaseMatch, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, searchDiscogsLabels, resolveBandcampLabelIdentity, resolveBandcampUrlFromAlbumId, UA, type ReleaseResult } from "../services/releaseSearch.js";
+import { searchAllReleases, resolveBandcampEmbed, findBandcampRelease, findAppleReleaseMatch, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinWindow, DEFAULT_MONTHS_BACK, searchBandcampLabelReleases, searchBandcampBands, searchDiscogsLabels, resolveBandcampLabelIdentity, resolveBandcampUrlFromAlbumId, bandcampLabelRootHost, UA, type ReleaseResult } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
 import { type ApiRecord, str, rec } from "../utils/apiRecord.js";
 
@@ -174,28 +174,45 @@ async function matchLabelIdentity(name: string): Promise<Record<string, unknown>
   };
 }
 
-async function reconcileLabelBandcampIdentity(label: LibraryLabelRow): Promise<LibraryLabelRow> {
+function ownedLabel(userId: string, labelId: string) {
+  return and(eq(libraryLabels.id, labelId), eq(libraryLabels.userId, userId));
+}
+
+// undefined = automatic matching; null = explicitly cleared (or unusable).
+function savedLabelBandcampHost(label: LibraryLabelRow): string | null | undefined {
+  if (label.matchedLinks?.bandcampManual !== "true") return undefined;
+  return bandcampLabelRootHost(label.matchedLinks.bandcamp ?? "");
+}
+
+async function reconcileLabelBandcampIdentity(label: LibraryLabelRow): Promise<LibraryLabelRow | undefined> {
+  if (savedLabelBandcampHost(label) !== undefined) return label;
   const bc = await resolveBandcampLabelIdentity(label.name).catch(() => null);
-  if (!bc) return label;
 
-  const links = { ...(label.matchedLinks || {}) };
-  if (bc.url) {
-    links.bandcamp = bc.url;
-    links.bandcampUrl = bc.url;
-  }
-  if (bc.id) links.bandcampArtistId = bc.id;
+  // A PATCH may have landed during the lookup. Lock only for the DB merge,
+  // never during provider I/O, and use the fresh row for the scan as well.
+  return db.transaction(async (tx) => {
+    const owned = ownedLabel(label.userId, label.id);
+    const [current] = await tx.select().from(libraryLabels).where(owned).limit(1).for("update");
+    if (!current || !bc || savedLabelBandcampHost(current) !== undefined) return current;
 
-  const update: Partial<LibraryLabelRow> = {};
-  if (label.matchStatus !== "matched") update.matchStatus = "matched";
-  if (label.matchedProvider !== "bandcamp") update.matchedProvider = "bandcamp";
-  if (bc.id && label.matchedProviderId !== bc.id) update.matchedProviderId = bc.id;
-  if (bc.name && label.matchedName !== bc.name) update.matchedName = bc.name;
-  if (bc.imageUrl && label.matchedArtwork !== bc.imageUrl) update.matchedArtwork = bc.imageUrl;
-  if (JSON.stringify(label.matchedLinks || {}) !== JSON.stringify(links)) update.matchedLinks = links;
+    const links = { ...current.matchedLinks };
+    if (bc.url) {
+      links.bandcamp = bc.url;
+      links.bandcampUrl = bc.url;
+    }
+    if (bc.id) links.bandcampArtistId = bc.id;
 
-  if (!Object.keys(update).length) return label;
-  await db.update(libraryLabels).set(update).where(eq(libraryLabels.id, label.id));
-  return { ...label, ...update };
+    const update: Partial<LibraryLabelRow> = {};
+    if (current.matchStatus !== "matched") update.matchStatus = "matched";
+    if (current.matchedProvider !== "bandcamp") update.matchedProvider = "bandcamp";
+    if (bc.id && current.matchedProviderId !== bc.id) update.matchedProviderId = bc.id;
+    if (bc.name && current.matchedName !== bc.name) update.matchedName = bc.name;
+    if (bc.imageUrl && current.matchedArtwork !== bc.imageUrl) update.matchedArtwork = bc.imageUrl;
+    if (JSON.stringify(current.matchedLinks || {}) !== JSON.stringify(links)) update.matchedLinks = links;
+
+    if (Object.keys(update).length) await tx.update(libraryLabels).set(update).where(owned);
+    return { ...current, ...update };
+  });
 }
 
 /* ── POST /library/artists/ingest ─────────────── */
@@ -1005,11 +1022,14 @@ function startBulkReleaseSync(userId: string, monthsBack: number): Promise<numbe
 /** Sync all labels in the background, updating shared progress. */
 async function processLabelSync(userId: string, labels: LibraryLabelRow[], monthsBack: number) {
   for (let i = 0; i < labels.length; i++) {
-    let label = labels[i];
+    const snapshot = labels[i];
     try {
-      setProgress(userId, { labelDone: i, labelCurrent: label.name });
-      label = await reconcileLabelBandcampIdentity(label);
-      const results = await searchBandcampLabelReleases(label.name, monthsBack);
+      setProgress(userId, { labelDone: i, labelCurrent: snapshot.name });
+      const [current] = await db.select().from(libraryLabels).where(ownedLabel(userId, snapshot.id)).limit(1);
+      const label = current && await reconcileLabelBandcampIdentity(current);
+      if (!label) continue;
+      const bandcampHost = savedLabelBandcampHost(label);
+      const results = await searchBandcampLabelReleases(label.name, monthsBack, { bandcampHost });
       // Insert new releases
       const existing = await db.select({
         id: releases.id,
@@ -1027,7 +1047,7 @@ async function processLabelSync(userId: string, labels: LibraryLabelRow[], month
       for (const r of results) {
         const key = normTitle(r.title);
         const links = r.deepLinks as Record<string, string>;
-        if (links.bandcamp && r.artistName === label.name) {
+        if (bandcampHost === undefined && links.bandcamp && r.artistName === label.name) {
           try {
             const embed = await resolveBandcampEmbed(links.bandcamp);
             if (embed.artistName && embed.artistName !== label.name) r.artistName = embed.artistName;
@@ -1496,6 +1516,59 @@ library.get("/library/labels", async (c) => {
   return c.json({ labels: result });
 });
 
+/* ── PATCH /library/labels/:id ─────────────────── */
+function isDiscogsLabelUrl(value: string): boolean {
+  if (/[\s\p{Cc}]/u.test(value)) return false;
+  const id = /^https:\/\/(?:www\.)?discogs\.com\/(?:[a-z]{2}\/)?label\/(\d+)(?:-[^/?#\\]+)?\/?$/i.exec(value)?.[1];
+  return !!id && Number.isSafeInteger(Number(id)) && Number(id) > 0;
+}
+
+const updateLabelSchema = z.object({
+  matchedLinks: z.object({
+    discogs: z.string().max(2048).refine(v => v === "" || isDiscogsLabelUrl(v), "Invalid Discogs label URL").optional(),
+    bandcamp: z.string().max(2048).refine(v => v === "" || !!bandcampLabelRootHost(v), "Invalid Bandcamp root URL").optional(),
+  }).strict(),
+}).strict();
+
+library.patch("/library/labels/:id", async (c) => {
+  const parsed = updateLabelSchema.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message || "Invalid label links" }, 400);
+
+  const { discogs, bandcamp } = parsed.data.matchedLinks;
+  const owned = ownedLabel(c.var.userId, c.req.param("id"));
+  const found = await db.transaction(async (tx) => {
+    const [label] = await tx.select().from(libraryLabels).where(owned).limit(1).for("update");
+    if (!label) return false;
+    const prior = label.matchedLinks || {};
+    const links = { ...prior };
+    if (discogs === "") delete links.discogs;
+    else if (discogs !== undefined) links.discogs = discogs;
+    if (bandcamp !== undefined) {
+      links.bandcampManual = "true";
+      // These are aliases/IDs for the old Bandcamp identity, not other providers.
+      delete links.bandcampUrl;
+      delete links.bandcampArtistId;
+      if (bandcamp === "") delete links.bandcamp;
+      else links.bandcamp = bandcamp;
+    }
+    if (JSON.stringify(prior) !== JSON.stringify(links)) {
+      const provider = links.bandcamp || links.bandcampUrl ? 'bandcamp' : links.discogs ? 'discogs' : null;
+      const providerId = provider === 'bandcamp' ? links.bandcampArtistId ?? null
+        : links.discogs?.match(/\/label\/(\d+)/i)?.[1] ?? null;
+      const retain = provider && provider === label.matchedProvider && prior[provider] === links[provider];
+      await tx.update(libraryLabels).set({
+        matchedLinks: links, matchStatus: provider ? 'matched' : 'unmatched',
+        matchedProvider: provider, matchedProviderId: providerId,
+        matchedName: retain ? label.matchedName : null,
+        matchedArtwork: retain ? label.matchedArtwork : null,
+      }).where(owned);
+    }
+    return true;
+  });
+  if (!found) return c.json({ error: "Label not found" }, 404);
+  return c.json({ ok: true });
+});
+
 /* ── DELETE /library/labels ──────────────────── */
 const deleteLabelSchema = z.object({ ids: z.array(z.string()).min(1).max(500) });
 library.delete("/library/labels", zValidator("json", deleteLabelSchema), async (c) => {
@@ -1516,11 +1589,12 @@ library.get("/library/labels/:id/sync/progress", (c) => {
 library.post("/library/labels/:id/sync", async (c) => {
   const userId = c.var.userId;
   const labelId = c.req.param("id");
-  let [label] = await db.select().from(libraryLabels)
-    .where(and(eq(libraryLabels.id, labelId), eq(libraryLabels.userId, userId)))
+  const [current] = await db.select().from(libraryLabels)
+    .where(ownedLabel(userId, labelId))
     .limit(1);
+  const label = current && await reconcileLabelBandcampIdentity(current);
   if (!label) return c.json({ error: "Not found" }, 404);
-  label = await reconcileLabelBandcampIdentity(label);
+  const bandcampHost = savedLabelBandcampHost(label);
   setLabelProgress(userId, labelId, {
     phase: "searching",
     labelName: label.name,
@@ -1547,7 +1621,7 @@ library.post("/library/labels/:id/sync", async (c) => {
     status: targetCount !== null ? `Searching Bandcamp for the next ${targetCount}` : "Searching Bandcamp catalog",
     current: label.name,
   });
-  const results = await searchBandcampLabelReleases(label.name, monthsBack, { allTime: targetCount !== null });
+  const results = await searchBandcampLabelReleases(label.name, monthsBack, { allTime: targetCount !== null, bandcampHost });
   let addedCount = 0;
   const progressTotal = results.length;
   setLabelProgress(userId, labelId, {
@@ -1582,7 +1656,7 @@ library.post("/library/labels/:id/sync", async (c) => {
       added: addedCount,
     });
     // Resolve credited artist name from Bandcamp album page
-    if (links.bandcamp && r.artistName === label.name) {
+    if (bandcampHost === undefined && links.bandcamp && r.artistName === label.name) {
       try {
         const embed = await resolveBandcampEmbed(links.bandcamp);
         if (embed.artistName && embed.artistName !== label.name) {

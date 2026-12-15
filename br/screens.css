@@ -1665,6 +1665,12 @@ body.dock-expanded .sheet-footer { padding-bottom: 360px; }
 }
 .lib-row:hover { background: rgba(255,255,255,0.03); }
 .lib-row.sel { background: var(--accent-ghost); }
+.lib-label-detail { padding: 8px 10px 16px; border-bottom: 1px solid var(--line); }
+.lib-label-field { margin-bottom: 14px; font-size: 13px; }
+.lib-label-field > div { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; margin-bottom:5px; }
+.lib-label-field a { color:var(--accent); text-decoration:underline; padding:5px 0; }
+.lib-label-field input { width:100%; min-width:0; font-size:13px; }
+.lib-label-detail [role=alert]:not(:empty) { color:var(--err); font-size:13px; margin-bottom:10px; }
 .lib-row.flash { animation: rowFlash 600ms var(--ease); }
 @keyframes rowFlash { 0% { background: rgba(78,192,126,0.18); } 100% { background: transparent; } }
 .lib-row.adding { animation: rowAdd 460ms var(--spring); }

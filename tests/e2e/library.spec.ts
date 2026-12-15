@@ -1,5 +1,8 @@
 import { test, expect, Page } from "@playwright/test";
 
+// These fixtures intercept authenticated endpoints. Never let a worker bypass the mocks.
+test.use({ serviceWorkers: 'block' });
+
 const USER = { id: "e2e-user", email: "e2e@example.com", username: "e2e", displayName: "E2E Tester", subscriptionStatus: "pro", emailVerified: true };
 const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 
@@ -55,4 +58,54 @@ test('expanded artist links open the saved provider in a new tab without losing 
     await expect(name).toHaveValue('Unsaved edit');
     await expect(page.locator('.detail-save')).toBeVisible();
   }
+});
+for (const width of [390, 1440]) test(`label card expands, checks and saves URLs at ${width}px`, async ({page,context}) => {
+  await page.setViewportSize({width,height:900});
+  await baseMock(page);
+  const label = {id:'label1',name:'Test Press',matchStatus:'unmatched',matchedLinks:{}};
+  const links = {discogs:'https://www.discogs.com/label/123-Test',bandcamp:'https://test-press.bandcamp.com'};
+  await page.route('**/library/labels', r => r.fulfill({ json: { labels: [{...label}] } }));
+  let attempts = 0;
+  await page.route('**/library/labels/label1', r => {
+    expect(r.request().method()).toBe('PATCH');
+    expect(r.request().postDataJSON()).toEqual({matchedLinks:links});
+    if (++attempts === 1) return r.fulfill({status:503,json:{error:'unavailable'}});
+    Object.assign(label,{matchedLinks:links,matchStatus:'matched'});
+    return r.fulfill(json({ok:true}));
+  });
+  await page.goto('/app.html');
+  await page.click(`${width<500?'#tabbar':'#railNav'} [data-route=library]`);
+  const row=page.locator('.lib-list[data-kind=label] .lib-row');
+  const card=page.locator('.lib-label-detail');
+  await row.waitFor();
+  await page.click('#libUnmatchedToggle');
+  await row.locator('.lib-check').click();
+  await expect(card).toBeHidden();
+  await row.locator('.lib-name').click();
+  await expect(card).toBeVisible();
+  await expect(card.locator('a')).toHaveCount(2);
+  await expect(card.getByText('Search Discogs')).toHaveAttribute('href', 'https://www.discogs.com/search/?type=label&q=Test%20Press');
+  await expect(card.getByText('Search Bandcamp')).toHaveAttribute('href', 'https://bandcamp.com/search?q=Test%20Press&item_type=b');
+  await expect(page.locator('#libLabelSummary')).toHaveText('1 label');
+  await expect(card.locator('[data-key=apple_music]')).toHaveCount(0);
+  for (const [key,url] of Object.entries(links)) await card.locator(`[data-key=${key}]`).fill(url);
+  await card.locator('.detail-save').click();
+  await expect(card.locator('[role=alert]')).not.toBeEmpty();
+  await expect(card.locator('[data-key=discogs]')).toHaveValue(links.discogs);
+  await card.locator('.detail-save').click();
+  await expect(row).toHaveAttribute('data-status','matched');
+  await expect(row).toBeHidden();
+  await page.click('#libUnmatchedToggle');
+  await row.locator('.lib-edit-btn').click();
+  for (const url of Object.values(links)) {
+    await context.route(new URL(url).href,r=>r.fulfill({body:'Fixture'}));
+    const [tab]=await Promise.all([page.waitForEvent('popup'),card.locator(`a[href="${url}"]`).click()]);
+    await expect(tab).toHaveURL(new URL(url).href);
+    await tab.close();
+  }
+  expect(await card.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2);
+  await row.locator('.lib-name').click();
+  await expect(card).toBeHidden();
+  await row.locator('.lib-disc-btn').click();
+  await expect(page.locator('#artistGrid')).toBeVisible();
 });

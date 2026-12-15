@@ -706,7 +706,7 @@ async function resolveBandcampItemUrl(
     const tralbumType = itemType === "track" ? "t" : "a";
     const res = await fetch(
       `https://bandcamp.com/api/mobile/24/tralbum_details?band_id=${bandId}&tralbum_type=${tralbumType}&tralbum_id=${itemId}`,
-      { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(8000) }
+      { headers: { "User-Agent": UA }, redirect: "error", signal: AbortSignal.timeout(8000) }
     );
     if (!res.ok) return null;
     const data = await res.json() as ApiRecord;
@@ -890,6 +890,7 @@ export async function fetchBandcampBandDiscography(
         method: "POST",
         headers: { "Content-Type": "application/json", "User-Agent": UA },
         body: JSON.stringify({ search_text: artistName, search_filter: "b", full_page: false, fan_id: null }),
+        redirect: "error",
         signal: AbortSignal.timeout(8000),
       }
     );
@@ -905,13 +906,14 @@ export async function fetchBandcampBandDiscography(
       }
       return bandcampNameMatches(artistName, str(r.name));
     });
-    if (!band?.id) return null;
+    const bandId = Number(band?.id);
+    if (!band || !Number.isSafeInteger(bandId) || bandId < 1) return null;
 
     const bandRootUrl = str(band.item_url_root).replace(/\/$/, "");
 
     const detailRes = await fetch(
-      `https://bandcamp.com/api/mobile/24/band_details?band_id=${band.id}`,
-      { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(10000) }
+      `https://bandcamp.com/api/mobile/24/band_details?band_id=${bandId}`,
+      { headers: { "User-Agent": UA }, redirect: "error", signal: AbortSignal.timeout(10000) }
     );
     if (!detailRes.ok) return null;
     const detail = await detailRes.json() as { discography?: ApiRecord[] };
@@ -1227,29 +1229,58 @@ export function buildBeatportSearchUrl(artist: string, title: string): string {
 
 // ── Bandcamp — label releases (the most reliable source for label data) ──
 
+export function bandcampLabelRootHost(value: string): string | null {
+  if (value !== value.trim()) return null;
+  const host = /^https:\/\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.bandcamp\.com)\/?$/i.exec(value)?.[1]?.toLowerCase();
+  return host && host !== "www.bandcamp.com" ? host : null;
+}
+
+function verifiedBandcampReleaseUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return !url.username && !url.password && !!bandcampLabelRootHost(url.origin)
+      && /^\/(?:album|track)\/[^/]+\/?$/.test(url.pathname);
+  } catch { return false; }
+}
+
+interface BandcampLabelScanOptions {
+  allTime?: boolean;
+  bandcampHost?: string | null; // undefined: name match; null: explicitly cleared
+}
+
 async function fetchBandcampLabelReleaseRows(
   labelName: string,
   monthsBack = DEFAULT_MONTHS_BACK,
-  opts: { allTime?: boolean } = {}
+  opts: BandcampLabelScanOptions = {}
 ): Promise<ReleaseResult[]> {
   const cutoff = opts.allTime ? null : cutoffDate(monthsBack);
   try {
-    // Step 1: find the label's band_id via label-specific matching. Generic
-    // names such as "Token" must prefer "Token Records" over unrelated artists.
-    const labelResult = await resolveBandcampLabelIdentity(labelName);
-    if (!labelResult?.id) return [];
-
-    const bandId = Number(labelResult.id);
-    const labelUrl = labelResult.url;
-
-    // Step 2: fetch the label's full discography via the mobile API
-    const detailRes = await fetch(
-      `https://bandcamp.com/api/mobile/24/band_details?band_id=${bandId}`,
-      { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(12000) }
-    );
-    if (!detailRes.ok) return [];
-    const detail = await detailRes.json() as { discography?: ApiRecord[] };
-    const discography = detail.discography ?? [];
+    const manual = opts.bandcampHost !== undefined;
+    let discography: ApiRecord[];
+    let bandId: number | undefined;
+    let labelUrl = "";
+    if (manual) {
+      const host = bandcampLabelRootHost(`https://${opts.bandcampHost}`);
+      if (!host) return [];
+      // Only the fixed Bandcamp API is contacted. The host is an exact filter,
+      // and the hostname's slug is a better search seed than the library name.
+      const disc = await fetchBandcampBandDiscography(host.split(".")[0], host);
+      if (!disc) return [];
+      discography = disc.items;
+    } else {
+      // Generic names must still prefer the label over unrelated artists.
+      const labelResult = await resolveBandcampLabelIdentity(labelName);
+      if (!labelResult?.id) return [];
+      bandId = Number(labelResult.id);
+      labelUrl = labelResult.url;
+      const detailRes = await fetch(
+        `https://bandcamp.com/api/mobile/24/band_details?band_id=${bandId}`,
+        { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(12000) }
+      );
+      if (!detailRes.ok) return [];
+      const detail = await detailRes.json() as { discography?: ApiRecord[] };
+      discography = detail.discography ?? [];
+    }
 
     // Keep only items that fall within the sync window before doing the
     // per-item URL resolution (one extra API call each), so allTime syncs
@@ -1277,15 +1308,16 @@ async function fetchBandcampLabelReleaseRows(
       // The release's own band_id — NOT the label's — is needed to resolve the
       // canonical URL, since many label releases live on the artist's page.
       const itemBandId = Number(item.band_id) || bandId;
-      const resolvedUrl = itemId
+      const resolvedUrl = itemBandId && itemId
         ? await resolveBandcampItemUrl(itemBandId, itemType, itemId)
         : null;
-      // Fallback only if the API lookup failed: approximate from the label slug.
-      const itemUrl = resolvedUrl ?? (labelUrl
-        ? `${labelUrl.replace(/\/$/, "")}/${itemType}/${slugifyTitle(str(item.title))}`
-        : labelUrl);
+      // A manual selection may include releases on artists' own Bandcamp pages.
+      // Keep only provider-confirmed URLs; never invent their host or slug.
+      const itemUrl = manual
+        ? (resolvedUrl && verifiedBandcampReleaseUrl(resolvedUrl) ? resolvedUrl : null)
+        : resolvedUrl ?? (labelUrl ? `${labelUrl.replace(/\/$/, "")}/${itemType}/${slugifyTitle(str(item.title))}` : labelUrl);
       const deepLinks: Record<string, string> = {
-        bandcamp: itemUrl,
+        ...(itemUrl ? { bandcamp: itemUrl } : {}),
         bc_album_id: String(item.item_id ?? ""),
       };
       return {
@@ -1311,7 +1343,7 @@ async function fetchBandcampLabelReleaseRows(
 export async function searchBandcampLabelReleases(
   labelName: string,
   monthsBack = DEFAULT_MONTHS_BACK,
-  opts: { allTime?: boolean } = {}
+  opts: BandcampLabelScanOptions = {}
 ): Promise<ReleaseResult[]> {
   const results = await fetchBandcampLabelReleaseRows(labelName, monthsBack, opts);
   recordReleaseLookup(results);
