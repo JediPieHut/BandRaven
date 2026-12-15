@@ -137,6 +137,34 @@ test("privacy boundaries on HTTP with a disposable Postgres cluster", { skip: !b
     assert.deepEqual(await rows(member), []);
   });
 
+  await t.test("literal artist names, interrupted matching and manual correction on PostgreSQL", async () => {
+    const root = "/library/artists";
+    const post = (path, body) => request(root + path, { ...member, method: "POST", body });
+    const read = async () => (await (await request(root, member)).json()).artists;
+    const names = ["Unit, Zero", "夜の海"];
+    const result = await (await post("/ingest", { names })).json();
+    assert.equal(result.added, 2);
+    assert.deepEqual(result.results.map(row => row.name), names);
+    const ids = result.results.map(row => row.id);
+    await client.query("UPDATE watchlist_artists SET match_status='matching', last_checked=now()-interval '10 minutes' WHERE id=$1", [ids[0]]);
+    await client.query("UPDATE watchlist_artists SET match_status='matching', last_checked=now() WHERE id=$1", [ids[1]]);
+    assert.equal((await (await post("/sync", {})).json()).total, 1);
+    for (let i=0;i<60 && (await read()).find(row=>row.id===ids[0]).matchStatus==='matching';i++) await sleep(50);
+    const rows = await read();
+    assert.notEqual(rows.find(row=>row.id===ids[0]).matchStatus,'matching');
+    assert.equal(rows.find(row=>row.id===ids[1]).matchStatus,'matching');
+    const correct = matchedLinks => request(root + '/' + ids[0], { ...member, method: 'PATCH', body: { matchedLinks } });
+    const discogs = 'https://www.discogs.com/artist/123-Unit';
+    assert.equal((await correct({discogs})).status,200);
+    assert.equal((await correct({bandcamp:'https://unit-zero.bandcamp.com/'})).status,200);
+    const fixed = (await read()).find(row=>row.id===ids[0]);
+    assert.equal(fixed.matchedLinks.discogs,discogs);
+    assert.equal(fixed.lockedIdentity,true);
+    assert.equal((await (await post('/sync', {})).json()).total,0);
+    assert.equal((await request(root, {...member, method:'DELETE',body:{ids}})).status,200);
+    assert.deepEqual(await read(),[]);
+  });
+
   await t.test("upgraded shell and JavaScript have fresh URLs and no-store origin headers", async () => {
     const shell = await request("/app.html");
     assert.equal(shell.status, 200);

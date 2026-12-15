@@ -77,7 +77,7 @@ window.API = {
     return fetch("/library/artists/ingest", {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ names: Array.isArray(names) ? names.join("\n") : names })
+      body: JSON.stringify({ names })
     }).then(readIngestResult);
   },
   getArtists: function() {

@@ -29,8 +29,8 @@ interface ArtistMatchResult {
 
 function normalize(s: string): string {
   return s.toLowerCase()
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9\s&]/g, " ")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC")
+    .replace(/[^\p{L}\p{M}\p{N}\s&]/gu, " ")
     .replace(/\s+/g, " ").trim()
     .replace(/\band\b/g, "&")
     .replace(/\bfeat\.?\s.*/i, "")
@@ -67,7 +67,9 @@ export async function matchArtist(artistName: string): Promise<ArtistMatchResult
     searchDiscogsArtists(artistName).catch(() => []),
   ]);
 
-  const candidates: ArtistMatchCandidate[] = [...appleResults, ...discogsResults];
+  const candidates = Array.from(new Map([...appleResults, ...discogsResults]
+    .filter(c => c.providerId)
+    .map(c => [`${c.provider}:${c.providerId}`, c])).values());
   if (!candidates.length) return { status: "not_found" };
 
   // Group by normalized name
@@ -78,13 +80,15 @@ export async function matchArtist(artistName: string): Promise<ArtistMatchResult
     groups.get(n)?.push(c);
   }
 
-  // Best candidate per group
-  const bestPerGroup = Array.from(groups.values()).map(g => {
-    return g.sort((a, b) => {
+  // Distinct IDs from the same provider are not the same artist, even if
+  // their display names agree. Let the user choose instead of auto-locking.
+  const bestPerGroup = Array.from(groups.values()).flatMap(g => {
+    const ranked = g.sort((a, b) => {
       const p = (x: string) => x === "apple_music" ? 0 : x === "spotify" ? 1 : 2;
       const pa = p(a.provider), pb = p(b.provider);
       return pa !== pb ? pa - pb : b.nameScore - a.nameScore;
-    })[0];
+    });
+    return new Set(ranked.map(c => c.provider)).size < ranked.length ? ranked : ranked.slice(0, 1);
   });
 
   const makeMatch = (b: ArtistMatchCandidate, confidence: number): ArtistMatchResult => {
@@ -92,6 +96,7 @@ export async function matchArtist(artistName: string): Promise<ArtistMatchResult
     for (const c of groups.get(normalize(b.name)) || []) {
       links[c.provider] = c.externalUrl;
     }
+    links[b.provider] = b.externalUrl;
     return {
       status: "matched",
       match: {
@@ -138,17 +143,20 @@ async function searchAppleArtists(artistName: string): Promise<ArtistMatchCandid
   if (!token) return [];
 
   const storefronts = (process.env.APPLE_MUSIC_SEARCH_STOREFRONTS || "us,gb,de,nz,au").split(",").map(s => s.trim());
+  const signal = AbortSignal.timeout(15000);
 
   for (const sf of storefronts) {
+    if (signal.aborted) break;
     try {
       const res = await fetch(
         `https://api.music.apple.com/v1/catalog/${sf}/search?term=${encodeURIComponent(artistName)}&types=artists&limit=5`,
-        { headers: { Authorization: `Bearer ${token}` } }
+        { headers: { Authorization: `Bearer ${token}` }, signal }
       );
       if (!res.ok) continue;
 
       const data = await res.json();
       const artists = data.results?.artists?.data || [];
+      if (!Array.isArray(artists) || !artists.length) continue;
       return artists.map((a: ApiRecord) => {
         const attrs = rec(a.attributes);
         const artwork = rec(attrs.artwork);
@@ -184,7 +192,7 @@ async function searchDiscogsArtists(artistName: string): Promise<ArtistMatchCand
 
     const res = await fetch(
       `https://api.discogs.com/database/search?type=artist&q=${encodeURIComponent(artistName)}&per_page=5`,
-      { headers }
+      { headers, signal: AbortSignal.timeout(10000) }
     );
     if (!res.ok) return [];
 

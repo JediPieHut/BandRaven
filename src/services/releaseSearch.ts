@@ -389,7 +389,7 @@ async function fetchAppleAlbumsByArtistId(artistId: string, artistName: string, 
     try {
       const res = await fetch(
         `${APPLE_API}/v1/catalog/${sf}/artists/${artistId}/albums?limit=25`,
-        { headers: { Authorization: `Bearer ${token}` } }
+        { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) }
       );
       if (!res.ok) continue;
       const data = await res.json() as ApiRecord;
@@ -425,7 +425,7 @@ export async function searchAppleReleases(artistName: string, artistId?: string 
     try {
       const res = await fetch(
         `${APPLE_API}/v1/catalog/${sf}/search?term=${encodeURIComponent(artistName)}&types=albums&limit=10`,
-        { headers: { Authorization: `Bearer ${token}` } }
+        { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) }
       );
       if (!res.ok) continue;
       const data = await res.json() as ApiRecord;
@@ -553,7 +553,7 @@ async function fetchDiscogsArtistReleases(artistId: number, artistName: string, 
 
     const res = await fetch(
       `https://api.discogs.com/artists/${artistId}/releases?per_page=25&sort=year&sort_order=desc`,
-      { headers }
+      { headers, signal: AbortSignal.timeout(8000) }
     );
     if (!res.ok) return [];
     const data = await res.json() as ApiRecord;
@@ -606,7 +606,7 @@ export async function searchDiscogsReleases(artistName: string, artistId?: numbe
 
     const searchRes = await fetch(
       `https://api.discogs.com/database/search?type=artist&q=${encodeURIComponent(artistName)}&per_page=1`,
-      { headers: searchHeaders }
+      { headers: searchHeaders, signal: AbortSignal.timeout(8000) }
     );
     if (!searchRes.ok) return [];
     const searchData = await searchRes.json();
@@ -847,7 +847,8 @@ export async function searchDiscogsLabels(
  * success, null if the artist isn't found or the API fails.
  */
 export async function fetchBandcampBandDiscography(
-  artistName: string
+  artistName: string,
+  artistHost?: string | null
 ): Promise<{ bandRootUrl: string; bandName: string; items: ApiRecord[] } | null> {
   try {
     const searchRes = await fetch(
@@ -864,6 +865,11 @@ export async function fetchBandcampBandDiscography(
 
     const band = (searchData.auto?.results ?? []).find((r) => {
       if (str(r.type) !== "b") return false;
+      if (artistHost) {
+        try {
+          return new URL(str(r.item_url_root)).origin === `https://${artistHost}`;
+        } catch { return false; }
+      }
       return bandcampNameMatches(artistName, str(r.name));
     });
     if (!band?.id) return null;
@@ -976,10 +982,10 @@ export async function findBandcampRelease(
  * always carry a release_date and album ID — they won't be dropped by
  * withinWindow and will merge correctly with Apple Music / Discogs results.
  */
-export async function searchBandcampReleases(artistName: string, monthsBack = DEFAULT_MONTHS_BACK): Promise<ReleaseResult[]> {
+export async function searchBandcampReleases(artistName: string, monthsBack = DEFAULT_MONTHS_BACK, artistHost?: string | null): Promise<ReleaseResult[]> {
   const cutoff = cutoffDate(monthsBack);
   try {
-    const disc = await fetchBandcampBandDiscography(artistName);
+    const disc = await fetchBandcampBandDiscography(artistName, artistHost);
     if (!disc) return [];
 
     return disc.items
@@ -1001,7 +1007,7 @@ export async function searchBandcampReleases(artistName: string, monthsBack = DE
           releaseType: str(item.item_type) === "track" ? "Single" : "Album",
           source: "bandcamp",
           coverUrl,
-          label: (disc.bandName && norm(disc.bandName) !== norm(artistName)) ? disc.bandName : null,
+          label: (!artistHost && disc.bandName && norm(disc.bandName) !== norm(artistName)) ? disc.bandName : null,
           genre: null,
           deepLinks: {
             ...(albumUrl ? { bandcamp: albumUrl } : {}),
@@ -1441,6 +1447,7 @@ export async function resolveBandcampUrlFromAlbumId(
 export interface SearchOptions {
   appleArtistId?: string | null;
   discogsArtistId?: number | null;
+  bandcampArtistHost?: string | null;
   monthsBack?: number;
 }
 
@@ -1476,7 +1483,7 @@ export async function searchAllReleases(
   const [apple, discogs, bandcamp] = await Promise.all([
     searchAppleReleases(artistName, opts.appleArtistId, monthsBack).catch(() => [] as ReleaseResult[]),
     searchDiscogsReleases(artistName, opts.discogsArtistId, monthsBack).catch(() => [] as ReleaseResult[]),
-    searchBandcampReleases(artistName, monthsBack).catch(() => [] as ReleaseResult[]),
+    searchBandcampReleases(artistName, monthsBack, opts.bandcampArtistHost).catch(() => [] as ReleaseResult[]),
   ]);
 
   // Enrich before caching/deduping so catalog hits keep Bandcamp player links.

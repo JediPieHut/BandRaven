@@ -411,7 +411,7 @@
     if (!btn) return;
     btn.onclick = function() {
       var ta = scope.querySelector("#emptySeed");
-      var names = ((ta && ta.value) || "").split(/[\n,]+/).map(function(s) { return s.trim(); }).filter(Boolean);
+      var names = ((ta && ta.value) || "").split(/\n+/).map(function(s) { return s.trim(); }).filter(Boolean);
       if (!names.length) { BR.toast("Add artists", "Paste at least one artist name first", ""); if (ta) ta.focus(); return; }
       btn.disabled = true; btn.textContent = "Adding…";
       window.API.ingestArtists(names).then(function(res) {

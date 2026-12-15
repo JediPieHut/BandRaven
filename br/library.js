@@ -932,13 +932,18 @@ function bindRows(node) {
         var links = {};
         det.querySelectorAll(".detail-inp").forEach(function(inp) { if (inp.value.trim()) links[inp.dataset.key] = inp.value.trim(); });
         var nameInp = det.querySelector(".detail-inp[data-key=name]"); var newName = nameInp ? nameInp.value.trim() : "";
+        delete links.name;
         var payload = { matchedLinks: links }; if (newName) payload.name = newName;
-        window.API.updateArtist(id, payload).then(function() {
-          // Flush old releases so next sync re-fetches with new URLs
-          window.API.deleteArtistReleases(id).catch(function() {});
-          BR.toast("Saved", "", "ok"); loadFromAPI(node);
-        });
-    
+        save.disabled = true;
+        window.API.updateArtist(id, payload).then(function(result) {
+          if (!result?.ok || result.error) throw new Error("Update failed");
+          BR.toast("Saved", "The next release check will use your changes. Existing releases are kept.", "ok");
+          return loadFromAPI(node);
+        }).catch(function() {
+          BR.toast("Couldn’t confirm your changes", "Check the artist name and links, then try again.", "err");
+        }).finally(function() { save.disabled = false; });
+      };
+
       // Apple Music search toggle
       var amToggle = det.querySelector(".lib-am-toggle");
       if (amToggle) amToggle.onclick = function(e) {
@@ -990,7 +995,6 @@ function bindRows(node) {
         }).catch(function() {
           resultsDiv.innerHTML = '<div style="padding:8px;color:var(--err);font-size:12px">Search failed</div>';
         });
-      };
       };
     });
   }
@@ -1071,7 +1075,8 @@ function bindRows(node) {
       if (selected < 0) return;
       var btn = document.querySelector("#resolveConfirm");
       btn.disabled = true; btn.textContent = "Saving\u2026";
-      window.API.resolveArtist(artist.id, selected).then(function() {
+      window.API.resolveArtist(artist.id, selected).then(function(result) {
+        if (!result?.ok || result.error) throw new Error("Match not saved");
         BR.closeSheet();
         loadFromAPI(node);  // node is the page container \u2014 correct reference
         BR.toast("Matched", artist.name + " identity confirmed", "ok");
