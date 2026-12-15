@@ -261,6 +261,8 @@ window.BR = (function () {
     },
     togglePreview: function () {
       if (!this.audio) return;
+      // A failed media element can still report paused=false. Reload it on retry.
+      if (this.audio.error) this.audio.load();
       if (this.audio.paused) { this.startAudio(); this.setPlaying(true); }
       else { this.audio.pause(); this.setPlaying(false); }
     },

@@ -35,3 +35,28 @@ for (const width of [390, 1440]) {
     expect(calls).toEqual([]);
   });
 }
+
+test('a failed sample clip can be retried on the very next click', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ baseURL, serviceWorkers: 'block' });
+  try {
+    await page.route('**/*.mp3', route => route.abort(), { times: 1 });
+    await page.goto('/app.html?demo=1');
+    await page.click('#relPreviewOnly');
+    await expect(page.locator('.rel-card:visible')).toHaveCount(4);
+    await page.click('.rel-card:visible .rel-art');
+    const play = page.locator('.demo-preview-play').first();
+    await play.click();
+    await expect(page.getByText('Preview unavailable', {exact:true}).first()).toBeVisible();
+    await expect(page.locator('.track-playable.playing')).toHaveCount(0);
+    await play.click();
+    const playing = (time:number) => page.waitForFunction(t => {
+      const clip = (window as any).BR.player.audio;
+      return clip.currentTime > t && !clip.paused;
+    }, time, { timeout: 3500 });
+    await playing(.25);
+    await play.click();
+    await page.waitForFunction(() => (window as any).BR.player.audio.paused);
+    await play.click();
+    await playing(.65);
+  } finally { await page.context().close(); }
+});

@@ -1996,7 +1996,7 @@
         var name = (row.querySelector(".track-name") || {}).textContent || "";
         var isCurrent = BR.player.cur && BR.player.cur.kind === "preview" &&
           BR.player.cur.id === rel.id && BR.player.cur.track === name && BR.player.audio;
-        if (isCurrent) { BR.player.togglePreview(); return; }
+        if (isCurrent) { BR.player.togglePreview(); row.classList.toggle("playing", BR.player.playing); return; }
         $$(".track-playable.playing", sheet).forEach(function(r) { r.classList.remove("playing"); });
         row.classList.add("playing");
         BR.player.playPreview(rel, name, url);
