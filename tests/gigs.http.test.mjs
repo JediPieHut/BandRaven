@@ -49,7 +49,24 @@ test('gigs over real HTTP and disposable Unix-socket Postgres', { skip: !bin, ti
   await writeFile(guard, `
     const net = require('node:net'), dns = require('node:dns/promises'), https = require('node:https');
     const {Readable} = require('node:stream'), {EventEmitter} = require('node:events'), fs = require('node:fs');
-    globalThis.fetch = async () => { throw Error('Fixture blocks provider fetch'); };
+    globalThis.fetch = async (target, options) => {
+      const url = new URL(target);
+      if (url.origin !== 'https://festivalbeats.de' || url.pathname !== '/api/v1/public/festivals') throw Error('Fixture blocks provider fetch');
+      const today = new Date().toLocaleDateString('sv-SE', { timeZone:'Europe/Berlin' });
+      if (url.search !== '?page=1&per_page=100&include_past=1&von='+today || options.redirect !== 'error' || options.credentials !== 'omit') throw Error('Unexpected public catalogue request');
+      const base = { date_start: ${JSON.stringify(future)}, date_end: ${JSON.stringify(future)}, event_status:'scheduled', city:'Berlin',
+        country:'DE', venue_name:'Lineup room' };
+      const show = (id, name, slug, artists, overrides) => ({...base, id, name, url:'https://festivalbeats.de/festival/'+slug, artists, ...overrides});
+      const act = { id:101, name:'Confirmed Act' };
+      const data = [show(1,'Provider lineup fixture','provider-lineup-fixture',[act]),
+        show(2,'Confirmed Act in the title only','not-a-credit',[{id:102,name:'Different Act'}]),
+        show(3,'Cancelled provider fixture','cancelled',[act],{event_status:'cancelled'}),
+        show(4,'Past provider fixture','past',[act],{date_start:'2000-01-01',date_end:'2000-01-01'}),
+        show(5,'Receipt lineup','receipt-lineup',[{id:103,name:'Receipt Act'}]),
+        show(6,'Manual lineup','manual-lineup',[{id:104,name:'Manual Act'}]),
+        show(7,'New receipt lineup','new-receipt-lineup',[{id:105,name:'New Receipt Act'}])];
+      return Response.json({data, meta:{current_page:1,last_page:1,per_page:100,total:data.length}});
+    };
     const connect = net.Socket.prototype.connect;
     net.Socket.prototype.connect = function (...args) {
       const opts = Array.isArray(args[0]) ? args[0][0] : args[0];
@@ -137,6 +154,37 @@ test('gigs over real HTTP and disposable Unix-socket Postgres', { skip: !bin, ti
   const get = (user = 'a') => request('/gigs','GET',user);
   const save = (path, body, user = 'a', status = 200) => request('/gigs' + path,'POST',user,body,status);
   await request('/gigs','GET',null,undefined,401);
+  await t.test('discovery is private and matches explicit upcoming lineup credits only', async () => {
+    await request('/gigs/discovery','GET',null,undefined,401);
+    const empty = await request('/gigs/discovery','GET','b');
+    assert.equal(empty.status, 'no-follows');
+    assert.deepEqual(empty.events, []);
+    const discoveries = await request('/gigs/discovery','GET','a');
+    assert.equal(discoveries.status, 'ready');
+    assert.deepEqual(discoveries.events.map(g => [g.title,g.artists,g.artistMatch,g.followed,g.mode]),
+      [['Provider lineup fixture',['Confirmed Act'],'possible',false,'discovery']]);
+    assert.equal(discoveries.events[0].url, 'https://festivalbeats.de/festival/provider-lineup-fixture');
+    assert.equal((await client.query('SELECT count(*)::int AS n FROM gig_events')).rows[0].n, 0);
+  });
+  await t.test('receipt imports do not drive auto discovery until explicitly followed by name', async () => {
+    const manual = await request('/library/follow','POST','b',{kind:'artist',name:'Manual Act',links:{}});
+    assert.equal(manual.status,'added');
+    await client.query('UPDATE watchlist_artists SET sync_enabled=false WHERE id=$1', [manual.id]);
+    await client.query(`INSERT INTO watchlist_artists (id,user_id,name,normalized_name,match_status,explicit_follow) VALUES
+      ('receipt-act','b','Receipt Act','receipt act','matched',NULL),('new-receipt-act','b','New Receipt Act','new receipt act','unmatched',false);
+      INSERT INTO bandcamp_email_imports (id,user_id,message_uid,artist_name,normalized_artist_name,release_title,bandcamp_url)
+      VALUES ('fixture-receipt','b',101,'Receipt Act','receipt act','Fixture album','https://fixture.bandcamp.com/album/fixture'),
+        ('later-manual-receipt','b',102,'Manual Act','manual act','Fixture album','https://fixture.bandcamp.com/album/fixture');`);
+    const titles = async () => (await request('/gigs/discovery','GET','b')).events.map(gig => gig.title);
+    assert.deepEqual(await titles(),['Manual lineup']);
+    assert.equal((await request('/library/follow','POST','b',{kind:'artist',name:'Receipt Act',links:{}})).status,'duplicate');
+    assert.deepEqual(await titles(),['Manual lineup','Receipt lineup']);
+    const ingest = await request('/library/artists/ingest','POST','b',{names:['New Receipt Act']});
+    assert.equal(ingest.results[0].status,'existing');
+    assert.deepEqual(await titles(),['Manual lineup','New receipt lineup','Receipt lineup']);
+    await client.query(`DELETE FROM bandcamp_email_imports WHERE id IN ('fixture-receipt','later-manual-receipt');
+      DELETE FROM watchlist_artists WHERE user_id='b' AND normalized_name IN ('receipt act','manual act','new receipt act');`);
+  });
   await save('/preferences',{enabled:true,city:'berlin',areas:['Mitte']});
   const opts = { kind:'venue', name:'Fixture Nights', city:'Berlin', area:'Mitte', zone:'Europe/Berlin' };
   const withFile = (events) => save('/import',{...opts, calendar:ics(events)});
@@ -273,7 +321,7 @@ test('gigs over real HTTP and disposable Unix-socket Postgres', { skip: !bin, ti
       use: { baseURL: base, launchOptions: { executablePath: process.env.BANDRAVEN_TEST_CHROMIUM || undefined,
         args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] } },
     })};`);
-    const browser = spawn(process.execPath, ['node_modules/@playwright/test/cli.js','test','--config',config], {
+    const browser = spawn(process.execPath, ['node_modules/@playwright/test/cli.js','test','--config',config,'gigs.spec.ts'], {
       cwd: new URL('../',import.meta.url), env:{PATH:process.env.PATH,HOME:process.env.HOME,BANDRAVEN_TEST_GIG_ACCOUNTS:'1'},
     });
     let log = '';

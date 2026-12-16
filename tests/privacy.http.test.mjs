@@ -79,6 +79,21 @@ test("privacy boundaries on HTTP with a disposable Postgres cluster", { skip: !b
       if (url.origin === 'https://itunes.apple.com' && url.pathname === '/search' && url.searchParams.get('term') === 'identity fixture') {
         return Response.json({ results: [{ artistId: 7482, artistName: 'Identity Fixture', wrapperType: 'artist' }] });
       }
+      if (url.origin === 'https://itunes.apple.com' && url.pathname === '/search' && url.searchParams.get('term') === 'Luke Slater') {
+        return Response.json({ results: [1480003458, 32314650].map(artistId => ({ artistId, artistName: 'Luke Slater', wrapperType: 'artist' })) });
+      }
+      if (url.origin === 'https://itunes.apple.com' && url.pathname === '/lookup' && ['1480003458', '32314650'].includes(url.searchParams.get('id'))) {
+        const artistId = Number(url.searchParams.get('id'));
+        const album = (collectionName, releaseDate) => ({ wrapperType:'collection', collectionType:'Album', artistId, collectionName, releaseDate });
+        return Response.json({ results: artistId === 32314650 ? [album('Freek Funk','1997-10-20T07:00:00Z'), album('Alright on Top','2002-04-08T07:00:00Z')]
+          : [album('Not the same artist','2020-03-17T07:00:00Z'), album('Freek Funk','1997-10-20T07:00:00Z')] });
+      }
+      if (url.origin === 'https://api.discogs.com' && url.pathname === '/artists/1579') {
+        return Response.json({id:1579, name:'Luke Slater', urls:['https://lukeslater.bandcamp.com', 'https://mote-evolver.bandcamp.com/album/something']});
+      }
+      if (url.origin === 'https://api.discogs.com' && url.pathname === '/labels/60165') {
+        return Response.json({id:60165, name:'Mote-Evolver', urls:['https://mote-evolver.bandcamp.com/music']});
+      }
       if (url.origin === 'https://api.discogs.com' && url.pathname === '/database/search') {
         const q = url.searchParams.get('q')?.toLowerCase();
         if (q === 'identity fixture') return Response.json({ pagination: { pages: 1 }, results: [{ id: 7481, title: 'Identity Fixture' }] });
@@ -91,6 +106,15 @@ test("privacy boundaries on HTTP with a disposable Postgres cluster", { skip: !b
         return Response.json({ pagination: { pages: 2 }, releases: [{id:4410,title:'Scoped Label Pressing',artist:'Fixture Artist',released:new Date().toISOString().slice(0,10)}] });
 
       }
+      if (url.origin === 'https://api.discogs.com' && url.pathname === '/releases/4410') {
+        return Response.json({id:4410, title:'Scoped Label Pressing', year:2020, artists:[{name:'Fixture Artist'}], tracklist:[{type_:'track',title:'Title Track'}]});
+      }
+      if (url.origin === 'https://itunes.apple.com' && url.pathname === '/search' && url.searchParams.get('term') === 'Fixture Artist Scoped Label Pressing') {
+        return Response.json({results:[{wrapperType:'collection',collectionType:'Album',collectionId:9090,collectionName:'Scoped Label Pressing - Single',artistName:'Fixture Artist',trackCount:1,releaseDate:'2020-03-04'}]});
+      }
+      if (url.origin === 'https://itunes.apple.com' && url.pathname === '/lookup' && url.searchParams.get('id') === '9090') {
+        return Response.json({results:[{wrapperType:'track',kind:'song',collectionId:9090,trackName:'Title Track'}]});
+      }
       if (url.origin === 'https://api.discogs.com' && url.pathname === '/artists/4466/releases') {
         return Response.json({ pagination: { pages: 1 }, releases: [{ id: 4467, role:'Main', title:'Selected Catalog', artist:'Fixture Release Artist',
           label:'Fixture Label', thumb:'https://i.discogs.com/fixture.jpg', catno:'FIX-01', released:new Date().toISOString().slice(0,10) }] });
@@ -101,6 +125,16 @@ test("privacy boundaries on HTTP with a disposable Postgres cluster", { skip: !b
       }
       if (url.origin === 'https://musicbrainz.org') {
         const candidate = { id: '44444444-4444-4444-8444-444444444444', name: 'Identity Fixture' };
+        const luke = { id:'2dea2870-5f17-42f7-ac32-d76ccde70dbd', name:'Luke Slater' };
+        const discogs = 'https://www.discogs.com/artist/1579';
+        if (url.pathname === '/ws/2/url' && url.searchParams.get('resource') === discogs) {
+          return Response.json({ resource:discogs, relations:[{ type:'discogs','target-type':'artist', artist:luke }] });
+        }
+        if (url.pathname === '/ws/2/url') return new Response(null, {status:404});
+        if (url.pathname === '/ws/2/artist/' + luke.id) return Response.json({ ...luke, relations:[{ type:'discogs', url:{resource:discogs} }] });
+        if (url.pathname === '/ws/2/release-group' && url.searchParams.get('artist') === luke.id) {
+          return Response.json({ 'release-groups':[['Freek Funk','1997-10-20'],['Alright on Top','2002-04-08']].map(([title,date]) => ({ title,'first-release-date':date,'artist-credit':[{artist:luke}] })) });
+        }
         if (url.pathname === '/ws/2/artist' && url.searchParams.get('query') === 'artist:"identity fixture"') {
           return Response.json({ count: 1, artists: [candidate] });
         }
@@ -194,10 +228,10 @@ test("privacy boundaries on HTTP with a disposable Postgres cluster", { skip: !b
     VALUES ('receipt','tester',1,$1,$2,'Fixture Artist','fixture artist','Fixture Release')`,
   [`<${otherEmail}>`, `A receipt addressed to ${otherEmail}`]);
 
-  function request(path, { cookie, method = "GET", body, headers = {} } = {}) {
+  function request(path, { cookie, method = "GET", body, headers = {}, timeout = 5_000 } = {}) {
     if (cookie) headers.cookie = cookie;
     if (body !== undefined) headers["content-type"] = "application/json";
-    return fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(5_000) });
+    return fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeout) });
   }
   async function login(id, ip) {
     const response = await request("/auth/login", { method: "POST", body: { emailOrUsername: id, password },
@@ -799,6 +833,36 @@ test("privacy boundaries on HTTP with a disposable Postgres cluster", { skip: !b
       discogs: 'https://www.discogs.com/artist/7481', apple_music: 'https://music.apple.com/gb/artist/7482',
     });
   });
+  await t.test('selected Discogs profiles enrich without writing, and confirmation persists only edited links', async () => {
+    await client.query(`INSERT INTO users (id,email,username,display_name,password_hash,email_verified)
+      VALUES ('follow-review','follow-review@example.test','follow-review','Follow Review',$1,true)`, [hash]);
+    const account = await login('follow-review', '192.0.2.42');
+    const path = '/library/follow/enrich?kind=artist&id=1579';
+    assert.equal((await request(path)).status, 401);
+    assert.equal((await request('/library/follow/enrich?kind=artist&id=1579oops', account)).status, 400);
+    const response = await request(path, { ...account, timeout:15_000 });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const { links } = await response.json();
+    assert.deepEqual(links, { discogs:'https://www.discogs.com/artist/1579', musicbrainz:'https://musicbrainz.org/artist/2dea2870-5f17-42f7-ac32-d76ccde70dbd',
+      bandcamp:'https://lukeslater.bandcamp.com/', apple_music:'https://music.apple.com/de/artist/32314650' });
+    const label = await (await request('/library/follow/enrich?kind=label&id=60165', account)).json();
+    assert.deepEqual(label.links, { discogs:'https://www.discogs.com/label/60165', bandcamp:'https://mote-evolver.bandcamp.com/' });
+    assert.deepEqual((await (await request('/library/artists', account)).json()).artists, []);
+    assert.deepEqual((await (await request('/library/labels', account)).json()).labels, []);
+    const edit = { ...links, apple_music:'https://music.apple.com/gb/artist/luke-slater/32314650' };
+    const save = () => request('/library/follow', { ...account, method:'POST', body:{kind:'artist',name:'Luke Slater',links:edit} });
+    const saves = await Promise.all([save(), save()]);
+    assert.deepEqual((await Promise.all(saves.map(r => r.json()))).map(r => r.status).sort(), ['added','duplicate']);
+    const fresh = await login('follow-review', '192.0.2.42');
+    const { artists } = await (await request('/library/artists', fresh)).json();
+    assert.deepEqual(artists.map(row => [row.name,row.matchedLinks]), [['Luke Slater',{...links, apple_music:'https://music.apple.com/gb/artist/32314650'}]]);
+    const savedLabel = await request('/library/follow', { ...account, method:'POST', body:{kind:'label',name:'Mote-Evolver',links:label.links} });
+    assert.equal((await savedLabel.json()).status, 'added');
+    const { labels } = await (await request('/library/labels', fresh)).json();
+    assert.deepEqual(labels.map(row => [row.name,row.matchedLinks]), [['Mote-Evolver',{...label.links, bandcampManual:'true'}]]);
+    await assert.rejects(access(join(dir,'bandcamp-attempts')), { code:'ENOENT' });
+  });
   await t.test('scoped history is authenticated and read-only for a non-followed label', async () => {
     const path = '/library/history?' + new URLSearchParams({ name:'Never followed', kind:'label', source:'discogs', link:'https://www.discogs.com/label/4401', page:'2' });
     assert.equal((await request(path)).status,401);
@@ -808,6 +872,13 @@ test("privacy boundaries on HTTP with a disposable Postgres cluster", { skip: !b
     const { releases, nextPage } = await response.json();
     assert.deepEqual(releases.map(r => r.title), ['Scoped Label Pressing']);
     assert.equal(nextPage, null);
+    const playback = '/library/history/playback?type=release&id=4410';
+    assert.equal((await request(playback)).status,401);
+    assert.equal((await request(playback.replace('4410', '04410'), owner)).status,400);
+    const matched = await request(playback, owner);
+    assert.equal(matched.status,200);
+    assert.equal(matched.headers.get('cache-control'),'no-store');
+    assert.deepEqual(await matched.json(), {status:'matched',title:'Scoped Label Pressing - Single',artist:'Fixture Artist',appleMusicUrl:'https://music.apple.com/de/album/9090'});
     assert.deepEqual((await (await request('/library/labels', owner)).json()).labels, before);
   });
   await t.test('catalogue sync points to missing profiles and uses a legacy Discogs label ID', async () => {
@@ -907,8 +978,8 @@ test("privacy boundaries on HTTP with a disposable Postgres cluster", { skip: !b
       const history = page.locator('[data-source=musicbrainz]');
       await expect(history).toContainText('This source returned an incomplete catalogue');
       await expect(history.getByRole('heading', { name:'Upcoming' })).toBeVisible();
-      await expect(history.locator('li').filter({ hasText:'Fixture Track-Only Compilation' })).toContainText('Track credit only');
-      await expect(history.locator('li').filter({ hasText:'Fixture Track-Only Compilation' })).toContainText('Various Artists');
+      await expect(history.getByRole('article').filter({ hasText:'Fixture Track-Only Compilation' })).toContainText('Track credit only');
+      await expect(history.getByRole('article').filter({ hasText:'Fixture Track-Only Compilation' })).toContainText('Various Artists');
 
       const demoCalls = [];
       page.on('request', req => { if (/^\/(me|library|intelligence|auth)(\/|$)/.test(new URL(req.url()).pathname)) demoCalls.push(req.url()); });

@@ -10,9 +10,14 @@ const NAME = '夜, Radio';
 const MBID = '12345678-1234-1234-1234-123456789abc';
 const a = name => ({ name, kind:'artist', disambiguation:'Electronic', links:{apple_music:'https://music.apple.com/de/artist/1234'} });
 const l = name => ({ name, kind:'label', links:{discogs:'https://www.discogs.com/label/75'} });
+const LUKE = 'Luke Slater';
+const lukeLinks = { discogs:'https://www.discogs.com/artist/1579', apple_music:'https://music.apple.com/de/artist/32314650',
+  bandcamp:'https://lukeslater.bandcamp.com/', musicbrainz:'https://musicbrainz.org/artist/2dea2870-5f17-42f7-ac32-d76ccde70dbd' };
 
 for (const width of [390, 1440]) test(`search, confirmation and scoped history at ${width}px`, async t => {
   const writes = [], requests = [], artists = [], labels = [], errors = [];
+  const firstEnrichment = Promise.withResolvers();
+  let enrichments = 0;
   const server = createServer(async (req,res) => {
     const path = new URL(req.url,'http://127.0.0.1');
     const p = path.pathname;
@@ -36,7 +41,14 @@ for (const width of [390, 1440]) test(`search, confirmation and scoped history a
     if (p === '/library/follow/search') {
       const q = path.searchParams.get('q');
       if (q === 'Outage') return json({},503);
+      if (q === LUKE) return json({results:[{name:LUKE,kind:'artist',links:{discogs:lukeLinks.discogs,apple_music:lukeLinks.apple_music}}, a(LUKE), l(LUKE)],sources:{discogsArtist:'ok'}});
       return json({results:q === 'Unknown' ? [] : [a(q),l(q)],sources:{discogsArtist:'ok',discogsLabel:'ok',appleMusic:'ok'}});
+    }
+    if (p === '/library/follow/enrich' && path.searchParams.get('id') === '1579') {
+      assert.equal(path.searchParams.get('kind'), 'artist');
+      if (++enrichments === 1) await firstEnrichment.promise;
+      if (enrichments === 2) return json({},503);
+      return json({links:{...lukeLinks,apple_music:'https://music.apple.com/de/artist/999'},partial:true});
     }
     if (p === '/library/resolve-link') return json({candidates:[{url:'https://www.discogs.com/label/75',kind:'label',name:NAME}]});
     if (p === '/library/follow' && req.method === 'POST') {
@@ -139,5 +151,41 @@ for (const width of [390, 1440]) test(`search, confirmation and scoped history a
   await expect(panel.getByLabel('Name',{exact:true})).toHaveValue('Try Again');
   assert.equal(artists.some(a => a.name === 'Try Again'), false);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true);
+  for (const [route, field] of [['releases', '#relSearch'], ['library', '#libSearch']]) {
+    await page.locator(`[data-route="${route}"]:visible`).click();
+    const writesBefore = writes.length;
+    const query = page.locator(field);
+    await query.fill(LUKE);
+    await query.press('Enter');
+    const selectLuke = panel.getByRole('button',{name:/Select Luke Slater, .*Discogs · 1579/});
+    if (route === 'releases') {
+      await selectLuke.click();
+      await expect(panel.getByRole('status')).toHaveText('Checking profile links…');
+      await expect(panel.getByRole('button',{name:'Confirm follow'})).toHaveCount(0);
+      await panel.getByRole('button',{name:'Back to results'}).click();
+      const late = page.waitForResponse(r => r.url().includes('/library/follow/enrich?kind=artist&id=1579'));
+      firstEnrichment.resolve();
+      await (await late).finished();
+      await expect(selectLuke).toBeVisible();
+      assert.equal(writes.length,writesBefore);
+    }
+    await selectLuke.click();
+    await expect(panel.getByRole('heading',{name:'Review follow'})).toHaveCount(1);
+    await expect(panel.getByRole('status')).toContainText('Couldn’t check all profile links');
+    for (const [label, provider] of [['Apple Music','apple_music'],['MusicBrainz','musicbrainz'],['Discogs','discogs'],['Bandcamp','bandcamp']]) {
+      const input = panel.getByLabel(`${label} URL`);
+      await expect(input).toHaveValue(route === 'releases' && ['musicbrainz','bandcamp'].includes(provider) ? '' : lukeLinks[provider]);
+      await expect(input).toBeEditable();
+    }
+    assert.equal(writes.length,writesBefore);
+    if (route === 'releases') await panel.getByRole('button',{name:'Back to results'}).click();
+    else {
+      await panel.getByLabel('Apple Music URL').fill('https://music.apple.com/gb/artist/32314650');
+      await panel.getByRole('button',{name:'Confirm follow'}).click();
+      await expect(panel.getByText('Artist followed.')).toBeVisible();
+      assert.deepEqual(writes.at(-1),{kind:'artist',name:LUKE,links:{...lukeLinks,apple_music:'https://music.apple.com/gb/artist/32314650'}});
+      assert.equal(writes.length,writesBefore + 1);
+    }
+  }
   assert.deepEqual(errors,[]);
 });

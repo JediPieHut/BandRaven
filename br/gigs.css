@@ -20,6 +20,7 @@
 .gig-time, .gig-help { color: var(--text-3); font-size: 13px; }
 .gig-actions, .gig-tags { margin-top: var(--s2); }
 .gig-status:empty { display: none; }
+#gig-discovery-note:empty, #gig-discovered-events:empty { display: none; }
 .gig-status, .gig-panel summary { margin: 0 0 var(--s3); }
 .gig-warning { color: var(--warn); }
 .gig-panel, .gig-empty { padding: var(--gig-card-padding); }

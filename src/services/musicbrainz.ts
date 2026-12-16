@@ -60,7 +60,7 @@ export function createMusicBrainzClient({ fetcher, now = Date.now, sleep = ms =>
   let blockedUntil = 0;
 
   function get(path: string, params: Record<string, string>, ttl: number, valid?: (data: ApiRecord) => boolean): Promise<ClientReply> {
-    if (!/^(artist|label|release|recording)(?:\/[a-f0-9-]+)?$/.test(path)) return Promise.reject(new MusicBrainzError(503));
+    if (!/^(?:(?:artist|label|release|recording)(?:\/[a-f0-9-]+)?|url|release-group)$/.test(path)) return Promise.reject(new MusicBrainzError(503));
     const url = new URL(`${ORIGIN}/ws/2/${path}`);
     url.search = new URLSearchParams({ ...params, fmt: "json" }).toString();
     const key = url.href;
@@ -210,7 +210,7 @@ function cutoffAt(date: Date): string {
 function inHistory(value: unknown, cutoff: string): string {
   const date = str(value);
   if (!/^\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?)?$/.test(date)) return "";
-  if (date.length === 10 && new Date(date).toISOString().slice(0, 10) !== date) return "";
+  if (date.length === 10 && (!Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date)) return "";
   const latest = date.length === 4 ? `${date}-12-31` : date.length === 7 ? `${date}-31` : date;
   return latest >= cutoff ? date : "";
 }
@@ -260,36 +260,62 @@ export function createMusicBrainzIntelligence(client: Client, now = () => new Da
       data => idOf(data.id) === mbid && Boolean(text(data.name)));
     const item = identity(kind, data);
     if (item?.mbid !== mbid) throw new MusicBrainzError(503);
-    return { item, stale };
+    return { item, stale, urlRelations: arr(data.relations) };
   }
 
-  async function indexed(type: "release" | "recording", query: string, cutoff: string) {
+  async function discogsProfileIds(kind: IdentityKind, resource: string) {
+    if (canonicalProfile(resource, kind) !== resource || !resource.startsWith(`https://www.discogs.com/${kind}/`)) throw new MusicBrainzError(404);
+    const { data, stale } = await client.get("url", { resource, inc: `${kind}-rels` }, 20 * 60_000,
+      data => data.resource === resource && Array.isArray(data.relations));
+    const ids = [...new Set(arr(data.relations).flatMap(row => {
+      const id = idOf(rec(row[kind]).id);
+      return id && row["target-type"] === kind && row.type === "discogs" && !row.ended ? [id] : [];
+    }))];
+    return { ids, stale };
+  }
+
+  async function soloArtistReleaseGroups(mbid: string) {
+    if (!idOf(mbid)) throw new MusicBrainzError(404);
+    const { data, stale } = await client.get("release-group", { artist: mbid, inc: "artist-credits", limit: String(PAGE_SIZE) },
+      20 * 60_000, data => Array.isArray(data["release-groups"]));
+    return { stale, releases: arr(data["release-groups"]).flatMap(row => {
+      const credits = arr(row["artist-credit"]);
+      if (credits.length !== 1 || idOf(rec(credits[0].artist).id) !== mbid) return [];
+      if (Array.isArray(row["secondary-types"]) && row["secondary-types"].includes("Compilation")) return [];
+      return [{ title: text(row.title), date: text(row["first-release-date"]) }];
+    }) };
+  }
+
+  async function indexed(type: "release" | "recording", query: string, cutoff: string, providerPage?: number) {
     const rows: ApiRecord[] = [];
-    let partial = false;
-    for (let page = 0; page < MAX_PAGES; page++) {
+    let partial = false, hasNext = false;
+    const first = providerPage === undefined ? 0 : providerPage - 1;
+    const end = providerPage === undefined ? MAX_PAGES : first + 1;
+    for (let page = first; page < end; page++) {
       try {
         const offset = page * PAGE_SIZE;
-        const reply = await client.get(type, { query: `${query} AND date:[${cutoff} TO *]`, limit: String(PAGE_SIZE), offset: String(offset) }, 30 * 60_000);
+        const reply = await client.get(type, { query: cutoff ? `${query} AND date:[${cutoff} TO *]` : query,
+          limit: String(PAGE_SIZE), offset: String(offset) }, 30 * 60_000);
         const list = reply.data[`${type}s`];
         if (!Array.isArray(list)) throw new MusicBrainzError(503);
         rows.push(...arr(list));
         partial ||= reply.stale;
-        const more = num(reply.data.count, offset + list.length) > offset + list.length && list.length > 0;
-        if (!more) break;
-        if (page === MAX_PAGES - 1) partial = true;
+        hasNext = num(reply.data.count, offset + list.length) > offset + list.length && list.length > 0;
+        if (!hasNext) break;
+        if (providerPage === undefined && page === end - 1) partial = true;
       } catch (error) {
-        if (page === 0) throw error;
+        if (page === first) throw error;
         partial = true;
         break;
       }
     }
-    return { rows, partial };
+    return { rows, partial, hasNext };
   }
 
-  async function history(kind: IdentityKind, mbid: string) {
+  async function history(kind: IdentityKind, mbid: string, archive?: { all: true; page: number }) {
     const date = now();
     const today = date.toISOString().slice(0, 10);
-    const cutoff = cutoffAt(date);
+    const cutoff = archive ? "" : cutoffAt(date);
     const detail = await client.get(`${kind}/${mbid}`, {
       inc: "aliases+url-rels+artist-rels+label-rels+release-rels+release-group-rels+recording-rels",
     }, 60 * 60_000);
@@ -298,8 +324,8 @@ export function createMusicBrainzIntelligence(client: Client, now = () => new Da
     const aliases = [...new Set(arr(detail.data.aliases).map(alias => text(alias.name)).filter(Boolean))];
     const relationships = relationshipRows(arr(detail.data.relations));
     const [main, tracks] = await Promise.allSettled([
-      indexed("release", `${kind === "artist" ? "arid" : "laid"}:${mbid}`, cutoff),
-      kind === "artist" ? indexed("recording", `arid:${mbid}`, cutoff) : Promise.resolve({ rows: [], partial: false }),
+      indexed("release", `${kind === "artist" ? "arid" : "laid"}:${mbid}`, cutoff, archive?.page),
+      kind === "artist" ? indexed("recording", `arid:${mbid}`, cutoff, archive?.page) : Promise.resolve({ rows: [], partial: false, hasNext: false }),
     ]);
     if (main.status === "rejected" && (kind === "label" || tracks.status === "rejected")) throw new MusicBrainzError(503);
     let partial = detail.stale || main.status === "rejected" || main.value.partial || tracks.status === "rejected" || tracks.value.partial;
@@ -337,7 +363,7 @@ export function createMusicBrainzIntelligence(client: Client, now = () => new Da
       const releaseDate = inHistory(hit.data.date, cutoff);
       const title = text(hit.data.title);
       const artists = artistCredits(hit.data);
-      if (!releaseDate || !title) {
+      if ((!releaseDate && !archive) || !title) {
         if (!hit.data.date || !title) partial = true;
         return [];
       }
@@ -369,10 +395,14 @@ export function createMusicBrainzIntelligence(client: Client, now = () => new Da
       if (relation.kind !== "label" || !relation.mbid || !relation.url || labels.has(relation.mbid)) continue;
       labels.set(relation.mbid, { mbid: relation.mbid, name: relation.name, url: relation.url, releaseCount: 0 });
     }
-    return { ...target, aliases, relationships, releases, labels: [...labels.values()].sort((a, b) => b.releaseCount - a.releaseCount || a.name.localeCompare(b.name)), partial };
+    const hasNext = archive && [main, tracks].some(lane => lane.status === "fulfilled" && lane.value.hasNext);
+    const nextPage = hasNext && archive.page < 40 ? archive.page + 1 : null;
+    partial ||= Boolean(hasNext && !nextPage);
+    return { ...target, aliases, relationships, releases, labels: [...labels.values()].sort((a, b) => b.releaseCount - a.releaseCount || a.name.localeCompare(b.name)), partial,
+      ...(archive ? { nextPage, incomplete: releases.some(row => row.date.length < 10) } : {}) };
   }
 
-  return { search, searchExact, profile, history };
+  return { search, searchExact, profile, history, discogsProfileIds, soloArtistReleaseGroups };
 }
 
 export const musicBrainzIntelligence = createMusicBrainzIntelligence(createMusicBrainzClient());

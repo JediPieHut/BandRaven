@@ -343,7 +343,10 @@ async function follow(tx: PoolClient, c: C, artist: PublicArtist, confirm: LinkE
     const prior = profileIdentity(row,provider);
     return prior && (prior.id === id || prior.url === url);
   });
-  if (found) return c.json({ status: 'duplicate' });
+  if (found) {
+    await tx.query('UPDATE watchlist_artists SET explicit_follow=true WHERE id=$1 AND explicit_follow IS DISTINCT FROM true', [found.id]);
+    return c.json({ status: 'duplicate' });
+  }
   const sameName = rows.filter(row => literalKey(row.name) === literalKey(name));
   const row = sameName[0];
   if (confirm && (!row || row.id !== confirm.id || row.name !== confirm.name)) {
@@ -357,7 +360,7 @@ async function follow(tx: PoolClient, c: C, artist: PublicArtist, confirm: LinkE
   if (row) {
     if (!confirm) return c.json({ status: 'confirmation_required', entry: { id: row.id, name: row.name } });
     await tx.query(`UPDATE watchlist_artists SET match_status='matched', matched_provider=$2, matched_provider_id=$3,
-      matched_name=$4, matched_links=$5, locked_identity=true, match_confidence=100, ambiguous_candidates=NULL WHERE id=$1`,
+      matched_name=$4, matched_links=$5, explicit_follow=true, locked_identity=true, match_confidence=100, ambiguous_candidates=NULL WHERE id=$1`,
       [row.id,provider,id,name,links]);
     return c.json({ status: 'linked' });
   }
@@ -365,8 +368,8 @@ async function follow(tx: PoolClient, c: C, artist: PublicArtist, confirm: LinkE
     return c.json({ error: 'A different library entry already uses this name.' }, 409);
   }
   if (rows.length >= getPlan(c.var.user.subscriptionStatus || 'free').maxArtists) return c.json({ error: 'Your artist library is full.' }, 403);
-  await tx.query(`INSERT INTO watchlist_artists (id,user_id,name,normalized_name,match_status,matched_provider,matched_provider_id,matched_name,matched_links,locked_identity,match_confidence)
-    VALUES ($1,$2,$3,$4,'matched',$5,$6,$3,$7,true,100)`, [randomUUID(),me,name,key,provider,id,links]);
+  await tx.query(`INSERT INTO watchlist_artists (id,user_id,name,normalized_name,match_status,matched_provider,matched_provider_id,matched_name,matched_links,locked_identity,match_confidence,explicit_follow)
+    VALUES ($1,$2,$3,$4,'matched',$5,$6,$3,$7,true,100,true)`, [randomUUID(),me,name,key,provider,id,links]);
   return c.json({ status: 'added' });
 }
 socialRoutes.post(`${api}/follow`, async c => {

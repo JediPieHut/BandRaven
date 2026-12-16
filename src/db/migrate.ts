@@ -148,6 +148,7 @@ export async function migrate() {
       CREATE UNIQUE INDEX IF NOT EXISTS idx_wl_artists_user_name ON watchlist_artists(user_id, normalized_name);
       CREATE INDEX IF NOT EXISTS idx_wl_artists_user ON watchlist_artists(user_id);
       CREATE INDEX IF NOT EXISTS idx_wl_artists_match ON watchlist_artists(user_id, match_status);
+      ALTER TABLE watchlist_artists ADD COLUMN IF NOT EXISTS explicit_follow BOOLEAN;
 
       CREATE TABLE IF NOT EXISTS releases (
         id TEXT PRIMARY KEY,

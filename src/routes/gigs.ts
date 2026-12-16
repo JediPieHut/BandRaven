@@ -6,7 +6,7 @@ import type { HonoVariables } from '../types.js';
 import { sessionMiddleware } from '../middleware/session.js';
 import { directGig, GigInputError, MAX_CALENDAR_BYTES, validGigZone } from '../services/gigCalendar.js';
 import { calendarOptions, configuredGigFeeds } from '../services/gigFeed.js';
-import { addGigFeed, cancelDirectGig, refreshGigBadge, importGigCalendar, listGigs, markGigAlertsSeen,
+import { addGigFeed, cancelDirectGig, refreshGigBadge, importGigCalendar, listDiscoveredGigs, listGigs, markGigAlertsSeen,
   refreshGigFeed, removeGigSource, saveDirectGig, saveGigPreferences } from '../services/gigs.js';
 
 export const gigsRoutes = new Hono<{ Variables: HonoVariables }>();
@@ -49,6 +49,7 @@ const params = zValidator('param', ids, (result,c) => { if (!result.success) ret
 
 // Register specific subpaths first; every data access is scoped to the session.
 gigsRoutes.get('/badge', async c => c.json(await refreshGigBadge(c.var.userId)));
+gigsRoutes.get('/discovery', async c => c.json(await listDiscoveredGigs(c.var.userId)));
 gigsRoutes.get('/', async c => c.json(await listGigs(c.var.userId)));
 gigsRoutes.post('/preferences', validate(preferences, 'Enter a city and up to eight areas.'), async c => {
   await saveGigPreferences(c.var.userId, c.req.valid('json'));

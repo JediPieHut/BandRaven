@@ -255,7 +255,11 @@
       const entity = id ? byId.get(id) : [...byId.values()].find(item => norm(item.name) === norm(name));
       if (!entity) return null;
       return { name: entity.name, releases: releases.filter(r => (kind === 'artist' ? r.artistId : r.labelId) === entity.id)
-        .map(r => ({ title: r.title, artist: r.artistName, label: r.label, date: r.releaseDate, type: r.releaseType })) };
+        .map(r => {
+          const track = r.tracks.find(track => track.previewUrl);
+          return { id: r.id, title: r.title, artist: r.artistName, label: r.label, date: r.releaseDate, type: r.releaseType,
+            coverUrl: r.coverUrl, previewTitle: track?.name, previewUrl: track?.previewUrl };
+        }) };
     },
     getOrganisation: () => ({ items: state.organisation }),
     saveOrganisation({ items, starred, tags }) {

@@ -3,6 +3,7 @@ import { searchAppleArtists, searchDiscogsArtists } from "./artistMatch.js";
 import { arr, rec, str, type ApiRecord } from "../utils/apiRecord.js";
 import { canonicalProfile, type ProfileKind } from "../utils/profileLinks.js";
 import { exactNameKey, musicBrainzIntelligence, type MusicBrainzIdentity } from "./musicbrainz.js";
+import { CatalogueHttpError, discogsCatalogue } from "./catalogueLane.js";
 
 export const FOLLOW_PROVIDERS = ["discogs", "apple_music", "musicbrainz", "bandcamp"] as const;
 export type FollowProvider = typeof FOLLOW_PROVIDERS[number];
@@ -213,7 +214,63 @@ export async function searchFollowCandidates(q: string, searchApple = appleCandi
   } };
 }
 
-type HistoryRow = { title: string; artist: string; label?: string; date: string; url: string; type?: string; upcoming?: boolean };
+type HistoryRow = { title: string; artist: string; label?: string; date: string; url: string; type?: string;
+  upcoming?: boolean; coverUrl?: string; appleMusicUrl?: string; discogs?: { type: "release" | "master"; id: string } };
+
+function artwork(value: unknown, source: typeof HISTORY_SOURCES[number]) {
+  // Discogs pictures, unlike catalogue metadata, are Restricted Data.
+  if (source === "discogs" && process.env.BANDRAVEN_HISTORY_DISCOGS_ARTWORK !== "1") return undefined;
+  const raw = str(value);
+  try {
+    const url = new URL(raw);
+    const allowed = source === "discogs" ? url.hostname === "i.discogs.com" : url.hostname.endsWith(".mzstatic.com");
+    return allowed && url.protocol === "https:" && !url.username && !url.password && !url.port ? url.href : undefined;
+  } catch { return undefined; }
+}
+
+// Match joint billing as a set, never as a substring or an artist-name search hit.
+const creditKey = (name: string) => name.normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase();
+const appleCredits = (name: string) => name.split(/\s+&\s+|,\s+/u).map(creditKey).filter(Boolean);
+const versionKey = (title: string) => creditKey(title.replace(/\s+-\s+(?:Single|EP)$/iu, ""));
+const trackKey = (title: string) => creditKey(title.replace(/\s+\(Original Mix\)$/iu, ""));
+
+export async function discogsHistoryPlayback(type: "release" | "master", id: string) {
+  const notFound = { status: "not_found" } as const;
+  if (!NUMERIC_ID.test(id) || (type !== "release" && type !== "master")) return notFound;
+  try {
+    const edition = await discogsCatalogue(`${type}s/${id}`, data => String(data.id) === id);
+    const artists = arr(edition.artists).map(artist => str(artist.name).replace(/ \(\d+\)$/u, ""));
+    const discogsTracks = arr(edition.tracklist).filter(track => track.type_ === "track").map(track => trackKey(str(track.title))).sort();
+    const trackCount = discogsTracks.length;
+    const title = str(edition.title), year = String(edition.year ?? "");
+    if (!title || !/^[1-9]\d{3}$/.test(year) || !artists.length || artists.some(name => !name) ||
+        !trackCount || trackCount > 100 || discogsTracks.some(name => !name)) return notFound;
+    const expected = artists.map(creditKey).sort();
+    // Keep parenthetical mix/version names and explicitly compare the full credit and track count.
+    const results = await itunes({ term: `${artists.join(" ")} ${title}`.slice(0, 256), country: APPLE_COUNTRY.toUpperCase(),
+      media: "music", entity: "album", limit: "25" }, "search");
+    if (results.length >= 25) return notFound;
+    const matches = new Map<string, ApiRecord>();
+    for (const row of results) {
+      const appleId = String(row.collectionId ?? ""), credits = appleCredits(str(row.artistName)).sort();
+      if (row.wrapperType === "collection" && row.collectionType === "Album" && NUMERIC_ID.test(appleId) &&
+          versionKey(str(row.collectionName)) === versionKey(title) && str(row.releaseDate).slice(0, 4) === year &&
+          row.trackCount === trackCount && credits.length === expected.length && credits.every((value, i) => value === expected[i])) {
+        matches.set(appleId, row);
+      }
+    }
+    if (matches.size !== 1) return notFound;
+    const [appleId, row] = [...matches][0]!;
+    const appleTracks = (await itunes({ id: appleId, country: APPLE_COUNTRY.toUpperCase(), entity: "song", limit: "101" }, "lookup"))
+      .filter(track => track.wrapperType === "track" && track.kind === "song" && String(track.collectionId) === appleId)
+      .map(track => trackKey(str(track.trackName))).sort();
+    if (appleTracks.length !== trackCount || !discogsTracks.every((name, i) => name === appleTracks[i])) return notFound;
+    return { status: "matched", title: str(row.collectionName), artist: str(row.artistName),
+      appleMusicUrl: `https://music.apple.com/${APPLE_COUNTRY}/album/${appleId}` } as const;
+  } catch (error) {
+    return error instanceof CatalogueHttpError && error.status === 404 ? notFound : { status: "unavailable" } as const;
+  }
+}
 
 // Release dates can have day, month or year precision. Compare the whole reported
 // range to the past year, but never invent a day for display or treat it as exact.
@@ -235,6 +292,7 @@ function pastYear(now: Date) {
 
 export async function historyPage(input: {
   kind: ProfileKind; name: string; links: Partial<Record<FollowProvider, string>>; source: typeof HISTORY_SOURCES[number]; page: number;
+  range?: "year" | "all";
 }, now = new Date()) {
   const { kind, name, links, source, page } = input;
   const window = pastYear(now);
@@ -256,7 +314,9 @@ export async function historyPage(input: {
         const rawDate = str(r.released).replace(/-00(?:-00)?$/, "");
         return [{ title, artist: str(r.artist) || (kind === "artist" ? name : ""),
           label: kind === "label" ? name : str(r.label), date: dateRange(rawDate) ? rawDate : year,
-          url: `https://www.discogs.com/${entity}/${id}`, type: Array.isArray(r.format) ? r.format.map(v => str(v)).join(", ") : str(r.format) }];
+          url: `https://www.discogs.com/${entity}/${id}`, discogs: { type: entity, id },
+          coverUrl: artwork(r.thumb || r.cover_image, "discogs"),
+          type: Array.isArray(r.format) ? r.format.map(v => str(v)).join(", ") : str(r.format) }];
       });
     } else {
       const storefront = identity.storefront && STOREFRONT.test(identity.storefront) ? identity.storefront : APPLE_COUNTRY;
@@ -267,25 +327,35 @@ export async function historyPage(input: {
       if (data) {
         hasNext = data.hasNext;
         rows = data.releases.map(r => ({ title: r.title, artist: r.artistName, label: r.label || undefined,
-          date: r.releaseDate, url: r.deepLinks.apple_music || "", type: r.releaseType }));
+          date: r.releaseDate, url: r.deepLinks.apple_music || "", appleMusicUrl: str(r.amEmbedUrl),
+          coverUrl: artwork(r.coverUrl, "apple_music"), type: r.releaseType }));
       } else {
-        // Public storefront fallback. Never change feeds halfway through pagination.
+        // The public lookup is one capped batch, not a continuation of the licensed feed.
         if (page !== 1) return { ...empty, status: "unavailable" };
         const data = await itunes({ id: identity.id, country: storefront.toUpperCase(), entity: "album", limit: "200" }, "lookup");
-        if (!data.some(r => String(r.artistId) === identity.id && r.wrapperType === "artist")) return { ...empty, status: "unavailable" };
-        hasNext = false;
+        const profile = data.find(r => String(r.artistId) === identity.id && r.wrapperType === "artist");
+        if (!profile) return { ...empty, status: "unavailable" };
+        const profileName = creditKey(str(profile.artistName));
         truncated = data.length >= 200;
-        rows = data.flatMap(r => r.wrapperType === "collection" && String(r.artistId) === identity.id && str(r.collectionName) ? [{
-          title: str(r.collectionName), artist: str(r.artistName, name), date: str(r.releaseDate).slice(0, 10), url: str(r.collectionViewUrl),
-        }] : []);
+        rows = data.flatMap(r => {
+          const credits = appleCredits(str(r.artistName)), albumId = String(r.collectionId ?? "");
+          if (r.wrapperType !== "collection" || !str(r.collectionName) || !(String(r.artistId) === identity.id ||
+              (profileName && credits.length > 1 && credits.includes(profileName)))) return [];
+          const appleMusicUrl = NUMERIC_ID.test(albumId) ? `https://music.apple.com/${storefront}/album/${albumId}` : undefined;
+          // Public iTunes artwork is promotional content with separate badge terms.
+          // The official embed can display it under its own controls.
+          return [{ title: str(r.collectionName), artist: str(r.artistName, name), date: str(r.releaseDate).slice(0, 10),
+            url: appleMusicUrl || "", appleMusicUrl }];
+        });
+        hasNext = false;
       }
     }
     let missingDates = false;
     const releases = rows.filter(r => {
       const range = dateRange(r.date);
-      if (!range) { missingDates = true; return false; }
+      if (!range) { missingDates = true; r.date = ""; return input.range === "all"; }
       if (range[0] > window.until) r.upcoming = true;
-      return range[1] >= window.since;
+      return input.range === "all" || range[1] >= window.since;
     }).sort((a, b) => b.date.localeCompare(a.date));
     const nextPage = hasNext && page < HISTORY_MAX_PAGE ? page + 1 : null;
     const partial = truncated || (hasNext && !nextPage);

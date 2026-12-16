@@ -77,6 +77,7 @@ export const watchlistArtists = pgTable("watchlist_artists", {
   matchConfidence: integer("match_confidence"),
   ambiguousCandidates: jsonb("ambiguous_candidates").$type<unknown[]>(),
   lockedIdentity: boolean("locked_identity").notNull().default(false),
+  explicitFollow: boolean("explicit_follow"),
   libraryGenre: text("library_genre"),
   discogsId: integer("discogs_id"),
   lastChecked: timestamp("last_checked"),

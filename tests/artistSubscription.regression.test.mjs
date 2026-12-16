@@ -57,6 +57,13 @@ test('add artist accepts literal comma and Unicode names, returns saved IDs on r
         return selection(stored.filter(row => params.includes(row.normalizedName)));
       },
     }),
+    update: () => ({ set(fields) { return { where(condition) {
+      const { params } = dialect.sqlToQuery(condition);
+      assert.deepEqual(fields, { explicitFollow: true });
+      const row = stored.find(r => params.includes(r.id) && params.includes(r.userId));
+      assert.ok(row, 'repeat follows target the existing artist in this account');
+      Object.assign(row, fields);
+    } }; } }),
     insert: () => ({ values(row) {
       stored.push(row);
       return { returning: async () => [row] };

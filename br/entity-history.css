@@ -54,6 +54,34 @@
 .follow-form button { justify-self: start; }
 .follow-form [role="alert"]:empty { display: none; }
 .entity-history h1 { overflow-wrap: anywhere; }
+.entity-history .history-filters { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); }
+.entity-history .history-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--s2);
+  margin-block: var(--s2) var(--s3);
+}
+.entity-history .history-card {
+  display: grid;
+  grid-template-columns: clamp(4rem, 24%, 6rem) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  padding: var(--s2);
+}
+.entity-history .history-art {
+  position: relative;
+  aspect-ratio: 1;
+  background: var(--surface-3);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+.entity-history .history-art > :is(img, svg) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.entity-history .history-card-body p { margin-block: var(--s1); color: var(--text-3); }
+.entity-history .history-card-actions { display: flex; flex-wrap: wrap; gap: var(--s1); margin-block: var(--s1); }
+.entity-history .history-card-actions .btn { min-height: 44px; white-space: normal; }
 @media (max-width: 480px) {
-  .history-filters { grid-template-columns: minmax(0, 1fr); }
+  .entity-history .history-filters { grid-template-columns: minmax(0, 1fr); }
 }

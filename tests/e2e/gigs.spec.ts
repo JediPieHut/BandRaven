@@ -1,5 +1,46 @@
 import { test, expect } from '@playwright/test';
 
+test('a saved copy keeps its controls and remains available while discovery fails', async ({browser, baseURL}) => {
+  test.skip(process.env.BANDRAVEN_TEST_GIG_ACCOUNTS !== '1', 'Run with the disposable Gigs HTTP fixture.');
+  const context = await browser.newContext({ baseURL, serviceWorkers:'block', viewport:{width:390,height:844} });
+  let releaseDiscovery!: () => void;
+  const blocked = new Promise<void>(resolve => { releaseDiscovery = resolve; });
+  let id: string | undefined;
+  try {
+    await context.route('**/*', route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+    await context.addCookies([{ name:'bg_session',value:'fixture-a',url:baseURL! }]);
+    const date = new Date(Date.now() + 14*864e5).toISOString().slice(0,10);
+    const saved = await context.request.post('/gigs/events', {data:{title:'Provider lineup fixture',artist:'Confirmed Act',
+      city:'Berlin',venue:'Lineup room',start:`${date}T20:00`,zone:'Europe/Berlin',url:'https://festivalbeats.de/festival/provider-lineup-fixture?ref=fixture'}});
+    expect(saved.ok()).toBe(true);
+    id = (await saved.json()).id;
+    const page = await context.newPage();
+    await page.goto('/app.html#gigs');
+    const fromLibrary = page.getByRole('region',{name:'From your library'});
+    const inSaved = page.getByRole('region',{name:'Saved gigs'}).getByRole('article').filter({hasText:'Provider lineup fixture'});
+    await expect(fromLibrary.getByText('These matches are already in your saved gigs.')).toBeVisible();
+    await expect(fromLibrary.getByRole('article')).toHaveCount(0);
+    await expect(inSaved.getByRole('button',{name:'Edit',exact:true})).toBeVisible();
+    await context.route('**/gigs/discovery', async route => {
+      await blocked;
+      await route.fulfill({ status:503, json:{error:'Fixture outage'} });
+    });
+    await page.reload();
+    await expect(fromLibrary.getByText('Checking Festivalbeats…')).toBeVisible();
+    await inSaved.getByRole('button',{name:'Edit',exact:true}).click();
+    const title = page.getByLabel('Event title');
+    await title.fill('Unsaved draft');
+    releaseDiscovery();
+    await expect(fromLibrary.getByText('Festivalbeats could not be checked.',{exact:false})).toBeVisible();
+    await expect(title).toHaveValue('Unsaved draft');
+    await expect(inSaved).toBeVisible();
+  } finally {
+    releaseDiscovery();
+    if (id) await context.request.delete(`/gigs/events/${id}`);
+    await context.close();
+  }
+});
+
 for (const width of [390, 1440]) {
   test(`Gigs demo saves area preferences and clears unseen alerts at ${width}px`, async ({browser, baseURL}, info) => {
     const context = await browser.newContext({ baseURL, serviceWorkers:'block', viewport:{width,height:844}, reducedMotion:'reduce' });
@@ -59,7 +100,15 @@ for (const width of [390, 1440]) {
       await context.addCookies([{ name:'bg_session',value:'fixture-a',url:baseURL! }]);
       const nav = page.locator(`${width < 880 ? '#tabbar' : '#railNav'} [data-route=gigs]`);
       await page.goto('/app.html');
+      const discovery = page.waitForResponse(r => new URL(r.url()).pathname === '/gigs/discovery');
       await nav.click();
+      expect((await discovery).ok()).toBe(true);
+      const found = page.getByRole('region', {name:'From your library'});
+      const listing = found.getByRole('article').filter({hasText:'Provider lineup fixture'});
+      await expect(listing).toHaveCount(1);
+      await expect(listing.getByText('Possible artist match')).toBeVisible();
+      await expect(listing.getByRole('link', {name:'Event site ↗'})).toHaveAttribute('href','https://festivalbeats.de/festival/provider-lineup-fixture');
+      await expect(page.locator('#gig-manual-panel')).not.toHaveAttribute('open');
       await page.getByText('Import an iCalendar file', {exact:true}).click();
       const title = `Browser fixture ${width}`;
       await page.getByLabel('Calendar name').fill(title);

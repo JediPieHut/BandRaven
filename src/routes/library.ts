@@ -20,7 +20,8 @@ import { matchArtist } from "../services/artistMatch.js";
 import { type ApiRecord, str, rec } from "../utils/apiRecord.js";
 import { canonicalProfile } from "../utils/profileLinks.js";
 import { checkRate } from "../utils/rateLimit.js";
-import { followIdentity, FOLLOW_PROVIDERS, HISTORY_SOURCES, HISTORY_MAX_PAGE, historyPage, searchExactFollowCandidates, searchFollowCandidates, type FollowProvider } from "../services/entityHistory.js";
+import { enrichDiscogsFollow } from "../services/followEnrichment.js";
+import { followIdentity, FOLLOW_PROVIDERS, HISTORY_SOURCES, HISTORY_MAX_PAGE, historyPage, discogsHistoryPlayback, searchExactFollowCandidates, searchFollowCandidates, type FollowProvider } from "../services/entityHistory.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
 
@@ -229,14 +230,34 @@ library.get("/library/follow/search", zValidator("query", z.object({ q: entityNa
   return c.json(kind ? await searchExactFollowCandidates(kind, q) : await searchFollowCandidates(q));
 });
 
+library.get("/library/follow/enrich", zValidator("query", z.object({ kind: entityKind, id: z.string().regex(/^[1-9][0-9]{0,14}$/) }).strict()), async c => {
+  if (!checkRate(`follow-enrich:${c.var.userId}`, 20, 60_000)) {
+    c.header("Retry-After", "60");
+    return c.json({ error: "Too many profile lookups. Try again in a minute." }, 429);
+  }
+  const { kind, id } = c.req.valid("query");
+  c.header("Cache-Control", "no-store");
+  return c.json(await enrichDiscogsFollow(kind, id));
+});
+
 library.get("/library/history", zValidator("query", z.object({
   kind: entityKind, name: entityName, source: z.enum(HISTORY_SOURCES), link: z.string().max(2048),
   page: z.coerce.number().int().min(1).max(HISTORY_MAX_PAGE).default(1),
+  range: z.enum(["year", "all"]).default("year"),
 })), async c => {
   if (!checkRate(`entity-history:${c.var.userId}`, 60, 60_000)) return c.json({ error: "Too many requests. Try again in a minute." }, 429);
-  const { kind, name, source, link, page } = c.req.valid("query");
+  const { kind, name, source, link, page, range } = c.req.valid("query");
   c.header("Cache-Control", "no-store");
-  return c.json(await historyPage({ kind, name, source, page, links: { [source]: link } }));
+  return c.json(await historyPage({ kind, name, source, page, range, links: { [source]: link } }));
+});
+
+library.get("/library/history/playback", zValidator("query", z.object({
+  type: z.enum(["master", "release"]), id: z.string().regex(/^[1-9][0-9]{0,14}$/),
+})), async c => {
+  if (!checkRate(`entity-history-playback:${c.var.userId}`, 8, 60_000)) return c.json({ error: "Too many requests. Try again in a minute." }, 429);
+  const { type, id } = c.req.valid("query");
+  c.header("Cache-Control", "no-store");
+  return c.json(await discogsHistoryPlayback(type, id));
 });
 
 library.post("/library/follow", bodyLimit({ maxSize: 12288 }), zValidator("json", z.object({
@@ -286,11 +307,14 @@ library.post("/library/follow", bodyLimit({ maxSize: 12288 }), zValidator("json"
         if ([...prior].some(saved => saved !== id)) return c.json({ error: "A different profile is already saved. Edit links in Library to replace it." }, 409);
         if (!merged[p]) merged[p] = links[p];
       }
-      if (JSON.stringify(merged) === JSON.stringify(existing.matchedLinks || {})) return c.json({ status: "duplicate", kind, name: existing.name, id: existing.id });
+      if (JSON.stringify(merged) === JSON.stringify(existing.matchedLinks || {})) {
+        if (kind === "artist") await markExplicitArtistFollow(tx, userId, existing.id);
+        return c.json({ status: "duplicate", kind, name: existing.name, id: existing.id });
+      }
       if (links.bandcampManual) merged.bandcampManual = links.bandcampManual;
       const fields = { matchedLinks: merged, matchStatus: "matched", matchedName: existing.matchedName || existing.name,
         matchedProvider: existing.matchedProvider || provider, matchedProviderId: existing.matchedProvider ? existing.matchedProviderId : providerId };
-      if (kind === "artist") await tx.update(watchlistArtists).set({ ...fields, lockedIdentity: true, matchConfidence: 100, ambiguousCandidates: null })
+      if (kind === "artist") await tx.update(watchlistArtists).set({ ...fields, explicitFollow: true, lockedIdentity: true, matchConfidence: 100, ambiguousCandidates: null })
         .where(and(eq(watchlistArtists.id, existing.id), eq(watchlistArtists.userId, userId)));
       else await tx.update(libraryLabels).set(fields).where(ownedLabel(userId, existing.id));
       return c.json({ status: "linked", kind, name: existing.name, id: existing.id });
@@ -304,7 +328,7 @@ library.post("/library/follow", bodyLimit({ maxSize: 12288 }), zValidator("json"
     const fields = { id, userId, name, normalizedName: normalizedNameKey, matchStatus: provider ? "matched" : "unmatched",
       matchedName: provider ? name : null, matchedProvider: provider, matchedProviderId: providerId,
       matchedLinks: provider ? links : null };
-    if (kind === "artist") await tx.insert(watchlistArtists).values({ ...fields, lockedIdentity: !!provider, matchConfidence: provider ? 100 : null });
+    if (kind === "artist") await tx.insert(watchlistArtists).values({ ...fields, explicitFollow: true, lockedIdentity: !!provider, matchConfidence: provider ? 100 : null });
     else await tx.insert(libraryLabels).values(fields);
     return c.json({ status: "added", kind, name, id });
   });
@@ -355,7 +379,10 @@ library.post("/library/import-link", async (c) => {
     if (found) {
       const { row, saved, identities } = found;
       if (identities.some(identity => identity !== profile)) return c.json({ error: "A different profile is already saved for this provider" }, 409);
-      if (saved.length) return c.json({ status: "duplicate", name: row.name, kind, id: row.id });
+      if (saved.length) {
+        if (kind === "artist") await markExplicitArtistFollow(tx, userId, row.id);
+        return c.json({ status: "duplicate", name: row.name, kind, id: row.id });
+      }
 
       const fields = {
         matchedLinks: { ...row.matchedLinks, [provider]: profile },
@@ -365,7 +392,7 @@ library.post("/library/import-link", async (c) => {
         matchedName: row.matchedName || row.name,
       };
       if (kind === "artist") {
-        await tx.update(watchlistArtists).set({ ...fields, lockedIdentity: true, matchConfidence: 100, ambiguousCandidates: null })
+        await tx.update(watchlistArtists).set({ ...fields, explicitFollow: true, lockedIdentity: true, matchConfidence: 100, ambiguousCandidates: null })
           .where(and(eq(watchlistArtists.id, row.id), eq(watchlistArtists.userId, userId)));
       } else {
         if (provider === "bandcamp") fields.matchedLinks.bandcampManual = "true";
@@ -390,7 +417,7 @@ library.post("/library/import-link", async (c) => {
     };
     if (kind === "label" && provider === "bandcamp") fields.matchedLinks.bandcampManual = "true";
     const [created] = kind === "artist"
-      ? await tx.insert(watchlistArtists).values({ ...fields, lockedIdentity: true, matchConfidence: 100 })
+      ? await tx.insert(watchlistArtists).values({ ...fields, explicitFollow: true, lockedIdentity: true, matchConfidence: 100 })
         .onConflictDoNothing({ target: [watchlistArtists.userId, watchlistArtists.normalizedName] }).returning({ id: watchlistArtists.id })
       : await tx.insert(libraryLabels).values(fields)
         .onConflictDoNothing({ target: [libraryLabels.userId, libraryLabels.normalizedName] }).returning({ id: libraryLabels.id });
@@ -398,6 +425,12 @@ library.post("/library/import-link", async (c) => {
     return c.json({ status: "added", name, kind, id });
   });
 });
+
+async function markExplicitArtistFollow(tx: Pick<typeof db, "update">, userId: string, id: string) {
+  await tx.update(watchlistArtists).set({ explicitFollow: true }).where(and(
+    eq(watchlistArtists.id, id), eq(watchlistArtists.userId, userId), sql`${watchlistArtists.explicitFollow} IS DISTINCT FROM true`,
+  ));
+}
 
 library.post("/library/artists/ingest", zValidator("json", ingestSchema), async (c) => {
   const userId = c.var.userId;
@@ -408,6 +441,7 @@ library.post("/library/artists/ingest", zValidator("json", ingestSchema), async 
 
   const result = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`artists:${userId}`}))`);
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`bandcamp-email:${userId}`}))`);
     const currentRes = await tx.select({ count: sql<number>`count(*)`.as("count") })
       .from(watchlistArtists)
       .where(eq(watchlistArtists.userId, userId));
@@ -429,6 +463,7 @@ library.post("/library/artists/ingest", zValidator("json", ingestSchema), async 
       const existing = candidates.find(row => row.normalizedName === normalized || artistStorageKey(row.name) === normalized);
 
       if (existing) {
+        await markExplicitArtistFollow(tx, userId, existing.id);
         results.push({ name, status: "existing", id: existing.id });
         continue;
       }
@@ -445,6 +480,7 @@ library.post("/library/artists/ingest", zValidator("json", ingestSchema), async 
         userId,
         name,
         normalizedName: normalized,
+        explicitFollow: true,
       });
       results.push({ name, status: "created", id });
       added++;

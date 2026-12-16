@@ -112,7 +112,8 @@ for (const width of [390, 1440]) test(`label card expands, checks and saves URLs
   await row.locator('.lib-disc-btn').click();
   await expect(page).toHaveURL(/#history\?/);
   await expect(page.getByRole('heading', { name: 'Test Press', exact: true })).toBeVisible();
+  await expect(page.locator('[data-history-range]')).toHaveValue('year');
   for (const provider of ['Discogs', 'MusicBrainz']) {
-    await expect(page.getByLabel(`${provider} releases`).getByText('No dated releases found in the past year.')).toBeVisible();
+    await expect(page.getByLabel(`${provider} releases`).getByText('No releases found for these dates.')).toBeVisible();
   }
 });

@@ -123,7 +123,7 @@
       <p class="muted">${detail(gig)}</p>
       <p class="gig-time"><time datetime="${esc(gig.allDay ? gig.date : gig.start)}">${esc(displayDate(gig,{month:'short',day:'numeric',year:'numeric'}))} · ${esc(gigTime(gig))}</time></p>
       <div class="gig-tags">${gig.followed ? '<span class="chip">Followed artist</span>' : gig.artistMatch === 'possible' ? '<span class="chip">Possible artist match</span>' : gig.artistMatch === 'ambiguous' ? '<span class="chip">Ambiguous artist match</span>' : ''}${gig.inArea ? '<span class="chip ok">In your area</span>' : ''}
-      <span class="chip">${esc(demo ? 'Sample calendar' : source?.details?.name || 'Manual entry')}</span></div>
+      <span class="chip">${esc(demo ? 'Sample calendar' : gig.mode === 'discovery' ? 'Festivalbeats' : source?.details?.name || 'Manual entry')}</span></div>
       ${link || gig.mode === 'manual' ? `<div class="gig-actions">${link ? `<a class="btn btn-ghost btn-sm" href="${link}" target="_blank" rel="noopener noreferrer">Event site ↗</a>` : ''}
         ${gig.mode === 'manual' ? `<button type="button" class="btn btn-ghost btn-sm" data-edit="${esc(gig.id)}">Edit</button>
           <button type="button" class="btn btn-ghost btn-sm" data-cancel="${esc(gig.id)}">Cancel gig</button>` : ''}</div>` : ''}</div></article>`;
@@ -192,29 +192,63 @@
   }
   function render() {
     return `<div class="wrap" id="gigs"><header class="page-head"><div><div class="eyebrow">Live music</div><h1>Upcoming <i>gigs</i></h1>
-      <p>Keep track of shows and get area alerts for gigs with a matching artist profile.</p>
+      <p>${demo ? 'Keep track of shows and get area alerts for gigs with a matching artist profile.' : 'Find festival listings for artists you follow. Keep your own gigs and calendars here too.'}</p>
       <div class="gig-actions"><button type="button" class="btn btn-ghost btn-sm" data-jump="alerts">Go to area alerts</button>
       ${demo ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-jump="manual">Add a gig</button><button type="button" class="btn btn-ghost btn-sm" data-jump="calendars">Manage calendars</button>'}</div></div></header>
       <p class="gig-status" role="status" aria-live="polite"></p><div id="gig-body"><p class="muted">Loading gigs…</p></div></div>`;
   }
+  function sameDiscoveredGig(discovered, saved) {
+    try {
+      const link = new URL(saved.url);
+      if (link.origin === 'https://festivalbeats.de' && !link.username && !link.password &&
+          link.origin + link.pathname.replace(/\/$/, '') === discovered.url) return true;
+    } catch { /* A saved gig does not have to have a link. */ }
+    const credit = name => String(name || '').normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+    return !!(discovered.venue && discovered.city && discovered.date === saved.date &&
+      ['title','venue','city'].every(key => norm(discovered[key]) === norm(saved[key])) &&
+      discovered.artists.some(name => saved.artists.some(other => credit(name) === credit(other))));
+  }
   function init(node) {
     const body = node.querySelector('#gig-body'), status = node.querySelector('.gig-status');
     const user = account();
-    let data, filter = 'all', saving = false, edit = null;
+    let data, discovery, discoveryVersion = 0, filter = 'all', saving = false, edit = null;
     const message = (text, error = false) => { status.textContent = text; status.classList.toggle('gig-warning', error); };
     function drawEvents() {
       const items = data.events.filter(g => filter === 'all' || (filter === 'followed' ? g.followed : g.inArea));
       body.querySelector('#gig-events').innerHTML = items.length ? items.map(g => eventCard(g, data.sources.find(s => s.id === g.sourceId))).join('') :
-        `<p class="card gig-empty">${filter !== 'all' ? 'No upcoming gigs match this filter.' : 'No upcoming gigs yet. Add a gig or import a calendar to get started.'}</p>`;
+        `<p class="card gig-empty">${filter !== 'all' ? 'No saved gigs match this filter.' : demo ? 'No upcoming gigs yet.' : 'No saved gigs yet.'}</p>`;
+    }
+    function drawDiscovery() {
+      const list = body.querySelector('#gig-discovered-events'), note = body.querySelector('#gig-discovery-note');
+      if (!list || !note) return;
+      const state = discovery?.status;
+      const events = discovery?.events ?? [];
+      const visible = events.filter(gig => !data.events.some(saved => sameDiscoveredGig(gig, saved)));
+      const messages = {
+        'no-follows':'Follow artists in Library to see possible matches here.',
+        unavailable:discovery?.stale && events.length ? 'Festivalbeats is unavailable. Showing matches from the last check.' : 'Festivalbeats could not be checked. Your saved gigs are still available below.',
+        partial:'Festivalbeats returned only part of its listings. Some matches may be missing.',
+        ready:!events.length ? 'No matches in the Festivalbeats listings checked.' : '',
+      };
+      note.textContent = messages[state] ?? 'Checking Festivalbeats…';
+      note.classList.toggle('gig-warning', state === 'unavailable' || state === 'partial');
+      list.innerHTML = visible.map(gig => eventCard(gig)).join('') ||
+        (events.length ? '<p class="gig-help">These matches are already in your saved gigs.</p>' : '');
     }
     function draw() {
       if (!node.isConnected || user !== account()) return;
       const notifications = !demo && window.Notification && 'requestPermission' in Notification;
-      body.innerHTML = `<div class="gig-layout"><section aria-labelledby="gig-events-heading" class="gig-column">
-        <div class="gig-section-head"><h2 id="gig-events-heading">Upcoming shows</h2><label>Show <select class="input" id="gig-filter">
+      body.innerHTML = `<div class="gig-layout"><div class="gig-column">
+        ${demo ? '' : `<section class="gig-column" aria-labelledby="gig-discovery-heading">
+          <h2 id="gig-discovery-heading">From your library</h2>
+          <p class="gig-help">Festival listings from <a href="https://festivalbeats.de/en" target="_blank" rel="noopener noreferrer">Festivalbeats</a>. Coverage is limited. Matches are based on lineup names and don’t trigger alerts.</p>
+          <p id="gig-discovery-note" class="gig-help" role="status" aria-live="polite"></p>
+          <div class="gig-list" id="gig-discovered-events"></div></section>`}
+        <section aria-labelledby="gig-events-heading" class="gig-column">
+        <div class="gig-section-head"><h2 id="gig-events-heading">${demo ? 'Upcoming shows' : 'Saved gigs'}</h2><label>Show <select class="input" id="gig-filter">
         <option value="all">All gigs</option><option value="followed">Followed artists</option><option value="area">In your area</option></select></label></div>
         <div class="gig-list" id="gig-events"></div>${data.moreEvents ? '<p class="gig-help">Showing the first 250 upcoming gigs.</p>' : ''}
-        ${demo ? '' : `<details class="card gig-panel" id="gig-manual-panel" ${edit ? 'open' : ''}><summary>${edit ? 'Edit gig' : 'Add a gig'}</summary>${manualForm(edit)}</details>`}</section>
+        ${demo ? '' : `<details class="card gig-panel" id="gig-manual-panel" ${edit ? 'open' : ''}><summary>${edit ? 'Edit gig' : 'Add a gig'}</summary>${manualForm(edit)}</details>`}</section></div>
         <aside class="gig-column" aria-label="Gig settings">
           <section class="card gig-panel" aria-labelledby="gig-alerts-heading"><h2 id="gig-alerts-heading">Area alerts ${data.unseen ? `<span class="chip ok">${esc(data.unseen)} unread</span>` : ''}</h2>
           ${prefsForm(data.preferences)}
@@ -226,6 +260,7 @@
         </aside></div>`;
       body.querySelector('#gig-filter').value = filter;
       drawEvents();
+      drawDiscovery();
     }
     async function reload() {
       const version = ++badgeVersion;
@@ -302,6 +337,14 @@
     });
     function load() {
       message('');
+      if (!demo) {
+        const request = ++discoveryVersion;
+        api('/discovery').catch(() => ({ status:'unavailable', events:[] })).then(result => {
+          if (request !== discoveryVersion || !node.isConnected || user !== account()) return;
+          discovery = result;
+          drawDiscovery();
+        });
+      }
       reload().catch(error => {
         message(error.message || 'Gigs could not load.',true);
         body.innerHTML = '<button type="button" class="btn btn-ghost" data-retry-gigs>Try again</button>';

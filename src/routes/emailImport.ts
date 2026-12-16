@@ -263,6 +263,7 @@ emailImportRoutes.post("/me/email-import/bandcamp/sync", zValidator("json", sync
           name: item.artistName,
           normalizedName: artistNorm,
           // A receipt links to a purchase, not necessarily the artist's store.
+          explicitFollow: false,
           matchedProvider: null,
           matchedLinks: null,
         });

@@ -25,7 +25,7 @@ async function readCatalogue(path, params, key, optional = false, timeout = 2100
   if (!res.ok) throw new Error("Catalogue request failed");
   if (optional && !res.headers.get("content-type")?.includes("application/json")) return null;
   const data = await res.json();
-  if (!Array.isArray(data?.[key])) throw new Error("Invalid catalogue response");
+  if (key && !Array.isArray(data?.[key])) throw new Error("Invalid catalogue response");
   return data;
 }
 window.API = {
@@ -108,12 +108,22 @@ window.API = {
   searchDiscoveryCandidates: function(q) {
     return readCatalogue("/intelligence/search", { q, profiles: '1' }, "results", true);
   },
+  enrichDiscogsFollow: async function(kind, id) {
+    const res = await fetch('/library/follow/enrich?' + new URLSearchParams({ kind, id }), {
+      credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(24000),
+    });
+    if (!res.ok) throw new Error('Profile lookup failed');
+    return res.json();
+  },
   followEntity: function(body) { return postLibraryLink("/library/follow", body); },
   getEntityHistory: function(kind, name, source, link, page) {
-    return readCatalogue("/library/history", { kind, name, source, link, page }, "releases");
+    return readCatalogue("/library/history", { kind, name, source, link, page, range: 'all' }, "releases");
   },
-  getDiscoveryHistory: function(kind, mbid) {
-    return readCatalogue("/intelligence/history", { kind, mbid }, "releases", true);
+  getHistoryPlayback: function(type, id) {
+    return readCatalogue("/library/history/playback", { type, id }, null);
+  },
+  getDiscoveryHistory: function(kind, mbid, range, page) {
+    return readCatalogue("/intelligence/history", { kind, mbid, range, page }, "releases", true);
   },
   ingestArtists: function(names) {
     return fetch("/library/artists/ingest", {

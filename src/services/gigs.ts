@@ -6,6 +6,7 @@ import type { CalendarEvent, Gig } from './gigCalendar.js';
 import { configuredGigFeeds, fetchGigFeed } from './gigFeed.js';
 import type { ConfiguredGigFeed } from './gigFeed.js';
 import { creditProfile, savedCreditId } from './creditIdentity.js';
+import { discoverGigs } from './gigDiscovery.js';
 
 export type GigPreferences = { enabled: boolean; city: string; areas: string[] };
 type SourceDetails = { kind: 'artist' | 'label' | 'venue'; name: string; artist: string; city: string; area: string; zone: string };
@@ -148,6 +149,22 @@ export async function refreshGigBadge(user: string) {
   const { rowCount } = await pool.query('SELECT 1 FROM gig_sources WHERE user_id=$1 LIMIT 1', [user]);
   if (rowCount) await transaction(user, async client => reconcile(client,user,await snapshot(client,user)));
   return gigBadge(user);
+}
+
+export async function listDiscoveredGigs(user: string) {
+  // sync_enabled is not follow intent: legacy explicit follows and receipt rows
+  // both defaulted to true. For legacy unlocked rows with receipt evidence, only
+  // a subsequent explicit follow or confirmed identity can settle that intent.
+  const { rows } = await pool.query<{ name: string; matchedName: string | null }>(`SELECT name,
+    CASE WHEN locked_identity AND match_status='matched' THEN matched_name END AS "matchedName"
+    FROM watchlist_artists artist WHERE user_id=$1 AND (
+      (locked_identity AND match_status='matched') OR explicit_follow IS TRUE OR
+      (explicit_follow IS NULL AND NOT EXISTS (
+        SELECT 1 FROM bandcamp_email_imports receipt WHERE receipt.user_id=artist.user_id
+          AND receipt.normalized_artist_name=artist.normalized_name AND receipt.imported_at>=artist.created_at
+      ))
+    )`, [user]);
+  return discoverGigs(rows);
 }
 
 export async function listGigs(user: string) {

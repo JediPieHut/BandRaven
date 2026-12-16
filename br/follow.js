@@ -146,6 +146,7 @@
           <label>Name<input class="input" name="name" required maxlength="256" value="${esc(item.name)}"></label>
           ${kind ? `<p>${kind === 'artist' ? 'Artist' : 'Label'}</p>` : `<label>Type<select class="input" name="kind" required><option value="">Choose a type</option><option value="artist">Artist</option><option value="label">Label</option></select></label>`}
           ${options.filter(provider => !item.fixedProfile || item.links[provider]).map(provider => `<label>${providers[provider]} URL<input class="input" type="url" name="${provider}" maxlength="2048" value="${esc(item.links?.[provider] || '')}" autocomplete="off" spellcheck="false"${item.fixedProfile ? ' readonly' : ''}></label>`).join('')}
+          ${item.partial ? '<p role="status">Couldn’t check all profile links. You can add any that are missing.</p>' : ''}
           <p role="alert"></p><button class="btn btn-sm btn-primary" type="submit">Confirm follow</button>
         </form>`);
       panel.querySelector('[data-return]').onclick = returnTo;
@@ -200,6 +201,30 @@
           if (form.isConnected && !panel.contains(document.activeElement)) submit.focus();
         }
       };
+    }
+    async function select(item, returnTo) {
+      const { kind } = item;
+      const id = kinds.includes(kind) && profileId(kind, 'discogs', item.links?.discogs);
+      if (!id) { review(item, returnTo); return; }
+      const current = ++revision, account = BR.state.user?.id;
+      const active = () => current === revision && panel.isConnected && BR.state.user?.id === account;
+      const back = () => { revision++; returnTo(); };
+      const discogs = `https://www.discogs.com/${kind}/${id}`;
+      const links = { ...cleanLinks(kind, item.links), discogs };
+      let partial = false;
+      show('<div class="follow-head"><p role="status">Checking profile links…</p><button type="button" class="btn btn-sm" data-return>Back to results</button></div>');
+      const button = panel.querySelector('[data-return]');
+      button.onclick = back;
+      button.focus();
+      try {
+        const found = await window.API.enrichDiscogsFollow(kind, id);
+        if (profileId(kind, 'discogs', found?.links?.discogs) !== id) throw Error('Profile lookup did not match');
+        for (const [provider, url] of Object.entries(cleanLinks(kind, found.links))) {
+          if (!links[provider] && profileId(kind, provider, url)) links[provider] = url;
+        }
+        partial = Boolean(found.partial);
+      } catch { partial = true; }
+      if (active()) review({ ...item, links, partial }, back);
     }
     async function open(query, preferredKind) {
       const q = query.trim();
@@ -263,7 +288,7 @@
           }).join('')}
           ${!paste ? '<div class="follow-actions"><button type="button" class="btn btn-sm" data-manual="artist">Follow artist by name</button><button type="button" class="btn btn-sm" data-manual="label">Follow label by name</button></div>' : ''}`);
         panel.querySelector('[data-close]').onclick = reset;
-        panel.querySelectorAll('[data-candidate]').forEach(btn => { btn.onclick = () => review(data.results[Number(btn.dataset.candidate)], results); });
+        panel.querySelectorAll('[data-candidate]').forEach(btn => { btn.onclick = () => select(data.results[Number(btn.dataset.candidate)], results); });
         panel.querySelectorAll('[data-manual]').forEach(btn => { btn.onclick = () => review({ name: q, kind: btn.dataset.manual, links: {} }, results); });
       }
       results();
