@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-finish="crate">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -12,9 +12,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="BandRaven" />
 <link rel="apple-touch-icon" href="/br/icons/icon-192.png" />
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+
 <link rel="stylesheet" href="br/core.css" />
 <link rel="stylesheet" href="br/screens.css" />
 <link rel="stylesheet" href="br/player-dock.css" />
@@ -27,6 +25,8 @@
 <link rel="stylesheet" href="br/demo-library.css" />
 <link rel="stylesheet" href="br/demo-releases.css" />
 <link rel="stylesheet" href="br/waitlist.css" />
+<link rel="stylesheet" href="br/phase2.css" id="br-phase2-styles" />
+<link rel="stylesheet" href="br/landing-phase2.css" />
 </head>
 <body>
 <noscript>BandRaven needs JavaScript to load your release feed. <a href="https://jedipiehut.com/#bandraven-case">Read the case study</a></noscript>
@@ -44,12 +44,12 @@
   <!-- ══ MAIN APP ══════════════════════════════════════════ -->
   <div class="app-stage hidden" id="appStage">
     <!-- left rail -->
-    <aside class="rail" id="rail">
+    <aside class="rail pinned" id="rail">
       <div class="rail-brand">
         <span class="rail-mark" id="railMark"></span>
         <span class="rail-word"><b>band</b><i>Raven</i></span>
       </div>
-      <nav class="rail-nav" id="railNav"></nav>
+      <nav class="rail-nav" id="railNav" aria-label="Main navigation"></nav>
       <div class="rail-spacer"></div>
       <div class="rail-foot">
         <button class="rail-help" id="kbHelpBtn" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
@@ -64,9 +64,19 @@
     </aside>
 
     <!-- main column -->
-    <main class="main" id="main">
-      <div class="view" id="view"></div>
-    </main>
+    <div class="br-ph2-column">
+      <header class="br-ph2-mast">
+        <span class="br-ph2-mobile-brand" aria-label="BandRaven">band<i>Raven</i></span>
+        <span class="br-ph2-mast-route" aria-hidden="true"><span id="br-ph2-current"></span></span>
+        <button class="br-ph2-workbench" id="br-workbench-open" type="button" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 6h7m4 0h5M4 12h2m4 0h10M4 18h11m4 0h1"/><circle cx="13" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>
+          Personalise
+        </button>
+      </header>
+      <main class="main" id="main">
+        <div class="view" id="view"></div>
+      </main>
+    </div>
   </div>
 
   <!-- mobile tab bar -->
@@ -137,6 +147,8 @@
 <script src="br/apple-sync.js"></script>
 <script src="br/waitlist.js"></script>
 <script src="br/admin.js"></script>
+<script defer src="br/phase2.js"></script>
+<script defer src="br/workbench.js"></script>
 <script>
   // Register the service worker from root scope so it controls the whole app.
   if ("serviceWorker" in navigator) {

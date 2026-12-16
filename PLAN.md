@@ -46,6 +46,18 @@ The signed-out page offers an opt-in for one launch email. The list stores a nor
 
 Compare eight distinct directions on phone and desktop. Vary navigation, page responsibilities, layout, controls, typography, colour and theme, not just the palette. Run the same tasks in each: import a messy DJ set, open Keepsakes' past year, filter favourites and find nearby gigs.
 
+**Design feedback, 16 December 2026:** Brooke likes Desk’s dark minimalism, Crate’s retro record-shop feel and Tape’s cassette design. For the next prototype, try Desk as the base, record sleeves in the library and a cassette deck for DJ imports. Keep the controls legible on a phone. This is a direction to test, not a final layout.
+
+### Phase 2: Liquid UI and an embedded agent
+
+**Decision, 16 December 2026:** Build the website and app so their interface can change with the task. Give the embedded agent tools to make permitted changes to both, not just describe them in chat. Compare Pi with a custom BandRaven harness before choosing one. The permission boundaries are still open.
+
+Use the eight designs to identify which parts can move, change density or be combined without losing the player, drafts or navigation. For example, try “Put my favourite artists’ nearby gigs above new releases on my phone.” Check that the result works on desktop too, can be undone and leaves other accounts unchanged.
+
+**Proposed guardrails for review:** Start with approved components and actions. Enforce permissions outside the model. Distinguish personal changes from site-wide changes and changes to software behaviour. Require owner approval for shared changes, with a preview, tests, a change log and rollback. Give the agent no direct production shell, credentials or ability to expand its own permissions. Preserve private sets and existing confirmation requirements.
+
+Run the same trial with both harnesses. Verify an allowed change, a denied change, undo and recovery after a failed change. Compare cost, response time and maintenance before choosing. Agree who can change what before enabling writes.
+
 ### Provider integrations and mobile apps
 
 Explore Spotify, other streaming services and Shazam, plus iOS and Android apps. Start with shared links. Check provider permissions, identity resolution and synchronisation before committing to account imports.
