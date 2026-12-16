@@ -52,7 +52,7 @@
       (isLabel ? window.API.getLabelReleases(wantId) : window.API.getArtistReleases(wantId)).then(function(res) {
         if (res?.error || !Array.isArray(res?.releases)) throw new Error('Could not load catalogue releases');
         var all = (res && res.releases) || [];
-        var rels = isLabel ? all : all.filter(function(r) {
+        var rels = isLabel ? (BR.releaseCards?.group(all) || all) : all.filter(function(r) {
           var rid = String(r.artistId || r.artist_id || "");
           var rn = (r.artistName || r.artist_name || "").toLowerCase().trim();
           if (wantId && rid) return rid === wantId;

@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
 import { watchlistArtists, releases, releaseCatalog, libraryLabels, purchaseItems, releaseBackfill, releaseBackfillJobs, releaseBackfillMembership, users } from "../db/schema.js";
-import { and, eq, desc, sql, gte, inArray, isNotNull, isNull, lt, or, getTableColumns } from "drizzle-orm";
+import { and, eq, desc, sql, gte, inArray, isNotNull, isNull, lt, lte, or, getTableColumns } from "drizzle-orm";
 import type { InferSelectModel } from "drizzle-orm";
 
 type WatchlistArtistRow = InferSelectModel<typeof watchlistArtists>;
@@ -16,6 +16,7 @@ import { getPlan, maxMonthsBack, releasesQueryLimit } from "../utils/plans.js";
 import { searchAllReleases, searchMusicBrainzReleases, toReleaseSignal, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinSyncWindow, DEFAULT_MONTHS_BACK, bandcampLabelRootHost, UA, exactReleaseDate, type ReleaseResult } from "../services/releaseSearch.js";
 import { dedupeReleaseSignals } from "../services/releaseMatching.js";
 import { mergeReleaseObservations, searchDiscogsLabelReleases, withinWindow } from "../services/releaseSearch.js";
+import { appleAlbumIdentity, officialBandcampEmbed, resolveReleaseMedia, storedReleaseCover } from "../services/releaseMedia.js";
 import { matchArtist } from "../services/artistMatch.js";
 import { type ApiRecord, str, rec } from "../utils/apiRecord.js";
 import { canonicalProfile } from "../utils/profileLinks.js";
@@ -840,7 +841,7 @@ library.get("/library/artists/:id/releases", async (c) => {
       previousMembership(followPreviousTargets("artist", artist)))))
     .orderBy(desc(releases.releaseDate))
     .limit(200);
-  return c.json({ releases: result.map(row => ({ ...row, artistId })) });
+  return c.json({ releases: result.map(row => ({ ...row, artistId, coverUrl: storedReleaseCover(row.coverUrl, row.backfillOnly) })) });
 });
 
 
@@ -933,7 +934,7 @@ function linkedReleaseFields(stored: ReleaseRow, incoming: ReleaseResult): Parti
   const legacyYear = stored.source === 'discogs' && /-01-01$/.test(stored.releaseDate || '') && !stored.deepLinks?._discogs_exact_date &&
     incoming.deepLinks.discogs && incoming.deepLinks.discogs === stored.deepLinks?.discogs;
   const setDate = legacyYear || (incoming.releaseDate.startsWith(stored.releaseDate || '') && incoming.releaseDate.length > (stored.releaseDate || '').length);
-  return { deepLinks, coverUrl: stored.coverUrl || incoming.coverUrl, amEmbedUrl: stored.amEmbedUrl || incoming.amEmbedUrl,
+  return { deepLinks, coverUrl: storedReleaseCover(stored.coverUrl, stored.backfillOnly) || incoming.coverUrl || stored.coverUrl, amEmbedUrl: stored.amEmbedUrl || incoming.amEmbedUrl,
     releaseDate: setDate ? incoming.releaseDate : stored.releaseDate,
     tracks: stored.tracks?.length ? stored.tracks : incoming.tracks, genre: stored.genre || incoming.genre,
     label: stored.label || incoming.label };
@@ -1299,7 +1300,7 @@ library.get("/library/releases", async (c) => {
     .limit(max + 1);
   const page = result.slice(0, max);
   const last = page.at(-1);
-  return c.json({ releases: page, nextCursor: result.length > max && last ? `${last.releaseDate}:${last.id}` : null });
+  return c.json({ releases: page.map(row => ({ ...row, coverUrl: storedReleaseCover(row.coverUrl, row.backfillOnly) })), nextCursor: result.length > max && last ? `${last.releaseDate}:${last.id}` : null });
 });
 
 /* ── Purchase list ──────────────────────────── */
@@ -1416,6 +1417,31 @@ library.delete("/library/purchase/:id", async (c) => {
   return c.json({ ok: true });
 });
 
+// Account-scoped on-demand enrichment for both archived rows and newly saved rows.
+// Reading media never rewrites an edition, provider association, queue or purchase.
+library.get("/library/releases/:id/media", async c => {
+  c.header('Cache-Control', 'private, no-store');
+  if (!checkRate(`release-media:${c.var.userId}`, 48, 60_000)) return c.json({ error: 'Try again in a minute.' }, 429);
+  const [row] = await db.select().from(releases).where(and(eq(releases.id, c.req.param('id')),
+    eq(releases.userId, c.var.userId), eq(releases.dismissed, false))).limit(1);
+  if (!row) return c.json({ error: 'Not found' }, 404);
+  return c.json(await resolveReleaseMedia(row));
+});
+
+const bandcampPlayerInput = z.object({ embed: z.string().trim().min(1).max(4000), confirmed: z.literal(true) });
+library.put("/library/releases/:id/bandcamp-player", bodyLimit({ maxSize: 8192 }), zValidator('json', bandcampPlayerInput), async c => {
+  if (!checkRate(`release-bandcamp-player:${c.var.userId}`, 24, 60_000)) return c.json({ error: 'Try again in a minute.' }, 429);
+  const { embed } = c.req.valid('json');
+  const player = officialBandcampEmbed(embed);
+  if (!player) return c.json({ error: 'Paste the player from Bandcamp’s Share / Embed menu.' }, 400);
+  // Keep the user's explicit override separate from catalogue identities and auto-matching.
+  const links = { _bc_manual_embed: `${player.type}:${player.id}`, _bc_manual_url: player.url || '' };
+  const [row] = await db.update(releases).set({ deepLinks: sql`coalesce(${releases.deepLinks}, '{}'::jsonb) || ${JSON.stringify(links)}::jsonb` })
+    .where(and(eq(releases.id, c.req.param('id')), eq(releases.userId, c.var.userId), eq(releases.dismissed, false)))
+    .returning({ deepLinks: releases.deepLinks });
+  return row ? c.json({ deepLinks: row.deepLinks }) : c.json({ error: 'Not found' }, 404);
+});
+
 /* ── GET /library/releases/:id (rich detail, lazy-resolves Apple tracks) ── */
 library.get("/library/releases/:id", async (c) => {
   const userId = c.var.userId;
@@ -1431,19 +1457,19 @@ library.get("/library/releases/:id", async (c) => {
   let tracks = rel.tracks || [];
   // Lazily resolve iTunes tracklist for Apple Music releases
   if (rel.amEmbedUrl && (!tracks || tracks.length === 0)) {
-    const catalogId = rel.amEmbedUrl.match(/\/album\/(?:[^/]+\/)?(\d+)/)?.[1];
+    const catalogId = appleAlbumIdentity(rel.amEmbedUrl)?.id;
     if (catalogId) {
       try {
         const resolved = await lookupItunesTracklist(catalogId);
         if (resolved.length > 0) {
           tracks = resolved;
-          await db.update(releases).set({ tracks: resolved }).where(eq(releases.id, releaseId));
+          await db.update(releases).set({ tracks: resolved }).where(and(eq(releases.id, releaseId), eq(releases.userId, userId)));
         }
       } catch { /* non-fatal */ }
     }
   }
 
-  return c.json({ release: { ...rel, deepLinks: links, tracks } });
+  return c.json({ release: { ...rel, deepLinks: links, coverUrl: storedReleaseCover(rel.coverUrl, rel.backfillOnly), tracks } });
 });
 
 /* ── PATCH /library/releases/:id ────────────── */
@@ -1482,7 +1508,7 @@ async function resolveArtworkBatch(userId: string, rows: Array<{ id: string; dee
       }
 
       if (coverUrl) {
-        await db.update(releases).set({ coverUrl }).where(eq(releases.id, row.id));
+        await db.update(releases).set({ coverUrl }).where(and(eq(releases.id, row.id), eq(releases.userId, userId), isNull(releases.coverUrl)));
       }
     } catch { /* non-fatal per-row */ }
     await new Promise(r => setTimeout(r, 400));
@@ -1626,46 +1652,6 @@ async function reuseEditionArtwork(results: ReleaseResult[], identity: ReturnTyp
     .where(and(eq(releaseCatalog.artistNormalized, scope), inArray(releaseCatalog.titleNormalized, keys.map(k => k.key))));
   const covers = new Map(cached.map(row => [row.titleNormalized, row.coverUrl]));
   for (const { row, key } of keys) row.coverUrl = covers.get(key) || row.coverUrl;
-}
-
-function releaseMergeScore(row: ReleaseRow): number {
-  const links = (row.deepLinks as Record<string, string>) || {};
-  return (links.bandcamp ? 8 : 0)
-    + (links.bc_album_id ? 3 : 0)
-    + (row.artistId ? 4 : 0)
-    + (row.coverUrl ? 2 : 0)
-    + (Array.isArray(row.tracks) && row.tracks.length > 0 ? 1 : 0)
-    + (links.apple_music ? 1 : 0);
-}
-
-function mergeReleaseRows(a: ReleaseRow, b: ReleaseRow, labelName?: string): ReleaseRow {
-  const base = releaseMergeScore(b) > releaseMergeScore(a) ? b : a;
-  const other = base === a ? b : a;
-  const baseLinks = (base.deepLinks as Record<string, string>) || {};
-  const otherLinks = (other.deepLinks as Record<string, string>) || {};
-  const links = { ...otherLinks, ...baseLinks };
-  return {
-    ...base,
-    artistId: base.artistId || other.artistId,
-    artistName: base.artistName || other.artistName,
-    title: base.title || other.title,
-    releaseDate: base.releaseDate || other.releaseDate,
-    releaseType: base.releaseType || other.releaseType,
-    source: links.bandcamp ? "bandcamp" : base.source || other.source,
-    coverUrl: base.coverUrl || other.coverUrl,
-    label: labelName || base.label || other.label,
-    genre: base.genre || other.genre,
-    deepLinks: links,
-    tracks: (Array.isArray(base.tracks) && base.tracks.length > 0) ? base.tracks : other.tracks,
-    amEmbedUrl: base.amEmbedUrl || other.amEmbedUrl,
-    isNew: Boolean(base.isNew || other.isNew),
-  };
-}
-
-function dedupeReleaseRows(rows: ReleaseRow[], labelName?: string): ReleaseRow[] {
-  return dedupeReleaseSignals(rows.map(row => ({ ...librarySignal(row), row })))
-    .map(group => group.map(s => s.row).reduce((a, b) => mergeReleaseRows(a, b, labelName)))
-    .sort((a, b) => (b.releaseDate || "").localeCompare(a.releaseDate || ""));
 }
 
 async function processReleases(userId: string, artists: { id: string }[], monthsBack: number) {
@@ -1900,27 +1886,54 @@ library.post("/library/labels/:id/sync", async (c) => {
   }
 });
 
-/* ── GET /library/labels/:id/releases ─────────── */
-library.get("/library/labels/:id/releases", async (c) => {
-  const userId = c.var.userId;
-  const labelId = c.req.param("id");
+async function labelReleaseRows(userId: string, labelId: string, coversOnly = false) {
   const [label] = await db.select().from(libraryLabels)
     .where(and(eq(libraryLabels.id, labelId), eq(libraryLabels.userId, userId)))
     .limit(1);
-  if (!label) return c.json({ error: "Not found" }, 404);
+  if (!label) return null;
   const mbid = labelMusicBrainzId(label);
   const discogs = labelDiscogsId(label);
-  const namesakes = mbid || discogs ? [] : await db.select({ id: libraryLabels.id }).from(libraryLabels)
-    .where(and(eq(libraryLabels.userId, userId), eq(libraryLabels.name, label.name))).limit(2);
+  // Both projections need provider membership, not a label-name string.
   const normalMembership = or(mbid ? sql`${mbid} = ANY(string_to_array(${releases.deepLinks}->>'_label_mbids', ','))` : undefined,
     discogs ? sql`${String(discogs)} = ANY(string_to_array(${releases.deepLinks}->>'_label_discogs_ids', ','))` : undefined,
-    namesakes.length === 1 ? and(eq(releases.label, label.name), sql`(${releases.deepLinks}->>'_label_mbids') IS NULL AND (${releases.deepLinks}->>'_label_discogs_ids') IS NULL`) : sql`false`);
+    sql`false`);
   const rows = await db.select().from(releases)
-    .where(and(eq(releases.userId, userId), eq(releases.dismissed, false), or(
+    .where(and(eq(releases.userId, userId), eq(releases.dismissed, false),
+      coversOnly ? lte(releases.releaseDate, new Date().toISOString().slice(0, 10)) : undefined, or(
       and(eq(releases.backfillOnly, false), normalMembership), previousMembership(followPreviousTargets("label", label)))))
-    .orderBy(desc(releases.releaseDate))
-    .limit(200);
-  return c.json({ releases: dedupeReleaseRows(rows, label.name), label: { ...label, syncIssue: labelSyncIssue(label) } });
+    .orderBy(desc(releases.releaseDate), desc(releases.id))
+    .limit(coversOnly ? 12 : 200);
+  return { rows, label };
+}
+
+/* ── GET /library/labels/:id/releases ─────────── */
+library.get("/library/labels/:id/releases", async c => {
+  const result = await labelReleaseRows(c.var.userId, c.req.param('id'));
+  if (!result) return c.json({ error: 'Not found' }, 404);
+  const { rows, label } = result;
+  return c.json({ releases: rows.map(row => ({ ...row, label: label.name, coverUrl: storedReleaseCover(row.coverUrl, row.backfillOnly) })),
+    label: { ...label, syncIssue: labelSyncIssue(label) } });
+});
+
+// Reuse existing sleeves, never substitute an unrelated artist portrait/logo.
+library.get('/library/labels/:id/release-covers', async c => {
+  c.header('Cache-Control', 'private, no-store');
+  if (!checkRate(`label-release-covers:${c.var.userId}`, 32, 60_000)) return c.json({ error: 'Try again in a minute.' }, 429);
+  const result = await labelReleaseRows(c.var.userId, c.req.param('id'), true);
+  if (!result) return c.json({ error: 'Not found' }, 404);
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = result.rows.filter(row => row.releaseDate && exactReleaseDate(row.releaseDate) && row.releaseDate <= today);
+  const covers = new Set(rows.flatMap(row => storedReleaseCover(row.coverUrl, row.backfillOnly) || []));
+  const attachedApple = (row: ReleaseRow) => row.deepLinks?.apple_music || row.amEmbedUrl;
+  const unresolved = rows.filter(row => !storedReleaseCover(row.coverUrl, row.backfillOnly) && (attachedApple(row) || row.deepLinks?.discogs))
+    .sort((a, b) => Number(Boolean(attachedApple(b))) - Number(Boolean(attachedApple(a))));
+  let incomplete = false;
+  for (const row of unresolved.slice(0, Math.min(2, 4 - Math.min(4, covers.size)))) {
+    const media = await resolveReleaseMedia(row);
+    if (media.coverUrl) covers.add(media.coverUrl);
+    incomplete ||= media.incomplete;
+  }
+  return c.json({ covers: [...covers].slice(0, 4), incomplete });
 });
 
 export { library as libraryRoutes };

@@ -3,7 +3,7 @@ import { searchAppleArtists, searchDiscogsArtists } from "./artistMatch.js";
 import { arr, rec, str, type ApiRecord } from "../utils/apiRecord.js";
 import { canonicalProfile, type ProfileKind } from "../utils/profileLinks.js";
 import { exactNameKey, musicBrainzIntelligence, type MusicBrainzIdentity } from "./musicbrainz.js";
-import { CatalogueHttpError, discogsCatalogue } from "./catalogueLane.js";
+import { CatalogueHttpError, createCatalogueLane, discogsCatalogue } from "./catalogueLane.js";
 
 export const FOLLOW_PROVIDERS = ["discogs", "apple_music", "musicbrainz", "bandcamp"] as const;
 export type FollowProvider = typeof FOLLOW_PROVIDERS[number];
@@ -231,10 +231,18 @@ function artwork(value: unknown, source: typeof HISTORY_SOURCES[number]) {
 // Match joint billing as a set, never as a substring or an artist-name search hit.
 const creditKey = (name: string) => name.normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase();
 const appleCredits = (name: string) => name.split(/\s+&\s+|,\s+/u).map(creditKey).filter(Boolean);
-const versionKey = (title: string) => creditKey(title.replace(/\s+-\s+(?:Single|EP)$/iu, ""));
-const trackKey = (title: string) => creditKey(title.replace(/\s+\(Original Mix\)$/iu, ""));
+const typography = (value: string) => creditKey(value.replace(/[‘’]/gu, "'").replace(/[‐‑–]/gu, "-"));
+const versionKey = (title: string, apple = false) => typography(apple ? title.replace(/\s+-\s+(?:Single|EP)$/iu, "") : title)
+  .replace(/\s*-\s*/gu, "-");
+const trackKey = (title: string) => typography(title.replace(/\s+\(Original Mix\)$/iu, ""));
+const playbackApple = createCatalogueLane(3000);
+async function playbackItunes(operation: "search" | "lookup", params: Record<string, string>) {
+  return arr((await playbackApple(`https://itunes.apple.com/${operation}?${new URLSearchParams(params)}`, {},
+    data => Array.isArray(data.results))).results);
+}
 
-export async function discogsHistoryPlayback(type: "release" | "master", id: string) {
+export async function discogsHistoryPlayback(type: "release" | "master", id: string,
+  saved?: { title: string; artistName: string | null; releaseDate: string | null }) {
   const notFound = { status: "not_found" } as const;
   if (!NUMERIC_ID.test(id) || (type !== "release" && type !== "master")) return notFound;
   try {
@@ -242,26 +250,38 @@ export async function discogsHistoryPlayback(type: "release" | "master", id: str
     const artists = arr(edition.artists).map(artist => str(artist.name).replace(/ \(\d+\)$/u, ""));
     const discogsTracks = arr(edition.tracklist).filter(track => track.type_ === "track").map(track => trackKey(str(track.title))).sort();
     const trackCount = discogsTracks.length;
-    const title = str(edition.title), year = String(edition.year ?? "");
+    const released = str(edition.released);
+    const savedDate = saved?.releaseDate || "";
+    const reportedYear = String(edition.year ?? "");
+    const title = str(edition.title), year = /^[1-9]\d{3}$/.test(reportedYear) ? reportedYear :
+      (released || savedDate).slice(0, 4);
     if (!title || !/^[1-9]\d{3}$/.test(year) || !artists.length || artists.some(name => !name) ||
         !trackCount || trackCount > 100 || discogsTracks.some(name => !name)) return notFound;
     const expected = artists.map(creditKey).sort();
+    const exactDay = /^\d{4}-\d{2}-\d{2}$/.test(released) && !released.endsWith("-00") ? released :
+      /^\d{4}-\d{2}-\d{2}$/.test(savedDate) ? savedDate : "";
+    const fullCredit = (name: string) => appleCredits(name).sort().join("\u0000");
+    if (saved && (versionKey(saved.title) !== versionKey(title) || fullCredit(saved.artistName || "") !== expected.join("\u0000") ||
+      (savedDate && !exactDay.startsWith(savedDate) && !released.startsWith(savedDate) && savedDate !== year))) return notFound;
     // Keep parenthetical mix/version names and explicitly compare the full credit and track count.
-    const results = await itunes({ term: `${artists.join(" ")} ${title}`.slice(0, 256), country: APPLE_COUNTRY.toUpperCase(),
-      media: "music", entity: "album", limit: "25" }, "search");
+    const term = `${artists.join(" ")} ${title}`.replace(/[\[\]()-]+/gu, " ").replace(/\s+/gu, " ").trim().slice(0, 256);
+    const request = saved ? playbackItunes : (operation: "search" | "lookup", params: Record<string, string>) => itunes(params, operation);
+    const results = await request("search", { term, country: APPLE_COUNTRY.toUpperCase(),
+      media: "music", entity: "album", limit: "25" });
     if (results.length >= 25) return notFound;
     const matches = new Map<string, ApiRecord>();
     for (const row of results) {
       const appleId = String(row.collectionId ?? ""), credits = appleCredits(str(row.artistName)).sort();
       if (row.wrapperType === "collection" && row.collectionType === "Album" && NUMERIC_ID.test(appleId) &&
-          versionKey(str(row.collectionName)) === versionKey(title) && str(row.releaseDate).slice(0, 4) === year &&
+          versionKey(str(row.collectionName), true) === versionKey(title) && str(row.releaseDate).slice(0, 4) === year &&
+          (!exactDay || str(row.releaseDate).slice(0, 10) === exactDay) &&
           row.trackCount === trackCount && credits.length === expected.length && credits.every((value, i) => value === expected[i])) {
         matches.set(appleId, row);
       }
     }
     if (matches.size !== 1) return notFound;
     const [appleId, row] = [...matches][0]!;
-    const appleTracks = (await itunes({ id: appleId, country: APPLE_COUNTRY.toUpperCase(), entity: "song", limit: "101" }, "lookup"))
+    const appleTracks = (await request("lookup", { id: appleId, country: APPLE_COUNTRY.toUpperCase(), entity: "song", limit: "101" }))
       .filter(track => track.wrapperType === "track" && track.kind === "song" && String(track.collectionId) === appleId)
       .map(track => trackKey(str(track.trackName))).sort();
     if (appleTracks.length !== trackCount || !discogsTracks.every((name, i) => name === appleTracks[i])) return notFound;

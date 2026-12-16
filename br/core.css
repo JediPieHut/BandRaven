@@ -569,24 +569,15 @@ button.rail-item { font:inherit; text-align:left; border:none; background:transp
   .install-banner.show { animation: none; }
 }
 
-/* keyboard shortcuts help button (rail footer) */
-.rail-help {
-  width: 28px; height: 28px; margin: 0 0 var(--s2) 6px;
-  border-radius: var(--r-sm); border: 1px solid var(--line-2);
-  background: var(--surface); color: var(--text-3);
-  font-family: var(--mono); font-size: 13px; cursor: pointer;
-  display: grid; place-items: center;
-  transition: color 140ms var(--ease), border-color 140ms var(--ease);
-}
-.rail-help:hover { color: var(--text); border-color: var(--text-3); }
-
 /* keyboard shortcuts modal */
 .kb-modal {
-  position: fixed; inset: 0; z-index: 320;
-  background: rgba(0, 0, 0, 0.6);
+  position: fixed; inset: 0;
+  width: 100%; height: 100%; max-width: none; max-height: none;
+  border: 0; background: transparent;
   display: flex; align-items: center; justify-content: center;
 }
-.kb-modal[hidden] { display: none; }
+.kb-modal:not([open]) { display: none; }
+.kb-modal::backdrop { background: var(--scrim); }
 .kb-modal-panel {
   background: var(--surface); border: 1px solid var(--line-2);
   border-radius: var(--r-lg); width: 460px; max-width: 90vw; max-height: 80vh; overflow-y: auto;
@@ -610,15 +601,15 @@ button.rail-item { font:inherit; text-align:left; border:none; background:transp
 .kb-desc { font-size: 13px; color: var(--text-2); }
 
 /* ── micro-interactions: tactile press feedback ──────────────────────── */
-.rel-act, .rel-card-action, .rel-fpill, .accent-swatch, .btn-install, .rail-help,
+.rel-act, .rel-card-action, .rel-fpill, .accent-swatch, .btn-install,
 .rel-header-pills .pill { transition: transform 80ms var(--ease), color 140ms var(--ease), background 140ms var(--ease), border-color 140ms var(--ease); }
 .rel-act:active, .rel-card-action:active { transform: scale(0.92); }
-.rel-fpill:active, .accent-swatch:active, .btn-install:active, .rail-help:active,
+.rel-fpill:active, .accent-swatch:active, .btn-install:active,
 .rel-header-pills .pill:active { transform: scale(0.96); }
 .rail-item { transition: color 160ms var(--ease), background 160ms var(--ease), padding-left 140ms var(--ease); }
 .rail.pinned .rail-item:hover, .rail:hover .rail-item:hover { padding-left: 11px; }
 @media (prefers-reduced-motion: reduce) {
   .rel-act:active, .rel-card-action:active, .rel-fpill:active, .accent-swatch:active,
-  .btn-install:active, .rail-help:active, .rel-header-pills .pill:active { transform: none; }
+  .btn-install:active, .rel-header-pills .pill:active { transform: none; }
   .rail.pinned .rail-item:hover, .rail:hover .rail-item:hover { padding-left: 8px; }
 }

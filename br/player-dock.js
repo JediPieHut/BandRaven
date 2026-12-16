@@ -12,31 +12,36 @@
 
   function appleSource(value) {
     var url = https(value);
-    if (!url || !['music.apple.com', 'embed.music.apple.com'].includes(url.hostname)) return null;
-    var match = url.pathname.match(/^\/[a-z]{2}\/(album|song)\/(?:[a-z0-9._~%()-]+\/)?[1-9]\d{0,19}$/i);
+    if (!url || !['music.apple.com', 'embed.music.apple.com', 'itunes.apple.com'].includes(url.hostname)) return null;
+    var match = url.pathname.match(/^(\/[a-z]{2}\/(album|song)\/)(?:[a-z0-9._~%()-]+\/)?(?:id)?([1-9]\d{0,19})\/?$/i);
     if (!match) return null;
     var track = url.searchParams.getAll('i');
-    if (track.length && (track.length !== 1 || match[1] !== 'album' || !/^[1-9]\d{0,19}$/.test(track[0]))) return null;
-    var path = url.pathname + (track.length ? '?i=' + track[0] : '');
+    if (track.length && (track.length !== 1 || match[2] !== 'album' || !/^[1-9]\d{0,19}$/.test(track[0]))) return null;
+    var path = (url.hostname === 'itunes.apple.com' || /\/id\d+\/?$/u.test(url.pathname) ? match[1] + match[3] : url.pathname.replace(/\/$/u, '')) +
+      (track.length ? '?i=' + track[0] : '');
     return { key: 'apple', name: 'Apple Music', href: 'https://music.apple.com' + path,
-      src: 'https://embed.music.apple.com' + path, height: track.length || match[1] === 'song' ? 175 : 450 };
+      src: 'https://embed.music.apple.com' + path, height: track.length || match[2] === 'song' ? 175 : 450 };
   }
 
-  function bandcampSource(value, albumId) {
+  function bandcampSource(value, albumId, trackId) {
     var url = https(value);
     var href = url && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.bandcamp\.com$/.test(url.hostname) &&
       /^\/(album|track)\/[a-z0-9][a-z0-9-]*\/?$/i.test(url.pathname) ? url.origin + url.pathname : null;
-    var id = typeof albumId === 'string' || Number.isSafeInteger(albumId) ? String(albumId) : '';
+    var type = trackId ? 'track' : 'album';
+    var rawId = trackId || albumId;
+    var id = typeof rawId === 'string' || Number.isSafeInteger(rawId) ? String(rawId) : '';
     var src = /^[1-9]\d{0,9}$/.test(id) && Number(id) <= 4294967295 ?
-      'https://bandcamp.com/EmbeddedPlayer/album=' + id + '/size=large/bgcol=333333/linkcol=0f91ff/tracklist=false/artwork=small/transparent=true/' : null;
+      'https://bandcamp.com/EmbeddedPlayer/' + type + '=' + id + '/size=large/bgcol=333333/linkcol=0f91ff/tracklist=false/artwork=small/transparent=true/' : null;
     return href || src ? { key: 'bandcamp', name: 'Bandcamp', href, src, height: 120 } : null;
   }
 
   function sources(rel) {
     if (window.BRDemo) return [];
     var links = rel.deepLinks || rel.deep_links || {};
-    return [appleSource(links.apple_music || rel.appleMusicUrl) || appleSource(rel.amEmbedUrl || rel.am_embed_url),
-      bandcampSource(links.bandcamp || rel.bandcampUrl, links.bc_album_id)].filter(Boolean);
+    var manual = String(links._bc_manual_embed || '').match(/^(album|track):([1-9]\d{0,9})$/u);
+    var bandcamp = manual && bandcampSource(links._bc_manual_url, manual[1] === 'album' && manual[2], manual[1] === 'track' && manual[2]);
+    return [appleSource(links.apple_music) || appleSource(rel.appleMusicUrl) || appleSource(rel.amEmbedUrl || rel.am_embed_url),
+      bandcamp || bandcampSource(links.bandcamp || rel.bandcampUrl, links.bc_album_id, links.bc_track_id)].filter(Boolean);
   }
 
   function demoClip(url) {

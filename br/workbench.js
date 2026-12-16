@@ -5,7 +5,7 @@
   const doc = document;
   const root = doc.documentElement;
   const defaults = { finish: 'crate', density: 'comfortable', order: [] };
-  const finishes = { desk: ['Desk', 'Cool slate'], crate: ['Crate', 'Warm amber'], tape: ['Tape', 'Cassette deck'] };
+  const finishes = { desk: ['Desk', 'Cool slate'], crate: ['Crate', 'Original indigo'], tape: ['Tape', 'Cassette deck'] };
   const labels = { releases: 'Releases', gigs: 'Gigs', signals: 'Signals', library: 'Library' };
   const names = { ...Object.fromEntries(Object.keys(labels).map(id => [id, id])), 'new releases': 'releases' };
   const moduleWord = '(releases|new releases|gigs|signals|library)';
@@ -291,20 +291,20 @@
 
   const style = el('style', { id: 'br-workbench-style' }, `
     :root {
-      --wb-ink: #f1ede8; --wb-muted: #bcb2ad; --wb-dark: #121112; --wb-panel: #1b1819;
-      --wb-border: #504846; --wb-edge: #736561; --wb-touch: 44px; --wb-width: 700px; --wb-gap: 20px;
-      --wb-radius: 16px; --wb-amber: #e6ba80; --wb-slate: #a4c7e4; --wb-tape: #f4a1a2;
-      --wb-swatch-desk: #253441; --wb-swatch-crate: #302216; --wb-swatch-groove: #59422a; --wb-swatch-tape: #382750;
-      --wb-rail: var(--ph-bright, var(--wb-amber));
-      --wb-focus: #eed0a6; --wb-veil: rgb(0 0 0 / 72%);
+      --wb-touch: 44px; --wb-width: 700px; --wb-gap: 20px; --wb-radius: 16px;
+      --wb-indigo: var(--accent); --wb-swatch-crate: var(--surface-3); --wb-swatch-groove: var(--accent-d);
+      --wb-slate: #a4c7e4; --wb-tape: #f4a1a2; --wb-swatch-desk: #253441; --wb-swatch-tape: #382750;
+      --wb-rail: var(--ph-bright, var(--accent-h));
     }
     html[data-finish="desk"] { --wb-rail: var(--ph-bright, var(--wb-slate)); }
     html[data-finish="tape"] { --wb-rail: var(--ph-bright, var(--wb-tape)); }
     /* Fallback for the stock shell when the Phase 2 finish sheet is not mounted. */
     html:not(:has(#br-phase2-styles))[data-finish="desk"] body:has(#appStage:not(.hidden)) { --surface: #141f2b; --bg: #0a1016; }
-    html:not(:has(#br-phase2-styles))[data-finish="crate"] body:has(#appStage:not(.hidden)) { --surface: #211a15; --bg: #100d0b; }
+
     html:not(:has(#br-phase2-styles))[data-finish="tape"] body:has(#appStage:not(.hidden)) { --surface: #201830; --bg: #110d18; }
     #br-workbench {
+      --wb-ink: var(--text); --wb-muted: var(--text-2); --wb-dark: var(--bg); --wb-panel: var(--surface-2);
+      --wb-border: var(--line-2); --wb-edge: var(--line-3); --wb-focus: var(--wb-rail); --wb-veil: var(--scrim);
       box-sizing: border-box; position: fixed; inset: auto var(--s4) var(--s4) auto; margin: 0;
       inline-size: min(var(--wb-width), calc(100vw - 2 * var(--s4))); max-inline-size: none;
       max-block-size: calc(100dvh - 2 * var(--s4)); overscroll-behavior: contain;
@@ -339,7 +339,7 @@
     #br-workbench small { color: var(--wb-muted); display: block; font-size: 11px; }
     #br-workbench .br-wb-swatch { display: block; border-radius: var(--r-sm); block-size: var(--s4); margin-bottom: var(--s1); }
     #br-workbench [data-swatch="desk"] .br-wb-swatch { background: linear-gradient(110deg, var(--wb-swatch-desk), var(--wb-slate)); }
-    #br-workbench [data-swatch="crate"] .br-wb-swatch { background: repeating-radial-gradient(circle at 22% 55%, var(--wb-swatch-crate) 0 2px, var(--wb-swatch-groove) 2px 3px, var(--wb-amber) 4px 5px); }
+    #br-workbench [data-swatch="crate"] .br-wb-swatch { background: repeating-radial-gradient(circle at 22% 55%, var(--wb-swatch-crate) 0 2px, var(--wb-swatch-groove) 2px 3px, var(--wb-indigo) 4px 5px); }
     #br-workbench [data-swatch="tape"] .br-wb-swatch { background: repeating-linear-gradient(90deg, var(--wb-swatch-tape) 0 5px, var(--wb-tape) 5px 8px); }
     #br-workbench .br-wb-row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: start; }
     #br-workbench .br-wb-move { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)) auto; gap: var(--s2); }

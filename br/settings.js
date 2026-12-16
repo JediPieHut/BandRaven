@@ -413,6 +413,8 @@
           '<nav class="set-nav">' + NAV.map(function(n) { return '<div class="set-nav-item ' + (n[0] === active ? "active" : "") + '" data-tab="' + n[0] + '">' + n[2] + '<span>' + n[1] + '</span></div>'; }).join("") + '</nav>' +
           '<div id="setContent">' + Object.keys(SECTIONS).map(function(k) { return '<div class="set-section ' + (k === active ? "active" : "") + '" data-sec="' + k + '">' + SECTIONS[k]() + '</div>'; }).join("") + '</div>' +
         '</div>' +
+        '<section class="set-block"><h3>Help</h3>' +
+          '<button class="btn" id="kbHelpBtn" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></section>' +
         '<div style="margin-top:40px;padding-top:20px;border-top:1px solid var(--line);font-size:12px;color:var(--text-4);display:flex;gap:16px;flex-wrap:wrap">' +
           '<a href="/privacy" target="_blank" rel="noopener" style="color:var(--text-4);text-decoration:none">Privacy</a>' +
           '<span style="color:var(--text-4)">Berlin</span>' +

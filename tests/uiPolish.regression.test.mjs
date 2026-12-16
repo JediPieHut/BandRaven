@@ -31,7 +31,9 @@ test("§5 keyboard shortcuts + modal are wired", () => {
   assert.ok(app.includes('rel-card--focused'), "focused-card class used");
   assert.ok(screens.includes(".rel-card--focused"), "focused-card styled");
   assert.ok(app.includes('nav = {') || app.includes('"releases"'), "g-sequence navigation map present");
-  assert.ok(html.includes('id="kbShortcutsModal"') && html.includes('id="kbHelpBtn"'), "modal + help button markup");
+  assert.match(html, /<dialog id="kbShortcutsModal"/);
+  assert.doesNotMatch(html, /kbHelpBtn|rail-help/);
+  assert.match(settings, /id="kbHelpBtn"[^>]*>Keyboard shortcuts<\/button>/);
   assert.ok(core.includes(".kb-modal"), "modal styled");
 });
 

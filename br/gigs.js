@@ -4,6 +4,7 @@
   const { esc } = BR;
   const demo = new URLSearchParams(location.search).get('demo') === '1';
   const demoKey = 'bandraven:demo:gigs';
+  const demoCityKey = `${demoKey}:city`;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const norm = s => String(s || '').normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
   const calendarIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-13 5h2m4 0h2"/></svg>';
@@ -35,6 +36,7 @@
     if (!demo) return;
     demoMemory = null;
     try { localStorage.removeItem(demoKey); } catch { /* Storage is optional. */ }
+    try { sessionStorage.removeItem(demoCityKey); } catch { /* Storage is optional. */ }
   }
 
   async function api(path = '', method = 'GET', body) {
@@ -193,6 +195,15 @@
   function render() {
     return `<div class="wrap" id="gigs"><header class="page-head"><div><div class="eyebrow">Live music</div><h1>Upcoming <i>gigs</i></h1>
       <p>${demo ? 'Keep track of shows and get area alerts for gigs with a matching artist profile.' : 'Find festival listings for artists you follow. Keep your own gigs and calendars here too.'}</p>
+      <div class="gig-city-filter">
+        <label for="gig-city">Filter gigs by city</label>
+        <div class="gig-city-controls">
+          <input class="input" id="gig-city" placeholder="All cities" maxlength="100" autocomplete="off" spellcheck="false" aria-describedby="gig-city-help">
+          <button type="button" class="btn gig-city-shortcut" data-gig-city="Berlin">Berlin</button>
+          <button type="button" class="btn btn-ghost" data-gig-city="">Clear city</button>
+        </div>
+        <p id="gig-city-help" class="gig-help">${demo ? 'Filters upcoming shows.' : 'Filters discovered, saved and calendar gigs.'} This doesn’t change your area alerts.</p>
+      </div>
       <div class="gig-actions"><button type="button" class="btn btn-ghost btn-sm" data-jump="alerts">Go to area alerts</button>
       ${demo ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-jump="manual">Add a gig</button><button type="button" class="btn btn-ghost btn-sm" data-jump="calendars">Manage calendars</button>'}</div></div></header>
       <p class="gig-status" role="status" aria-live="polite"></p><div id="gig-body"><p class="muted">Loading gigs…</p></div></div>`;
@@ -210,30 +221,44 @@
   }
   function init(node) {
     const body = node.querySelector('#gig-body'), status = node.querySelector('.gig-status');
-    const user = account();
+    const cityInput = node.querySelector('#gig-city'), user = account();
+    // View-only state, scoped to this tab and identity, never an alert preference.
+    const cityKey = demo ? demoCityKey : user ? `bandraven:account:gigs:city:${user}` : null;
+    if (cityKey) {
+      try { cityInput.value = (sessionStorage.getItem(cityKey) || '').slice(0, cityInput.maxLength); } catch { /* Storage is optional. */ }
+    }
+    let city = norm(cityInput.value);
     let data, discovery, discoveryVersion = 0, filter = 'all', saving = false, edit = null;
     const message = (text, error = false) => { status.textContent = text; status.classList.toggle('gig-warning', error); };
+    const inCity = gig => !city || norm(gig.city) === city;
     function drawEvents() {
-      const items = data.events.filter(g => filter === 'all' || (filter === 'followed' ? g.followed : g.inArea));
+      const items = data.events.filter(g => inCity(g) && (filter === 'all' || (filter === 'followed' ? g.followed : g.inArea)));
+      const saved = demo ? 'upcoming' : 'saved';
+      const empty = city ? `No ${saved} gigs match this city${filter === 'all' ? '' : ' and filter'}.` :
+        filter !== 'all' ? 'No saved gigs match this filter.' : `No ${saved} gigs yet.`;
       body.querySelector('#gig-events').innerHTML = items.length ? items.map(g => eventCard(g, data.sources.find(s => s.id === g.sourceId))).join('') :
-        `<p class="card gig-empty">${filter !== 'all' ? 'No saved gigs match this filter.' : demo ? 'No upcoming gigs yet.' : 'No saved gigs yet.'}</p>`;
+        `<p class="card gig-empty">${empty}</p>`;
     }
     function drawDiscovery() {
       const list = body.querySelector('#gig-discovered-events'), note = body.querySelector('#gig-discovery-note');
       if (!list || !note) return;
       const state = discovery?.status;
       const events = discovery?.events ?? [];
-      const visible = events.filter(gig => !data.events.some(saved => sameDiscoveredGig(gig, saved)));
+      const cityEvents = events.filter(inCity);
+      const savedInCity = city ? data.events.filter(inCity) : data.events;
+      const visible = cityEvents.filter(gig => !savedInCity.some(saved => sameDiscoveredGig(gig, saved)));
       const messages = {
         'no-follows':'Follow artists in Library to see possible matches here.',
         unavailable:discovery?.stale && events.length ? 'Festivalbeats is unavailable. Showing matches from the last check.' : 'Festivalbeats could not be checked. Your saved gigs are still available below.',
         partial:'Festivalbeats returned only part of its listings. Some matches may be missing.',
-        ready:!events.length ? 'No matches in the Festivalbeats listings checked.' : '',
+        ready:!city && !events.length ? 'No matches in the Festivalbeats listings checked.' : '',
       };
-      note.textContent = messages[state] ?? 'Checking Festivalbeats…';
+      const text = messages[state] ?? 'Checking Festivalbeats…';
+      if (note.textContent !== text) note.textContent = text;
       note.classList.toggle('gig-warning', state === 'unavailable' || state === 'partial');
       list.innerHTML = visible.map(gig => eventCard(gig)).join('') ||
-        (events.length ? '<p class="gig-help">These matches are already in your saved gigs.</p>' : '');
+        (cityEvents.length ? '<p class="gig-help">These matches are already in your saved gigs.</p>' :
+          city && (events.length || state === 'ready') ? '<p class="gig-help">No discovered gigs match this city.</p>' : '');
     }
     function draw() {
       if (!node.isConnected || user !== account()) return;
@@ -247,7 +272,7 @@
         <section aria-labelledby="gig-events-heading" class="gig-column">
         <div class="gig-section-head"><h2 id="gig-events-heading">${demo ? 'Upcoming shows' : 'Saved gigs'}</h2><label>Show <select class="input" id="gig-filter">
         <option value="all">All gigs</option><option value="followed">Followed artists</option><option value="area">In your area</option></select></label></div>
-        <div class="gig-list" id="gig-events"></div>${data.moreEvents ? '<p class="gig-help">Showing the first 250 upcoming gigs.</p>' : ''}
+        <div class="gig-list" id="gig-events"></div>${data.moreEvents ? '<p class="gig-help">Only the first 250 upcoming saved gigs are loaded.</p>' : ''}
         ${demo ? '' : `<details class="card gig-panel" id="gig-manual-panel" ${edit ? 'open' : ''}><summary>${edit ? 'Edit gig' : 'Add a gig'}</summary>${manualForm(edit)}</details>`}</section></div>
         <aside class="gig-column" aria-label="Gig settings">
           <section class="card gig-panel" aria-labelledby="gig-alerts-heading"><h2 id="gig-alerts-heading">Area alerts ${data.unseen ? `<span class="chip ok">${esc(data.unseen)} unread</span>` : ''}</h2>
@@ -283,6 +308,22 @@
       } catch (error) { message(error.message || 'Could not save your change.', true); }
       finally { saving = false; body.removeAttribute('aria-busy'); }
     }
+    function setCity() {
+      if (user !== account()) return;
+      const next = norm(cityInput.value);
+      if (cityKey) {
+        try {
+          if (next) sessionStorage.setItem(cityKey, cityInput.value.trim());
+          else sessionStorage.removeItem(cityKey);
+        } catch { /* Keep filtering if storage is blocked. */ }
+      }
+      if (next === city) return;
+      city = next;
+      // Keep input focus and drafts in the alerts, manual entry and calendar forms.
+      if (body.querySelector('#gig-events')) drawEvents();
+      drawDiscovery();
+    }
+    cityInput.addEventListener('input', setCity);
     node.addEventListener('change', event => { if (event.target.id === 'gig-filter') { filter = event.target.value; drawEvents(); } });
     node.addEventListener('submit', event => {
       event.preventDefault();
@@ -310,8 +351,10 @@
     });
     node.addEventListener('click', event => {
       const button = event.target.closest('button');
-      if (!button || saving) return;
+      if (!button) return;
       const d = button.dataset;
+      if ('gigCity' in d) { cityInput.value = d.gigCity; setCity(); return; }
+      if (saving) return;
       if ('seen' in d) action(() => api('/seen','POST',{ alerts:data.alerts.filter(a => !a.seen).map(({id,revision}) => ({id,revision})) }), 'Alerts marked as read.');
       else if (d.edit) { edit = data.events.find(g => g.id === d.edit); draw(); body.querySelector('#gig-manual input')?.focus(); }
       else if ('stopEdit' in d) { edit = null; draw(); body.querySelector('#gig-manual-panel summary')?.focus(); }

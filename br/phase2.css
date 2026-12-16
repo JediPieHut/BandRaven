@@ -1,24 +1,31 @@
 /* App finishes. The stock routes, dialogs and dock own all actions and state. */
 :root {
-  --ph-bg: #171512;
-  --ph-face: #1d1a16;
-  --ph-panel: #25211c;
-  --ph-raised: #2e2820;
-  --ph-hover: #3a3025;
-  --ph-line: #3c332a;
-  --ph-edge: #5a4837;
-  --ph-paper: #f2e7d4;
-  --ph-copy: #d6c6b0;
-  --ph-muted: #aa9984;
-  --ph-bright: #f9cd91;
-  --ph-signal: #e6ad68;
-  --ph-signal-rgb: 230, 173, 104;
-  --ph-pressed: #b9854a;
-  --ph-ink: #21170d;
-  --ph-shine: rgb(255 247 232 / .11);
-  --ph-grain-ink: rgb(255 247 232 / .04);
+  /* Default Crate uses the original BandRaven colours; finishes can override them. */
+  --ph-bg: var(--bg);
+  --ph-face: var(--bg-elev);
+  --ph-panel: var(--surface);
+  --ph-raised: var(--surface-2);
+  --ph-upper: var(--surface-3);
+  --ph-hover: var(--surface-4);
+  --ph-line: var(--line);
+  --ph-edge: var(--line-2);
+  --ph-strong-edge: var(--line-3);
+  --ph-paper: var(--text);
+  --ph-copy: var(--text-2);
+  --ph-muted: var(--text-3);
+  --ph-bright: var(--accent-h);
+  --ph-signal: var(--accent);
+  --ph-signal-rgb: var(--accent-rgb);
+  --ph-pressed: var(--accent-d);
+  --ph-ink: var(--bg);
+  --ph-shine: rgb(228 226 228 / .11);
+  --ph-grain-ink: rgb(228 226 228 / .04);
   --ph-depth: rgb(0 0 0 / .48);
-  --ph-reel-center: #29231c;
+  --ph-reel-center: var(--surface-3);
+  --ph-raven-size: clamp(440px, 52vw, 760px);
+  --ph-raven-position: right top -5vw;
+  --ph-raven-opacity: .56;
+  --ph-raven-art: url("assets/landing-signal-map-raven-v2.png");
   --ph-shadow: var(--s1) var(--s1) 0 var(--ph-depth);
   --ph-spine: var(--s1);
   --ph-sleeve-inset: var(--s2);
@@ -51,9 +58,11 @@ html[data-finish="desk"] {
   --ph-face: #161a1c;
   --ph-panel: #1c2225;
   --ph-raised: #242c30;
+  --ph-upper: var(--ph-raised);
   --ph-hover: #2d3639;
   --ph-line: #303a3e;
   --ph-edge: #415157;
+  --ph-strong-edge: var(--ph-muted);
   --ph-paper: #edf2ef;
   --ph-copy: #ccd9d8;
   --ph-muted: #a4b3b5;
@@ -74,9 +83,11 @@ html[data-finish="tape"] {
   --ph-face: #1b1b22;
   --ph-panel: #23242d;
   --ph-raised: #2d2d38;
+  --ph-upper: var(--ph-raised);
   --ph-hover: #383746;
   --ph-line: #383843;
   --ph-edge: #565366;
+  --ph-strong-edge: var(--ph-muted);
   --ph-paper: #faeee8;
   --ph-copy: #ded0ce;
   --ph-muted: #b0a2af;
@@ -98,11 +109,11 @@ body:has(#appStage:not(.hidden)) {
   --bg-elev: var(--ph-face);
   --surface: var(--ph-panel);
   --surface-2: var(--ph-raised);
-  --surface-3: var(--ph-raised);
+  --surface-3: var(--ph-upper);
   --surface-4: var(--ph-hover);
   --line: var(--ph-line);
   --line-2: var(--ph-edge);
-  --line-3: var(--ph-muted);
+  --line-3: var(--ph-strong-edge);
   --text: var(--ph-paper);
   --text-2: var(--ph-copy);
   --text-3: var(--ph-muted);
@@ -113,7 +124,7 @@ body:has(#appStage:not(.hidden)) {
   color-scheme: dark;
 }
 
-html:not([data-accent]) body:has(#appStage:not(.hidden)) {
+html:is([data-finish="desk"], [data-finish="tape"]):not([data-accent]) body:has(#appStage:not(.hidden)) {
   --accent: var(--ph-signal);
   --accent-h: var(--ph-bright);
   --accent-d: var(--ph-pressed);
@@ -125,11 +136,26 @@ html:not([data-accent]) body:has(#appStage:not(.hidden)) {
   --accent-ring: rgba(var(--ph-signal-rgb), .30);
   --accent-line: rgba(var(--ph-signal-rgb), .54);
 }
+html[data-finish="crate"]:not([data-accent]) body:has(#appStage:not(.hidden)) {
+  --accent-ink: var(--ph-ink);
+}
+html[data-finish="crate"]:not([data-accent]) body:has(#appStage:not(.hidden)) .btn-primary:active { color: white; }
 
 #appStage { background: var(--bg); }
-#appStage::before { display: none; }
+#appStage::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(100%, var(--ph-raven-size));
+  pointer-events: none;
+  background: var(--ph-raven-art) var(--ph-raven-position) / var(--ph-raven-size) auto no-repeat;
+  opacity: var(--ph-raven-opacity);
+  mask-image: radial-gradient(ellipse at 65% 30%, black 0 10%, transparent 72%);
+  mix-blend-mode: screen;
+}
 .br-ph2-column { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; }
 .br-ph2-mast {
+  position: relative; z-index: 1;
   flex: none;
   min-height: var(--ph-mast-height);
   display: flex;
@@ -179,7 +205,7 @@ html:not([data-accent]) body:has(#appStage:not(.hidden)) {
 #appStage .rail-item.active::before { inset-inline-start: 0; background: var(--ph-signal); }
 #appStage .rail-item:focus-visible { outline: 2px solid var(--ph-bright); outline-offset: -2px; }
 #appStage .rail-foot { padding-inline: var(--s1); }
-#appStage .rail-help { min-height: var(--ph-hit); min-width: var(--ph-hit); margin-inline-start: 0; }
+
 #appStage .wrap { max-width: var(--ph-sheet-limit); padding-inline: var(--ph-page-gutter); }
 #appStage .page-head h1, #appStage .rel-header-title { font-size: var(--ph-page-title); font-weight: 625; line-height: 1; letter-spacing: -.055em; }
 #appStage :is(.page-head h1, .rel-header-title) i { letter-spacing: -.075em; }
@@ -188,7 +214,7 @@ body:has(#appStage:not(.hidden)) #demoBar:not([hidden]) { background: var(--ph-p
 body:has(#appStage:not(.hidden)) #demoBar strong { color: var(--ph-signal); }
 
 /* Release jackets and shelf dividers. */
-#appStage .rel-header { backdrop-filter: none; }
+#appStage .rel-header { background: color-mix(in srgb, var(--bg-elev) 78%, transparent); }
 #appStage .rel-header-inner { max-width: var(--ph-sheet-limit); padding-inline: var(--ph-page-gutter); }
 #appStage .rel-header-title { flex-basis: 100%; margin-block: var(--s2); white-space: normal; }
 #appStage .rel-header-count { vertical-align: middle; letter-spacing: 0; }
@@ -305,6 +331,7 @@ html[data-finish="tape"] #playerDock:has(#pdockPlay:not([hidden])) #pdockArt::af
   #appStage .lib-split { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 880px) {
+  #appStage { --ph-raven-position: right -46px top 0; --ph-raven-opacity: .48; }
   .br-ph2-mast-route { display: none; }
   .br-ph2-mobile-brand { display: inline-block; color: var(--text); font-size: 21px; font-weight: 650; letter-spacing: -.04em; }
   .br-ph2-mobile-brand i { font: italic 1.1em var(--serif); }

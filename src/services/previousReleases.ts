@@ -75,7 +75,7 @@ export async function readPreviousPage(target: PreviousTarget, window: PreviousW
     const rows = result.releases.filter(r => inWindow(r.releaseDate, window)).map(r => {
       const albumId = r.amEmbedUrl!.split("/").at(-1);
       // Construct links from the catalogue ID and storefront, not provider-supplied URLs.
-      return { ...r, coverUrl: null, deepLinks: { ...r.deepLinks, apple_music: `https://music.apple.com/${sf}/album/${albumId}` } };
+      return { ...r, deepLinks: { ...r.deepLinks, apple_music: `https://music.apple.com/${sf}/album/${albumId}` } };
     });
     return { cursor: nextPage(page, result.hasNext), rows };
   }
@@ -129,8 +129,8 @@ export async function readPreviousPage(target: PreviousTarget, window: PreviousW
       }
     }
     if (!inWindow(str(release.released), window)) continue;
-    rows.push(...discogsEdition(release, str(release.artist) || (kind === "artist" ? name : "")).map(r => ({
-      ...r, coverUrl: null, ...(kind === "label" ? { label: name, deepLinks: { ...r.deepLinks, _label_discogs_ids: id } } : {}),
+    rows.push(...discogsEdition(release, str(release.artist) || (kind === "artist" ? name : ""), true).map(r => ({
+      ...r, ...(kind === "label" ? { label: name, deepLinks: { ...r.deepLinks, _label_discogs_ids: id } } : {}),
     })));
   }
   const hasNext = Number(rec(data.pagination).pages) > page;

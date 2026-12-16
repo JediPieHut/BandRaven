@@ -308,17 +308,17 @@ window.BR = (function () {
     card.scrollIntoView({ block: "nearest" });
   }
 
-  function kbModalOpen() { var m = $("#kbShortcutsModal"); return m && !m.hidden; }
+  function kbModalOpen() { return Boolean($("#kbShortcutsModal")?.open); }
   function openKbModal() {
-    var m = $("#kbShortcutsModal"); if (!m) return;
+    var m = $("#kbShortcutsModal"); if (!m || m.open) return;
     var body = m.querySelector(".kb-modal-body");
     if (body) body.innerHTML = SHORTCUTS.filter(s => !demo || s.desc !== "Go to Settings").map(function(s) {
       var keys = s.keys.map(function(k) { return '<kbd class="kb-key">' + esc(k) + '</kbd>'; }).join(s.keys.length > 1 ? ' <span class="kb-then">then</span> ' : '');
       return '<div class="kb-row-keys">' + keys + '</div><div class="kb-desc">' + esc(s.desc) + '</div>';
     }).join("");
-    m.hidden = false;
+    m.showModal();
   }
-  function closeKbModal() { var m = $("#kbShortcutsModal"); if (m) m.hidden = true; }
+  function closeKbModal() { $("#kbShortcutsModal")?.close(); }
 
   var _gPrefix = false, _gTimer = null;
   function bindKeys() {
@@ -326,12 +326,12 @@ window.BR = (function () {
       const tag = (e.target.tagName || "").toLowerCase();
       const typing = tag === "input" || tag === "textarea" || tag === "select" || e.target.isContentEditable;
       if (e.key === "Escape") {
-        if (kbModalOpen()) { closeKbModal(); return; }
+        if (kbModalOpen()) { e.preventDefault(); closeKbModal(); return; }
         if (!$("#mobileNavOverflow").hidden) { e.preventDefault(); setMobileMore(false, true); return; }
         closeSheet();
         return;
       }
-      if (typing || $("#tabbar").contains(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (kbModalOpen() || typing || $("#tabbar").contains(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
 
       // gmail-style "g then x" navigation sequences.
       if (_gPrefix) {
@@ -365,8 +365,9 @@ window.BR = (function () {
         if (e.target === modal || e.target.closest(".kb-modal-close")) closeKbModal();
       });
     }
-    var helpBtn = $("#kbHelpBtn");
-    if (helpBtn) helpBtn.onclick = openKbModal;
+    document.addEventListener("click", function(e) {
+      if (e.target.closest("#kbHelpBtn")) openKbModal();
+    });
   }
   function railPinToggle() { $("#rail").classList.toggle("pinned"); }
 

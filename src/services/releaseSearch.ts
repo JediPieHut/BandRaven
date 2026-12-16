@@ -5,6 +5,7 @@
 
 import { type ApiRecord, str, rec, arr, bool } from "../utils/apiRecord.js";
 import { getAppleDevToken } from "../utils/apple.js";
+import { discogsArtwork, discogsEditionIdentity, normalizeAppleArtwork } from "./releaseMedia.js";
 import { canonicalProfile } from "../utils/profileLinks.js";
 import { MUSICBRAINZ_ID, musicBrainzIntelligence } from "./musicbrainz.js";
 import { dedupeReleaseSignals, type IdentityKind, type ReleaseSignal } from "./releaseMatching.js";
@@ -284,9 +285,8 @@ function appleArtistCreditScore(album: ApiRecord, artistName: string): number {
   return artistMatchesFeatureCredit(artistName, credit) ? 2 : 0;
 }
 
-function appleArtworkUrl(attrs: ApiRecord, size = "600"): string | null {
-  const url = str(rec(attrs.artwork).url);
-  return url ? url.replace("{w}", size).replace("{h}", size) : null;
+function appleArtworkUrl(attrs: ApiRecord): string | null {
+  return normalizeAppleArtwork(str(rec(attrs.artwork).url));
 }
 
 function appleReleaseType(attrs: ApiRecord): string {
@@ -499,18 +499,18 @@ export async function findAppleReleaseMatch(
 // ── Discogs — release artwork (full /releases/{id} endpoint) ─
 
 export async function fetchDiscogsReleaseArtwork(discogsReleaseUrl: string): Promise<string | null> {
-  const m = discogsReleaseUrl.match(/\/release\/(\d+)/);
-  if (!m) return null;
+  const identity = discogsEditionIdentity(discogsReleaseUrl);
+  if (!identity) return null;
   const token = process.env.DISCOGS_TOKEN;
   try {
     const headers: Record<string, string> = { "User-Agent": UA };
     if (token) headers.Authorization = `Discogs token=${token}`;
-    const res = await fetch(`https://api.discogs.com/releases/${m[1]}`, { headers, signal: AbortSignal.timeout(8000) });
+    const res = await fetch(`https://api.discogs.com/${identity.type}s/${identity.id}`, { headers, redirect: 'error', signal: AbortSignal.timeout(8000) });
     if (!res.ok) return null;
     const data = await res.json() as ApiRecord;
     const images = arr(data.images);
     const primary = images.find((i) => str(i.type) === "primary") || images[0];
-    return primary ? str(primary.uri) || null : null;
+    return String(data.id) === identity.id && primary ? discogsArtwork(str(primary.uri)) : null;
   } catch {
     return null;
   }
@@ -543,7 +543,7 @@ async function fetchDiscogsArtistReleases(artistId: number, artistName: string, 
     .slice(0, 15);
 }
 
-export function discogsEdition(r: ApiRecord, artistName: string): ReleaseResult[] {
+export function discogsEdition(r: ApiRecord, artistName: string, historical = false): ReleaseResult[] {
   const id = String(r.id ?? "");
   const title = str(r.title);
   if (!/^[1-9]\d{0,14}$/.test(id) || !title || !artistName) return [];
@@ -554,7 +554,7 @@ export function discogsEdition(r: ApiRecord, artistName: string): ReleaseResult[
   return [{
     artistName, title, releaseDate,
     releaseType: /\bcompilation\b/.test(format) ? 'Compilation' : /\bep\b/.test(format) ? 'EP' : /\bsingle\b/.test(format) ? 'Single' : 'Album',
-    source: 'discogs', coverUrl: str(r.thumb) || str(r.cover_image) || null,
+    source: 'discogs', coverUrl: discogsArtwork(str(r.cover_image), historical) || discogsArtwork(str(r.thumb), historical),
     label: label || null, genre: genre || null,
     deepLinks: {
       discogs: `https://www.discogs.com/${r.type === 'master' ? 'master' : 'release'}/${id}`,

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { expect } from '@playwright/test';
 
 const root = new URL('../', import.meta.url);
 const source = path => readFile(new URL(path, root));
@@ -60,6 +61,8 @@ const apply = dialog => dialog.getByRole('button', { name: 'Apply changes', exac
 test('requires preview and Apply, rejects partial or unsupported commands, and supports undo/reset', { skip }, async t => {
   await run(t, async (page, dialog) => {
     assert.equal(await finish(page), 'crate');
+    assert.equal((await token(page, '--bg')).trim(), '#050505');
+    assert.equal((await token(page, '--accent')).trim(), '#5b6df5');
     await preview(dialog, 'Set finish to tape');
     const crate = await token(page, '--surface');
     assert.equal(await finish(page), 'crate');
@@ -188,4 +191,29 @@ test('opens from a launcher added later and clears its state on demo exit', { sk
     assert.equal(await finish(page), 'crate');
     await dialog.waitFor({ state: 'hidden' });
   });
+});
+
+test('Settings offers named keyboard help without the desktop rail question mark', { skip }, async t => {
+  await run(t, async (page, workbench) => {
+    await page.keyboard.press('Escape');
+    await workbench.waitFor({ state: 'hidden' });
+    await expect(page.locator('#rail').getByRole('button', { name: 'Keyboard shortcuts' })).toHaveCount(0);
+    await page.keyboard.press('g');
+    await page.keyboard.press('s');
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+    const help = page.getByRole('button', { name: 'Keyboard shortcuts', exact: true });
+    await help.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    await expect(dialog.getByText('Show keyboard shortcuts', { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(help).toBeFocused();
+    await page.keyboard.press('?');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(help).toBeFocused();
+  }, { demo: false });
 });

@@ -27,6 +27,8 @@ test('a saved copy keeps its controls and remains available while discovery fail
     });
     await page.reload();
     await expect(fromLibrary.getByText('Checking Festivalbeats…')).toBeVisible();
+    await page.getByRole('button',{name:'Berlin',exact:true}).click();
+    await expect(fromLibrary.getByText('Checking Festivalbeats…')).toBeVisible();
     await inSaved.getByRole('button',{name:'Edit',exact:true}).click();
     const title = page.getByLabel('Event title');
     await title.fill('Unsaved draft');
@@ -40,6 +42,124 @@ test('a saved copy keeps its controls and remains available while discovery fail
     await context.close();
   }
 });
+
+for (const width of [320, 390, 1440]) {
+  test(`city filters discovery, manual gigs and calendars without changing alerts at ${width}px`, async ({browser, baseURL}, info) => {
+    test.skip(process.env.BANDRAVEN_TEST_GIG_ACCOUNTS !== '1', 'Run with the disposable Gigs HTTP fixture.');
+    const mobile = width < 880;
+    const context = await browser.newContext({ baseURL, serviceWorkers:'block', viewport:{width,height:844},
+      hasTouch:mobile, isMobile:mobile, reducedMotion:'reduce' });
+    const page = await context.newPage();
+    const errors:string[] = [], gigRequests:string[] = [];
+    const cleanup:string[] = [];
+    page.on('pageerror', err => errors.push(err.message));
+    page.on('request', req => {
+      if (new URL(req.url()).pathname.startsWith('/gigs')) gigRequests.push(`${req.method()} ${req.url()}`);
+    });
+    try {
+      await context.addInitScript(() => {
+        for (const method of ['getCurrentPosition','watchPosition'] as const) {
+          navigator.geolocation[method] = () => { throw new Error('Unexpected geolocation request'); };
+        }
+      });
+      await context.route('**/*', route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+      await context.addCookies([{ name:'bg_session',value:'fixture-a',url:baseURL! }]);
+      const date = new Date(Date.now() + 40*864e5).toISOString().slice(0,10);
+      const manualTitle = `Manual Leipzig ${width}`;
+      const calendarTitle = `Calendar Berlin ${width}`;
+      const manual = await context.request.post('/gigs/events', {data:{title:manualTitle,artist:'Confirmed Act',
+        city:'Leipzig',venue:'Fixture Hall',start:`${date}T20:00`,zone:'Europe/Berlin'}});
+      expect(manual.ok()).toBe(true);
+      cleanup.push(`/gigs/events/${(await manual.json()).id}`);
+      const imported = await context.request.post('/gigs/import', {data:{kind:'venue',name:calendarTitle,city:'Berlin',zone:'Europe/Berlin',
+        calendar:['BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT',`UID:city-filter-${width}`,`SUMMARY:${calendarTitle}`,
+          'X-ARTIST:Confirmed Act',`DTSTART;TZID=Europe/Berlin:${date.replaceAll('-','')}T210000`,'LOCATION:Calendar Hall','END:VEVENT','END:VCALENDAR',''].join('\r\n')}});
+      expect(imported.ok()).toBe(true);
+      const before = await (await context.request.get('/gigs')).json();
+      cleanup.push(`/gigs/sources/${before.sources.find((source: {details: {name: string}}) => source.details.name === calendarTitle).id}`);
+      await page.goto('/app.html#gigs');
+      const city = page.getByLabel('Filter gigs by city', {exact:true});
+      const berlin = page.getByRole('button', {name:'Berlin',exact:true});
+      const clear = page.getByRole('button', {name:'Clear city',exact:true});
+      const discovered = page.getByRole('region', {name:'From your library'});
+      const saved = page.getByRole('region', {name:'Saved gigs'});
+      const listing = discovered.getByRole('heading', {name:'Provider lineup fixture',exact:true});
+      const manualCard = saved.getByRole('article').filter({hasText:manualTitle});
+      const calendarCard = saved.getByRole('article').filter({hasText:calendarTitle});
+      await expect(listing).toBeVisible();
+      await expect(manualCard).toBeVisible();
+      await expect(calendarCard).toBeVisible();
+      await expect(city).toHaveValue('');
+      for (const control of [city, berlin, clear]) {
+        expect(await control.evaluate(el => {
+          const box = el.getBoundingClientRect();
+          return box.height >= 44 && box.width >= 44 && box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom < innerHeight;
+        })).toBe(true);
+      }
+      expect(await city.evaluate(el => el.getBoundingClientRect().bottom < document.querySelector('#gig-discovery-heading')!.getBoundingClientRect().top)).toBe(true);
+      const chooseBerlin = mobile ? () => berlin.tap() : () => berlin.press('Enter');
+      await chooseBerlin();
+      await expect(city).toHaveValue('Berlin');
+      await expect(listing).toBeVisible();
+      await expect(calendarCard).toBeVisible();
+      await expect(manualCard).toHaveCount(0);
+      await page.screenshot({path:info.outputPath(`gigs-city-${width}.png`)});
+      await saved.getByLabel('Show').selectOption('followed');
+      await expect(calendarCard).toHaveCount(0);
+      await saved.getByLabel('Show').selectOption('all');
+      await expect(calendarCard).toBeVisible();
+      await city.fill('  lEiPzIg  ');
+      await expect(city).toBeFocused();
+      await expect(manualCard).toBeVisible();
+      await expect(calendarCard).toHaveCount(0);
+      await expect(discovered.getByText('No discovered gigs match this city.')).toBeVisible();
+      await manualCard.getByRole('button',{name:'Edit',exact:true}).click();
+      await page.getByLabel('Event title').fill('Unsaved city-filter draft');
+      await city.fill('Oslo');
+      await expect(saved.getByText('No saved gigs match this city.')).toBeVisible();
+      await expect(page.getByLabel('Event title')).toHaveValue('Unsaved city-filter draft');
+      if (mobile) await clear.tap(); else await clear.click();
+      await expect(city).toHaveValue('');
+      await expect(manualCard).toBeVisible();
+      await expect(listing).toBeVisible();
+      await expect(calendarCard).toBeVisible();
+      await chooseBerlin();
+      expect(gigRequests.filter(req => !req.endsWith('/gigs/badge')).sort()).toEqual([
+        `GET ${baseURL}/gigs`, `GET ${baseURL}/gigs/discovery`,
+      ]);
+
+      gigRequests.length = 0;
+      await page.goto('/app.html?demo=1#gigs');
+      await expect(city).toHaveValue('');
+      await city.fill('Hamburg');
+      await expect(page.getByRole('heading',{name:'Soft Map at North Steps'})).toBeVisible();
+      await expect(page.getByRole('heading',{name:'Night Relay at Switchyard'})).toHaveCount(0);
+      await page.reload();
+      await expect(city).toHaveValue('Hamburg');
+      page.once('dialog', d=>d.accept());
+      await page.locator('#demoReset').click();
+      await page.locator(`${mobile ? '#tabbar' : '#railNav'} [data-route=gigs]`).click();
+      await expect(city).toHaveValue('');
+      await expect(page.getByRole('heading',{name:'Night Relay at Switchyard'})).toBeVisible();
+      expect(gigRequests).toEqual([]);
+      await page.locator('#demoBar').getByRole('link',{name:'Exit'}).click();
+      await page.locator(`${mobile ? '#tabbar' : '#railNav'} [data-route=gigs]`).click();
+      await expect(city).toHaveValue('Berlin');
+      await expect(calendarCard).toBeVisible();
+      expect(await (await context.request.get('/gigs')).json()).toEqual(before);
+      await context.addCookies([{ name:'bg_session',value:'fixture-b',url:baseURL! }]);
+      await page.reload();
+      await expect(city).toHaveValue('');
+      await expect(calendarCard).toHaveCount(0);
+      expect(await page.locator('#main').evaluate(el => el.scrollWidth-el.clientWidth)).toBeLessThan(3);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.addCookies([{ name:'bg_session',value:'fixture-a',url:baseURL! }]);
+      for (const path of cleanup) await context.request.delete(path);
+      await context.close();
+    }
+  });
+}
 
 for (const width of [390, 1440]) {
   test(`Gigs demo saves area preferences and clears unseen alerts at ${width}px`, async ({browser, baseURL}, info) => {

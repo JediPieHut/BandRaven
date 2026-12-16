@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="BandRaven" />
 <link rel="apple-touch-icon" href="/br/icons/icon-192.png" />
-
+<link rel="stylesheet" href="br/fonts.css" />
 <link rel="stylesheet" href="br/core.css" />
 <link rel="stylesheet" href="br/screens.css" />
 <link rel="stylesheet" href="br/player-dock.css" />
@@ -52,7 +52,6 @@
       <nav class="rail-nav" id="railNav" aria-label="Main navigation"></nav>
       <div class="rail-spacer"></div>
       <div class="rail-foot">
-        <button class="rail-help" id="kbHelpBtn" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
         <div class="rail-user" id="railUser">
           <div class="rail-avatar"></div>
           <div class="rail-user-meta">
@@ -96,15 +95,15 @@
   <aside class="sheet" id="sheet" aria-hidden="true"></aside>
 
   <!-- keyboard shortcuts help -->
-  <div id="kbShortcutsModal" class="kb-modal" hidden aria-modal="true" role="dialog" aria-label="Keyboard shortcuts">
+  <dialog id="kbShortcutsModal" class="kb-modal" aria-labelledby="kbShortcutsTitle">
     <div class="kb-modal-panel">
       <div class="kb-modal-header">
-        <span>Keyboard shortcuts</span>
-        <button class="kb-modal-close" type="button" aria-label="Close">✕</button>
+        <span id="kbShortcutsTitle">Keyboard shortcuts</span>
+        <button class="kb-modal-close" type="button" aria-label="Close" autofocus>✕</button>
       </div>
       <div class="kb-modal-body"></div>
     </div>
-  </div>
+  </dialog>
 
   <!-- persistent player dock (mini-bar ↔ expanded card footer) -->
   <aside class="br-player-dock" id="playerDock" aria-label="Release player" aria-hidden="true" hidden></aside>

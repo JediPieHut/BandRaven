@@ -2,6 +2,16 @@
 (function () {
   var BR = window.BR, IC = BR.IC, state = BR.state, $ = BR.$, $$ = BR.$$, esc = BR.esc;
 
+  // Keep the Library stylesheet separate from the shared shell and carry its asset version.
+  if (document.currentScript?.src) {
+    const url = new URL(document.currentScript.src);
+    url.pathname = url.pathname.replace(/\.js$/, '.css');
+    const stylesheet = document.createElement('link');
+    stylesheet.rel = 'stylesheet';
+    stylesheet.href = url.href;
+    document.head.append(stylesheet);
+  }
+
   var STATUS = { matched: ["ok", "Matched"], ambiguous: ["warn", "Resolve ›"], pending: ["warn", "Pending"], unmatched: ["err", "New"], matching: ["pending", "..."], not_found: ["err", "Not found"] };
   function prov(p) { return p === "apple_music" ? IC.apple : p === "spotify" ? IC.spotify : p === "discogs" ? IC.discogs : ""; }
   function normName(s) { return String(s || "").toLowerCase().normalize("NFC").replace(/[^\p{L}\p{M}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim(); }
@@ -46,19 +56,21 @@
       ? '<button type="button" class="chip warn lib-sync-issue" title="' + esc(item.syncIssue) + '">Needs profile</button>'
       : '<span class="chip ' + cls + '"><span class="dot"></span>' + label + '</span>';
     return '<div class="lib-row-wrap">' +
-      '<div class="lib-row" data-key="' + key + '" data-id="' + esc(item.id || "") + '" data-status="' + esc(s) + '">' +
+      '<div class="lib-row" data-key="' + key + '" data-id="' + esc(item.id || "") + '" data-name="' + esc(item.name) + '" data-matched-name="' + esc(item.matchedName || '') + '" data-status="' + esc(s) + '">' +
+        profileArt(item) +
         '<span class="lib-check">' + IC.check + '</span>' +
-        '<span class="lib-name">' + esc(item.name) +
-          (item.matchedName || item.matched_name ? ' <span style="color:var(--text-3);font-size:11px">\u2192 ' + esc(item.matchedName || item.matched_name) + '</span>' : "") +
-          (pIcon ? '<span class="prov">' + prov(pIcon) + '</span>' : "") +
-        '</span>' +
-        '<span class="lib-status">' + status + '</span>' +
+        '<h3 class="lib-profile-title" aria-label="' + esc(item.name) + '"><button type="button" class="lib-name" aria-expanded="false">' + esc(item.name) + '</button></h3>' +
+        '<span class="lib-status">' + status +
+        ((item.matchedName && item.matchedName !== item.name) || pIcon ? '<span class="lib-profile-match">' +
+          (pIcon ? '<span class="prov" aria-hidden="true">' + prov(pIcon) + '</span>' : '') +
+          (item.matchedName && item.matchedName !== item.name ? esc(item.matchedName) : '') + '</span>' : '') + '</span>' +
+        '<div class="lib-profile-actions">' +
         '<a class="lib-disc-btn lib-history-link" aria-label="' + esc(item.name + ' release history') + '" href="' + esc(BR.entityHistory.href({ kind: key.startsWith('label:') ? 'label' : 'artist', id: item.id, name: item.name })) + '">History</a>' +
-        '<button class="lib-edit-btn" title="Edit links" data-id="' + esc(item.id || "") + '">' + IC.pencil + '</button>' +
-        '<button class="lib-del-btn" title="Remove ' + esc(item.name) + '" data-id="' + esc(item.id || "") + '">' + IC.x + '</button>' +
-      '</div>' +
+        '<button type="button" class="lib-edit-btn" title="Edit links" data-id="' + esc(item.id || "") + '">' + IC.pencil + '<span>Edit profile</span></button>' +
+        '<button type="button" class="lib-del-btn" title="Remove ' + esc(item.name) + '" data-id="' + esc(item.id || "") + '">' + IC.x + '</button>' +
+      '</div></div>' +
       (key.startsWith('label:') ? labelDetail(item, links) :
-      '<div class="lib-detail" style="display:none;padding:0 12px 12px 44px;border-bottom:1px solid var(--line)">' +
+      '<div class="lib-detail lib-artist-detail" style="display:none">' +
         '<div style="display:flex;flex-direction:column;gap:8px;max-width:480px">' +
           (item.syncIssue ? '<p>' + esc(item.syncIssue) + '</p>' : '') +
           '<div style="display:flex;align-items:center;gap:8px"><span style="width:20px;text-align:center">' + (IC.user || '&nbsp;') + '</span><span style="font-size:11px;width:80px;color:var(--text-3)">Name</span>' +
@@ -82,7 +94,224 @@
             '<input class="input detail-inp" type="url" data-key="musicbrainz" value="' + esc(links.musicbrainz || '') + '" aria-label="MusicBrainz artist URL" style="display:none" /></div>') +
           '<div role="alert"></div><button class="btn btn-sm btn-primary detail-save" data-id="' + esc(item.id) + '" style="align-self:flex-start;margin-top:4px;display:none">Save</button>' +
           (BR.social?.shareButton(item) || '') +
-        '</div></div>') + '</div>';
+        '</div></div>') + shelfBody() + '</div>';
+  }
+
+  function coverURL(value) {
+    if (window.BRDemo && typeof value === 'string' && value.startsWith('data:image/svg+xml,')) return value;
+    const url = BR.follow.safeLink(value);
+    return url && (url.startsWith('https://') || new URL(url).origin === window.location.origin) ? url : '';
+  }
+
+  function artImage(url) {
+    return `<img src="${esc(url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
+  }
+
+  function profileArt(item) {
+    const artwork = coverURL(item.matchedArtwork);
+    return `<div class="lib-profile-art" aria-hidden="true">${IC.releases || ''}${artwork ? artImage(artwork) : ''}</div>`;
+  }
+
+  function shelfBody() {
+    return '<div class="lib-shelf" aria-busy="true"><p class="lib-shelf-message">Loading releases…</p></div>';
+  }
+
+  function shelfNav() {
+    return '<div class="lib-section-nav" role="group" aria-label="Library sections">' +
+      '<button class="btn btn-sm" type="button" data-lib-jump="artist" aria-label="Jump to artists">Artists</button>' +
+      '<button class="btn btn-sm" type="button" data-lib-jump="label" aria-label="Jump to labels">Labels</button></div>';
+  }
+
+  // These account-scoped reads already include saved historical membership. The
+  // legacy label endpoint can also fall back to a name when no ID is saved; skip
+  // that path so a release cannot appear on the strength of its label text alone.
+  function labelIdentity(item) {
+    const links = item.matchedLinks || {};
+    const discogs = links.discogs ?? (item.matchedProvider === 'discogs' ? `https://www.discogs.com/label/${item.matchedProviderId}` : '');
+    const musicbrainz = links.musicbrainz ?? (item.matchedProvider === 'musicbrainz' ? `https://musicbrainz.org/label/${item.matchedProviderId}` : '');
+    // Match the label route's accepted Discogs profile syntax, not the more
+    // permissive search parser (which also accepts HTTP and query strings).
+    const id = Number(!/[\s\p{Cc}]/u.test(discogs) && /^https:\/\/(?:www\.)?discogs\.com\/(?:[a-z]{2}\/)?label\/(\d+)(?:-[^/?#\\]+)?\/?$/i.exec(discogs)?.[1]);
+    return `${Number.isSafeInteger(id) && id > 0 ? id : ''}:${BR.follow.mbidOf('label', musicbrainz) || ''}`;
+  }
+
+  function addShelfActions(card, release, members) {
+    if (window.BRDemo) return;
+    const sources = BR.player.sources(release);
+    const links = release.deepLinks || release.deep_links || {};
+    const actions = card.querySelector('.rel-save-actions');
+    const external = sources.find(source => source.href) || ['discogs', 'musicbrainz', 'beatport'].map(key => ({
+      href: BR.follow.safeLink(links[key] || release[key + 'Url']), name: BR.follow.providers[key] || 'Beatport',
+    })).find(source => source.href);
+    if (external && !actions.querySelector('.rel-card-player')) actions.insertAdjacentHTML('beforeend',
+      `<a class="rel-card-action lib-release-source" href="${esc(external.href)}" target="_blank" rel="noopener noreferrer">Open on ${esc(external.name)}</a>`);
+
+    const bandcamp = sources.find(source => source.key === 'bandcamp' && source.href && !source.src);
+    if (bandcamp) {
+      // Attach to the saved Bandcamp observation, not a different member that
+      // happened to supply the caption for this grouped edition.
+      const saved = members.find(row => BR.player.sources(row).some(source => source.key === 'bandcamp' && source.href === bandcamp.href)) || release;
+      const details = document.createElement('button');
+      details.type = 'button'; details.className = 'rel-card-action lib-release-details'; details.textContent = 'Release details';
+      details.onclick = () => BR.openReleaseDetail(saved.id, undefined, { ...release, id: saved.id });
+      actions.append(details);
+    }
+  }
+
+  function shelfMediaRow(release, members) {
+    // On a direct Library visit the Releases feed cache can be empty. Point
+    // the shared resolver at the saved observation that carries the provider ID.
+    const apple = row => (row.deepLinks || row.deep_links)?.apple_music || row.amEmbedUrl || row.am_embed_url;
+    const discogs = row => (row.deepLinks || row.deep_links)?.discogs;
+    const lead = members.find(apple) || members.find(discogs);
+    return lead && lead.id !== release.id ? { ...release, id: lead.id } : release;
+  }
+
+  function hideBrokenArtwork(element) {
+    element.querySelectorAll('img').forEach(img => {
+      const hide = () => img.remove();
+      if (img.complete && !img.naturalWidth) hide();
+      else img.addEventListener('error', hide, { once: true });
+    });
+  }
+
+  function bindShelves(node) {
+    node._libShelfLoader?.stop();
+    const shelves = $$('.lib-shelf', node);
+    if (!shelves.length) return;
+    const account = state.user?.id, api = window.API, shared = BR.releaseCards, queue = [];
+    let active = true, pending = 0;
+    const live = el => active && el.isConnected && state.user?.id === account && window.API === api;
+    const observer = new IntersectionObserver(entries => {
+      for (const { isIntersecting, target } of entries) {
+        if (!isIntersecting) continue;
+        observer.unobserve(target);
+        enqueue(target);
+      }
+    }, { root: node.closest('#main'), rootMargin: '360px 0px' });
+    const hydrateRows = new WeakMap();
+    const mediaObserver = new IntersectionObserver(entries => {
+      for (const { isIntersecting, target } of entries) {
+        if (!isIntersecting) continue;
+        mediaObserver.unobserve(target);
+        if (live(target)) {
+          shared.hydrate(target, hydrateRows.get(target));
+        }
+      }
+    }, { root: node.closest('#main'), rootMargin: '240px 0px' });
+    const unmount = new MutationObserver(() => { if (!node.isConnected) node._libShelfLoader.stop(); });
+    unmount.observe(node.parentNode, { childList: true });
+    node._libShelfLoader = { stop() { active = false; observer.disconnect(); mediaObserver.disconnect(); unmount.disconnect(); queue.length = 0; } };
+    $$('.lib-profile-art', node).forEach(hideBrokenArtwork);
+    shelves.forEach(shelf => observer.observe(shelf));
+
+    function enqueue(shelf) {
+      queue.push(shelf);
+      drain();
+    }
+    function drain() {
+      // Large libraries shouldn't open one simultaneous request per follow.
+      while (pending < 4 && queue.length) {
+        const shelf = queue.shift();
+        if (!live(shelf)) continue;
+        pending++;
+        load(shelf).finally(() => { pending--; drain(); });
+      }
+    }
+    function message(shelf, text) {
+      shelf.innerHTML = `<p class="lib-shelf-message">${text}</p>`;
+      shelf.setAttribute('aria-busy', 'false');
+    }
+    async function load(shelf) {
+      const wrap = shelf.closest('.lib-row-wrap');
+      const kind = wrap.closest('.lib-list').dataset.kind;
+      const id = wrap.querySelector('.lib-row').dataset.id;
+      const item = listFor(kind).find(row => String(row.id) === id);
+      if (!item) return message(shelf, 'No saved releases yet.');
+      const identity = kind === 'label' && !window.BRDemo ? labelIdentity(item) : '';
+      if (identity === ':') return message(shelf, 'Save a Discogs or MusicBrainz label profile to see its releases.');
+      try {
+        const data = await (kind === 'artist' ? api.getArtistReleases(id) : api.getLabelReleases(id));
+        if (!live(shelf)) return;
+        if (!Array.isArray(data?.releases) || (identity && data.releases.length &&
+          (data.label?.id !== id || labelIdentity(data.label) !== identity))) throw Error('Invalid release response');
+        const distinct = new Map();
+        for (const row of data.releases) {
+          if (!row?.id || !row.title || row.dismissed || (kind === 'artist' && row.artistId !== id) ||
+            (kind === 'label' && row.labelId != null && row.labelId !== id)) continue;
+          if (!distinct.has(row.id)) distinct.set(row.id, kind === 'label' ? { ...row, labelId: id } : row);
+        }
+        const releases = shared.group([...distinct.values()]).sort((a, b) => String(b.releaseDate || '').localeCompare(String(a.releaseDate || '')));
+        if (!releases.length) return message(shelf, 'No saved releases yet.');
+        const art = wrap.querySelector('.lib-profile-art');
+        const covers = [...new Set(releases.map(row => coverURL(row.coverUrl || row.cover_url)).filter(Boolean))].slice(0, 4);
+        const mosaic = document.createElement('div');
+        mosaic.className = 'lib-cover-mosaic';
+        art.append(mosaic);
+        shared.paintLabelCovers(mosaic, covers);
+        // Keep verified release art visible while the shared lookup fills gaps.
+        if (kind === 'label' && covers.length < 4) shared.labelCovers(item).then(found => {
+          if (!live(shelf)) return;
+          const combined = [...new Set([...covers, ...found])].slice(0, 4);
+          if (combined.length === covers.length) return;
+          mosaic.replaceChildren();
+          shared.paintLabelCovers(mosaic, combined);
+        });
+        paint(shelf, releases, distinct);
+      } catch (_) {
+        if (!live(shelf)) return;
+        message(shelf, 'Couldn’t load releases.');
+        const retry = document.createElement('button');
+        retry.type = 'button'; retry.className = 'btn btn-sm'; retry.textContent = 'Retry releases';
+        retry.onclick = () => { retry.disabled = true; shelf.setAttribute('aria-busy', 'true'); enqueue(shelf); };
+        shelf.append(retry);
+      }
+    }
+    function paint(shelf, releases, byId) {
+      shelf.innerHTML = `<div class="lib-release-grid"></div>` +
+        (releases.length > 4 ? '<button type="button" class="btn btn-sm lib-shelf-more">Show more releases</button>' : '');
+      const grid = shelf.firstElementChild, more = shelf.querySelector('.lib-shelf-more');
+      let rendered = 0;
+      append(4);
+      shelf.setAttribute('aria-busy', 'false');
+      if (more) more.onclick = () => {
+        const first = rendered;
+        append(12);
+        const heading = grid.children[first]?.querySelector('[role=heading]');
+        heading?.focus({ preventScroll: true });
+        if (rendered === releases.length) more.remove();
+      };
+      function append(count) {
+        const end = Math.min(rendered + count, releases.length);
+        while (rendered < end) {
+          const release = releases[rendered];
+          grid.insertAdjacentHTML('beforeend', shared.render(release, rendered++, { readOnly: true }));
+          const card = grid.lastElementChild;
+          // Read the release caption before its actions, both on screen and by keyboard.
+          card.append(card.querySelector('.rel-srcs'), card.querySelector('.rel-save-actions'));
+          const title = card.querySelector('.rel-cap .a > span:last-child');
+          title?.setAttribute('role', 'heading');
+          title?.setAttribute('aria-level', '4');
+          if (title) title.tabIndex = -1;
+          shared.bindPlayer(card, release);
+          const members = (release._releaseIds || [release.id]).map(id => byId.get(id)).filter(Boolean);
+          addShelfActions(card, release, members);
+          if (!window.BRDemo) {
+            hydrateRows.set(card, shelfMediaRow(release, members));
+            mediaObserver.observe(card);
+          }
+        }
+      }
+    }
+  }
+
+  function bindShelfNav(node) {
+    $$('[data-lib-jump]', node).forEach(button => button.onclick = () => {
+      const heading = node.querySelector(`[data-lib-heading="${button.dataset.libJump}"]`);
+      if (!heading) return;
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: 'start' });
+    });
   }
 
   function colHTML(items, kind) {
@@ -96,7 +325,8 @@
     }
     var dir = state._libSort || "az";
     var s = items.slice().sort(function(a, b) { var na = (a.name||"").toLowerCase(), nb = (b.name||"").toLowerCase(); return na < nb ? (dir==="za"?1:-1) : na > nb ? (dir==="za"?-1:1) : 0; });
-    return '<div class="lib-list" data-kind="' + kind + '">' + s.map(function(it, i) { return rowHTML(it, kind + ":" + esc(it.id || i)); }).join("") + '</div>';
+    return '<div class="lib-list" data-kind="' + kind + '">' + s.map(function(it, i) { return rowHTML(it, kind + ":" + esc(it.id || i)); }).join("") +
+      '<p class="lib-filter-empty lib-shelf-message" hidden>No ' + (kind === 'artist' ? 'artists' : 'labels') + ' match these filters.</p></div>';
   }
 
   function needsAttention(item) {
@@ -113,9 +343,9 @@
       var matchedCount = state.libArtists.filter(function(a) { return (a.status || a.matchStatus) === "matched"; }).length;
       var needsCt = state.libArtists.concat(state.libLabels).filter(needsAttention).length;
       var needsActive = state._libNeedsAttention ? " is-active" : "";
-      return '<div class="wrap">' +
+      return '<div class="wrap lib-collection" id="library">' +
         '<div class="page-head">' +
-          '<div><p class="eyebrow">Your radar</p><h1>The <i>library</i></h1><p><span class="count" id="libCount">' + artistTotal + '</span> artists tracked &middot; <span class="lib-stat-accent" id="libMatchedCount">' + matchedCount + ' matched</span> &middot; <span id="libLabelSummary">' + labelTotal + (labelTotal === 1 ? ' label' : ' labels') + '</span></p></div>' +
+          '<div><p class="eyebrow">Your radar</p><h1>The <i>library</i></h1><p><span class="count" id="libCount">' + artistTotal + '</span> <span id="libArtistTerm">' + (artistTotal === 1 ? 'artist' : 'artists') + ' followed</span> &middot; <span class="lib-stat-accent" id="libMatchedCount">' + matchedCount + ' matched</span> &middot; <span id="libLabelSummary">' + labelTotal + (labelTotal === 1 ? ' label' : ' labels') + '</span></p></div>' +
         '</div>' +
         '<div class="lib-toolbar">' +
           '<div class="lib-toolbar-left">' +
@@ -149,23 +379,24 @@
         '<div class="bulkbar" id="bulkbar"><span class="ct"><span id="bulkCt">0</span> selected</span><span class="sep"></span>' +
           '<button class="btn btn-sm btn-danger" id="bulkDel">' + IC.trash + ' Delete</button>' +
           '<button class="btn btn-sm btn-ghost" id="bulkClear">Clear selection</button></div>' +
-        '<div class="lib-split">' +
-          '<div><div class="lib-col-head"><div class="lib-col-title"><h2>Artists</h2><span class="ct" id="libArtCt">' + artistTotal + '</span></div>' +
+        shelfNav() +
+        '<div class="lib-collection-sections">' +
+          '<section><div class="lib-col-head"><div class="lib-col-title"><h2 data-lib-heading="artist" tabindex="-1">Artists</h2><span class="ct" id="libArtCt">' + artistTotal + '</span></div>' +
             '<button class="btn btn-sm btn-ghost lib-sort-btn" id="libSortArt">' + (state._libSort === "za" ? "Z\u2192A" : "A\u2192Z") + '</button></div>' +
-            colHTML(state.libArtists, "artist") + '</div>' +
-          '<div><div class="lib-col-head"><div class="lib-col-title"><h2>Labels</h2><span class="ct" id="libLblCt">' + labelTotal + '</span></div></div>' +
-            colHTML(state.libLabels, "label") + '</div>' +
+            colHTML(state.libArtists, "artist") + '</section>' +
+          '<section><div class="lib-col-head"><div class="lib-col-title"><h2 data-lib-heading="label" tabindex="-1">Labels</h2><span class="ct" id="libLblCt">' + labelTotal + '</span></div></div>' +
+            colHTML(state.libLabels, "label") + '</section>' +
         '</div>' +
       '</div>';
     },
     init: function(node) {
       if (window.BRDemo) return initDemoLibrary(node);
+      bindShelfNav(node);
       var tracklistImport = $("#libTracklistImport", node);
       if (tracklistImport) tracklistImport.onclick = function() { window.BRTracklist?.open(tracklistImport, function() { return loadFromAPI(node); }); };
       state.selected.clear();
       bindRows(node); updateBulk();
       BR.organise?.mount(node, function() { filterLists(node); });
-      focusRequestedMatch(node);
       document.querySelector("#bulkClear").onclick = function() { state.selected.clear(); refreshSel(node); };
       document.querySelector("#bulkDel").onclick = function() { doDelete(node); };
 
@@ -258,8 +489,7 @@
         r.readAsArrayBuffer(f);
       };
 
-      if (!state._libLoaded) loadFromAPI(node).then(() => { if (node.isConnected) focusRequestedMatch(node); });
-      else focusRequestedMatch(node);
+      loadFromAPI(node).then(() => { if (node.isConnected) focusRequestedMatch(node); });
 
       // Shazam import handler
       var su = $("#libShazamUpload", node);
@@ -280,7 +510,7 @@
 
 
   function renderDemoLibrary() {
-    return '<div class="wrap demo-library" id="library">' +
+    return '<div class="wrap demo-library lib-collection" id="library">' +
       '<div class="page-head"><div><p class="eyebrow">Your radar</p><h1>The <i>library</i></h1>' +
         '<p>Follow artists and labels to keep track of their releases.</p></div></div>' +
       '<div class="demo-library-search"><div class="search"><span aria-hidden="true">' + IC.search + '</span>' +
@@ -299,16 +529,15 @@
   function demoLibraryColumn(items, kind, filtered) {
     var title = kind === "artist" ? "Artists" : "Labels";
     var empty = (filtered ? "No followed " + title.toLowerCase() + " match" : "No " + title.toLowerCase() + " followed");
-    return '<section><div class="lib-col-head"><div class="lib-col-title"><h2>' + title + '</h2>' +
+    return '<section><div class="lib-col-head"><div class="lib-col-title"><h2 data-lib-heading="' + kind + '" tabindex="-1">' + title + '</h2>' +
       '<span class="ct" id="' + (kind === "artist" ? "libArtCt" : "libLblCt") + '">' + items.length + '</span></div></div>' +
       '<div class="lib-list" data-kind="' + kind + '">' + (items.length ? items.map(function(item) {
         return '<div class="lib-row-wrap"><div class="lib-row demo-library-row" data-id="' + esc(item.id) + '">' +
-          '<button type="button" class="lib-name demo-library-open"' + demoAction("open", kind, item.id) + '>' +
-            (item.matchedArtwork ? '<img src="' + esc(item.matchedArtwork) + '" alt="" />' : '') +
-            '<span>' + esc(item.name) + '</span></button>' +
+          profileArt(item) + '<h3 class="lib-profile-title" aria-label="' + esc(item.name) + '"><button type="button" class="lib-name demo-library-open"' + demoAction("open", kind, item.id) + '>' +
+            esc(item.name) + '</button></h3><div class="lib-profile-actions">' +
           '<a class="lib-disc-btn lib-history-link" aria-label="' + esc(item.name + ' release history') + '" href="' + esc(BR.entityHistory.href({ kind, id: item.id, name: item.name })) + '">History</a>' +
           '<button type="button" class="btn btn-sm btn-ghost" aria-label="Remove ' + esc(item.name) + '"' +
-            demoAction("remove", kind, item.id) + '>Remove</button></div></div>';
+            demoAction("remove", kind, item.id) + '>Remove</button></div></div>' + shelfBody() + '</div>';
       }).join("") : '<div class="lib-empty-state"><p class="lib-empty-title">' + empty + '</p></div>') +
       '</div></section>';
   }
@@ -351,7 +580,7 @@
           return matches ? followed.filter(function(item) { return entries.some(function(row) { return row.id === item.id; }); }) : followed;
         });
         var followedHTML = (!query || columns[0].length || columns[1].length)
-          ? '<div class="lib-split">' + demoLibraryColumn(columns[0], "artist", !!query) + demoLibraryColumn(columns[1], "label", !!query) + '</div>' : '';
+          ? shelfNav() + '<div class="lib-collection-sections">' + demoLibraryColumn(columns[0], "artist", !!query) + demoLibraryColumn(columns[1], "label", !!query) + '</div>' : '';
         content.innerHTML = (available.length ? '<section class="demo-library-suggestions"><h2>' +
           (query ? 'Available to add' : 'Suggested follows') + '</h2><div class="demo-library-suggestion-list">' +
           available.map(function(entry) {
@@ -362,6 +591,8 @@
           }).join("") + '</div></section>' : '') + followedHTML;
         status.textContent = query && !available.length && !followedHTML ? 'No matches. Try a different name or clear the search.' : '';
         BR.organise?.paintDemo(node);
+        bindShelfNav(node);
+        bindShelves(node);
       } catch (_) {
         if (searchId !== request || !node.isConnected) return;
         content.innerHTML = '';
@@ -606,10 +837,12 @@
   }
 
   function loadFromAPI(node) {
+    const user = state.user?.id, api = window.API;
     return Promise.all([
-      window.API.getArtists().catch(function() { return {}; }),
-      window.API.getLabels().catch(function() { return {}; })
+      api.getArtists().catch(function() { return {}; }),
+      api.getLabels().catch(function() { return {}; })
     ]).then(function(res) {
+      if (state.user?.id !== user || window.API !== api) return;
       var artistsLoaded = Array.isArray(res[0]?.artists);
       var labelsLoaded = Array.isArray(res[1]?.labels);
       if (artistsLoaded) state.libArtists = res[0].artists.map(mapArtist);
@@ -620,12 +853,13 @@
   }
 
   function reRender(node) {
-    var scope = (node && node.isConnected) ? node : document;
-    var al = scope.querySelector('.lib-list[data-kind="artist"]') || document.querySelector('.lib-list[data-kind="artist"]');
+    if (!node.isConnected) return;
+    var scope = node;
+    var al = scope.querySelector('.lib-list[data-kind="artist"]');
     if (al) al.outerHTML = colHTML(state.libArtists, "artist");
-    var ll = scope.querySelector('.lib-list[data-kind="label"]') || document.querySelector('.lib-list[data-kind="label"]');
+    var ll = scope.querySelector('.lib-list[data-kind="label"]');
     if (ll) ll.outerHTML = colHTML(state.libLabels, "label");
-    bindRows(scope); filterLists(scope);
+    bindRows(scope); filterLists(scope); bindShelves(scope);
     updateLibrarySummary();
     updateInlineAddButtons(scope);
   }
@@ -634,6 +868,7 @@
     var matchedCount = state.libArtists.filter(function(a) { return (a.status || a.matchStatus) === "matched"; }).length;
     var needsCt = state.libArtists.concat(state.libLabels).filter(needsAttention).length;
     var tot = document.querySelector("#libCount"); if (tot) tot.textContent = state.libArtists.length;
+    var term = document.querySelector("#libArtistTerm"); if (term) term.textContent = (state.libArtists.length === 1 ? 'artist' : 'artists') + ' followed';
     var matched = document.querySelector("#libMatchedCount"); if (matched) matched.textContent = matchedCount + " matched";
     var labels = document.querySelector("#libLabelSummary"); if (labels) labels.textContent = state.libLabels.length + (state.libLabels.length === 1 ? " label" : " labels");
     var needs = document.querySelector("#libNeedsCt"); if (needs) needs.textContent = needsCt;
@@ -646,7 +881,7 @@
     if (BR.follow.urlLike(q.trim())) q = "";
     var attentionOnly = !!state._libNeedsAttention;
     $$(".lib-row", node).forEach(function(r) {
-      var n = (r.querySelector(".lib-name") || {}).textContent || "";
+      var n = [r.dataset.name, r.dataset.matchedName].filter(Boolean).join(' ');
       var matchesText = !q || n.toLowerCase().indexOf(q) >= 0;
       var matchesAttention = !attentionOnly || r.dataset.status !== "matched";
       r.closest(".lib-row-wrap").style.display = (matchesText && matchesAttention && (!organise || organise.matches(r))) ? "" : "none";
@@ -655,6 +890,10 @@
     var artCt = document.querySelector("#libArtCt"); if (artCt) { var v = 0; $$(".lib-list[data-kind='artist'] .lib-row-wrap", node).forEach(function(w) { if (w.style.display !== "none") v++; }); artCt.textContent = (filtered ? v + "/" : "") + state.libArtists.length; }
     var lblCt = document.querySelector("#libLblCt"); if (lblCt) { var lv = 0; $$(".lib-list[data-kind='label'] .lib-row-wrap", node).forEach(function(w) { if (w.style.display !== "none") lv++; }); lblCt.textContent = (filtered ? lv + "/" : "") + state.libLabels.length; }
     organise?.finish();
+    $$('.lib-list', node).forEach(list => {
+      const empty = list.querySelector('.lib-filter-empty');
+      if (empty) empty.hidden = !(q || attentionOnly) || Array.from(list.querySelectorAll('.lib-row-wrap')).some(wrap => wrap.style.display !== 'none') || !!list.querySelector('.org-empty:not([hidden])');
+    });
     updateLibrarySummary();
   }
 
@@ -700,7 +939,7 @@
       node.querySelector(id).hidden = !value || isLink;
     });
   } 
-  function esc(str) { if (!str) return ""; return str.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+
   function showImportModal(parsed, node, fileName) {
     var threshold = 1;
     var importing = false;
@@ -770,10 +1009,19 @@
     };
   }
 
-function bindRows(node) {
+  function setProfileOpen(row, open) {
+    const detail = row.closest('.lib-row-wrap').querySelector('.lib-detail');
+    if (!detail) return;
+    detail.style.display = open ? '' : 'none';
+    row.classList.toggle('expanded', open);
+    row.querySelector('.lib-name').setAttribute('aria-expanded', String(open));
+    if (open) detail.querySelectorAll('.detail-inp, .detail-save').forEach(el => { el.style.display = ''; });
+  }
+
+  function bindRows(node) {
     $$(".lib-row", node).forEach(function(row) {
       row.onclick = function(e) {
-        if (e.target.closest("input") || e.target.closest("button") || e.target.closest("a")) return;
+        if (e.target.closest('input, button:not(.lib-name), a')) return;
 
         // Checkbox click — toggle selection
         if (e.target.closest(".lib-check")) {
@@ -801,27 +1049,13 @@ function bindRows(node) {
           }
         }
 
-        // Normal click: expand this row, collapse all others
+        // Normal click: toggle the profile editor, closing any other editor.
         if (det) {
           var wasOpen = det.style.display !== "none";
-          // Close all other expanded rows
           $$(".lib-row.expanded", node).forEach(function(r) {
-            if (r === row) return;
-            r.classList.remove("expanded");
-            var w = r.closest(".lib-row-wrap");
-            var d = w && w.querySelector(".lib-detail");
-            if (d) d.style.display = "none";
+            if (r !== row) setProfileOpen(r, false);
           });
-          if (wasOpen) {
-            det.style.display = "none";
-            row.classList.remove("expanded");
-          } else {
-            det.style.display = "";
-            // Show all URL inputs and save button when expanding
-            det.querySelectorAll(".detail-inp").forEach(function(inp) { inp.style.display = ""; });
-            var sb = det.querySelector(".detail-save"); if (sb) sb.style.display = "";
-            row.classList.add("expanded");
-          }
+          setProfileOpen(row, !wasOpen);
         }
 
         // Track last clicked for range select
@@ -850,23 +1084,13 @@ function bindRows(node) {
         var wrap = row.closest(".lib-row-wrap");
         var det = wrap && wrap.querySelector(".lib-detail");
         if (!det) return;
-        // Close all other expanded rows
         $$(".lib-row.expanded", node).forEach(function(r) {
-          if (r === row) return;
-          r.classList.remove("expanded");
-          var w = r.closest(".lib-row-wrap");
-          var d = w && w.querySelector(".lib-detail");
-          if (d) d.style.display = "none";
+          if (r !== row) setProfileOpen(r, false);
         });
-        det.style.display = "";
-        row.classList.add("expanded");
-        // Show all URL inputs and save button
+        setProfileOpen(row, true);
         var inps = det.querySelectorAll(".detail-inp");
-        inps.forEach(function(inp) { inp.style.display = ""; });
         var firstInp = row.querySelector('.lib-sync-issue') ? det.querySelector('[data-key=musicbrainz]') : inps[0];
         if (firstInp) firstInp.focus();
-        var saveBtn = det.querySelector(".detail-save");
-        if (saveBtn) saveBtn.style.display = "";
       };
 
     

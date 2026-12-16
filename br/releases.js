@@ -7,6 +7,10 @@
   var serverScopedFeed = false;
   var feedRevision = 0;
   var previous = {};
+  var displayedReleases = new Map(), labelCoverCache = new Map();
+  var mediaCache = new Map(), mediaPending = new Map(), mediaQueue = [], mediaActive = 0;
+  var mediaObservers = new WeakMap();
+  var mediaRetryDelay = 11000;
   var _loadedOnce = false; // false until the first release fetch resolves — drives skeletons
   var sheetAudio = null; // module-scoped so playback survives sheet swaps
   function normName(s) { return String(s || "").toLowerCase().normalize("NFC").replace(/[^\p{L}\p{M}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim(); }
@@ -24,8 +28,8 @@
   }
   function releaseMergeScore(rel) {
     var links = releaseLinks(rel);
-    return (links.bandcamp ? 8 : 0) + (links.bc_album_id ? 3 : 0) + (rel.artistId || rel.artist_id ? 4 : 0) +
-      (rel.coverUrl || rel.cover_url ? 2 : 0) + (Array.isArray(rel.tracks) && rel.tracks.length ? 1 : 0) + (links.apple_music ? 1 : 0);
+    return (state.queue.has(rel.id) ? 64 : 0) + (rel.artistId || rel.artist_id ? 32 : 0) +
+      (links._bc_manual_embed ? 16 : 0) + (links.apple_music ? 8 : 0) + (links.bc_album_id ? 4 : 0);
   }
   function mergeReleaseRows(a, b, labelName) {
     var base = releaseMergeScore(b) > releaseMergeScore(a) ? b : a;
@@ -45,23 +49,72 @@
       tracks: (Array.isArray(base.tracks) && base.tracks.length) ? base.tracks : other.tracks,
       amEmbedUrl: base.amEmbedUrl || base.am_embed_url || other.amEmbedUrl || other.am_embed_url,
       isNew: !!(base.isNew || base.is_new || other.isNew || other.is_new),
+      _releaseIds: (base._releaseIds || [base.id]).concat(other._releaseIds || [other.id]),
     });
     return merged;
   }
+  function editionText(value) {
+    return String(value || '').normalize('NFC').toLowerCase().replace(/[‘’]/gu, "'")
+      .replace(/\s*[-‐‑–]\s*/gu, '-').replace(/\s+/gu, ' ').trim();
+  }
+  function editionTitle(row) {
+    return editionText(row.source === 'apple_music' ? String(row.title || '').replace(/\s+[-–]\s+(?:EP|Single)$/iu, '') : row.title);
+  }
+  function editionBucket(row) {
+    var credit = editionText(releaseArtistName(row)), title = editionTitle(row), date = releaseDateValue(row);
+    return credit && title && exactDate(date) ? JSON.stringify([credit, title, date]) : null;
+  }
+  function compatibleEdition(a, b) {
+    var linksA = releaseLinks(a), linksB = releaseLinks(b);
+    var providers = ['apple_music', 'musicbrainz', 'discogs', 'bandcamp', 'bc_album_id', 'bc_track_id'];
+    if (providers.some(p => linksA[p] && linksB[p] && linksA[p] !== linksB[p])) return false;
+    if (linksA._bc_manual_embed && linksB._bc_manual_embed && linksA._bc_manual_embed !== linksB._bc_manual_embed) return false;
+    var aid = releaseArtistId(a), bid = releaseArtistId(b), al = editionText(a.label), bl = editionText(b.label);
+    if (aid && bid && aid !== bid) return false;
+    if (['_barcode', '_catalog_number'].some(k => linksA[k] && linksB[k] && editionText(linksA[k]) !== editionText(linksB[k]))) return false;
+    // “Album” is a provider default, not positive evidence of an LP pressing.
+    var typeA = editionText(releaseTypeValue(a)), typeB = editionText(releaseTypeValue(b));
+    if (typeA !== typeB && (typeA !== 'album' && typeB !== 'album' || /compilation|remix|reissue|deluxe/u.test(typeA + ' ' + typeB))) return false;
+    var tracks = r => (r.tracks || []).map(t => editionText(t.name).replace(/ \(original mix\)$/u, '')).sort().join('\u0000');
+    var jointTracks = a.tracks?.length && b.tracks?.length;
+    if (jointTracks && tracks(a) !== tracks(b)) return false;
+    if (providers.some(p => linksA[p] && linksA[p] === linksB[p] && !(p === 'discogs' && /\/master\//u.test(linksA[p])))) return true;
+    var labelEvidence = al && al === bl && (jointTracks || ['_barcode', '_catalog_number'].some(k => linksA[k] && editionText(linksA[k]) === editionText(linksB[k])));
+    if (!(aid && aid === bid) && !labelEvidence) return false;
+    return !!(a.source && b.source && a.source !== b.source && !(al && bl && al !== bl));
+  }
   function dedupeReleaseRows(rows, labelName) {
     var byKey = new Map();
-    (rows || []).forEach(function(r) {
-      var key = releaseDedupeKey(r);
-      var existing = byKey.get(key);
-      byKey.set(key, existing ? mergeReleaseRows(existing, r, labelName) : Object.assign({}, r, { label: labelName || r.label }));
+    (rows || []).forEach(function(row) {
+      var r = Object.assign({}, row, { label: labelName || row.label });
+      var key = (demo ? releaseDedupeKey(r) : editionBucket(r)) || Symbol();
+      if (!byKey.has(key)) byKey.set(key, []);
+      byKey.get(key).push(r);
     });
-    return Array.from(byKey.values());
+    return Array.from(byKey.values()).flatMap(function(group) {
+      // Require a clique. A third plausible pressing must not choose one of two
+      // conflicting observations; do not bind different editions transitively.
+      if (!demo && !group.every((a, i) => group.slice(i + 1).every(b => compatibleEdition(a, b)))) return group;
+      return [group.reduce((a, b) => mergeReleaseRows(a, b, labelName))];
+    });
+  }
+  function displayRows(rows, labelName) {
+    var display = dedupeReleaseRows(rows, labelName);
+    var byId = new Map(rows.map(row => [row.id, row]));
+    if (!demo) display.forEach(function(row) {
+      var source = mediaSource(row, byId);
+      var cached = source && mediaCache.get(source.key);
+      if (cached?.until > Date.now()) applyReleaseMedia(row, cached.value);
+    });
+    displayedReleases = new Map(display.map(row => [String(row.id), row]));
+    return display;
   }
   function mapArtistRow(a) {
     return { id: a.id, name: a.name, status: a.matchStatus || "unmatched", matchedProvider: a.matchedProvider, matchedName: a.matchedName, matchedLinks: a.matchedLinks, matchedArtwork: a.matchedArtwork, syncEnabled: a.syncEnabled, candidates: a.ambiguousCandidates };
   }
   function mapLabelRow(l) {
-    return { id: l.id, name: l.name, status: l.matchStatus || "unmatched", matchedProvider: l.matchedProvider, matchedName: l.matchedName, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork };
+    return { id: l.id, name: l.name, status: l.matchStatus || "unmatched", matchedProvider: l.matchedProvider, matchedProviderId: l.matchedProviderId,
+      matchedName: l.matchedName, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork };
   }
   function refreshArtistsFromAPI() {
     return window.API.getArtists().then(function(ar) {
@@ -113,16 +166,94 @@
   }
 
   /* ── artwork ─────────────────────────────────── */
+  function coverURL(value) {
+    if (typeof value !== 'string' || /[\s\\]/u.test(value)) return '';
+    if (/^data:image\/svg\+xml,%3Csvg/i.test(value)) return value;
+    try {
+      var url = new URL(value);
+      if (url.protocol === 'https:' && !url.username && !url.password && !url.port) return url.href;
+    } catch { /* No remote cover. */ }
+    if (demo && /^\/br\/(?:demo|assets)[a-z0-9/_.-]+$/iu.test(value) && !value.includes('..')) return value;
+    return '';
+  }
   function artHTML(rel, cls) {
-    var cover = rel.coverUrl || rel.cover_url;
-    if (cover) {
-      return '<div class="rel-art ' + (cls || "") + '"><div class="rel-art-bg" style="background:var(--surface-2)"></div>' +
-        '<div class="grain"></div>' +
-        '<img class="rel-art-img" src="' + esc(cover) + '" alt="" loading="lazy" onload="this.classList.add(\'loaded\')" onerror="this.remove()" /></div>';
-    }
+    var cover = coverURL(rel.coverUrl || rel.cover_url);
     var cv = DATA.cover ? DATA.cover(rel.artistName + rel.title + (rel.id || "")) : { bg: "var(--surface-2)", motif: "" };
     return '<div class="rel-art ' + (cls || "") + '"><div class="rel-art-bg" style="background:' + cv.bg + '"></div>' +
-      '<div class="motif">' + cv.motif + '</div><div class="grain"></div></div>';
+      '<div class="motif">' + cv.motif + '</div><div class="grain"></div>' + (cover ? coverImage(cover) : '') + '</div>';
+  }
+  function coverImage(cover) {
+    return '<img class="rel-art-img" src="' + esc(cover) + '" alt="" loading="lazy" onload="this.classList.add(\'loaded\')" onerror="this.remove()" />';
+  }
+  function readMediaJSON(path) {
+    return fetch(path, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(24000) })
+      .then(function(res) {
+        if (res.status === 429 || res.status === 503) return { incomplete: true };
+        if (!res.ok) throw new Error('Release unavailable');
+        return res.json();
+      });
+  }
+  function mediaTask(task) {
+    return new Promise(function(resolve, reject) { mediaQueue.push({ task, resolve, reject }); drainMedia(); });
+  }
+  function drainMedia() {
+    while (mediaActive < 2 && mediaQueue.length) {
+      mediaActive++;
+      runMedia(mediaQueue.shift());
+    }
+  }
+  function runMedia(work) {
+    Promise.resolve().then(work.task).then(work.resolve, work.reject).finally(function() { mediaActive--; drainMedia(); });
+  }
+  function cacheMedia(cache, key, value, incomplete) {
+    cache.set(key, { value: value, until: Date.now() + (incomplete ? 10000 : 600000) });
+    if (cache.size > 400) cache.delete(cache.keys().next().value);
+    return value;
+  }
+  function mediaSource(rel, byId) {
+    var members = (rel._releaseIds || [rel.id]).map(id => byId.get(id)).filter(Boolean);
+    var linked = row => releaseLinks(row).apple_music || row.amEmbedUrl || row.am_embed_url;
+    var candidate = members.find(linked) || members.find(row => releaseLinks(row).discogs) || rel;
+    if (!linked(candidate) && !releaseLinks(candidate).discogs) return null;
+    var account = previousAccount();
+    return { account: account, id: candidate.id, key: JSON.stringify([account, candidate.id, linked(candidate), releaseLinks(candidate).discogs]) };
+  }
+  function releaseMedia(rel) {
+    var source = mediaSource(rel, new Map(liveReleases.concat(liveLabelReleases).map(row => [row.id, row])));
+    if (!source) return Promise.resolve(null);
+    var { account, key } = source;
+    var cached = mediaCache.get(key);
+    if (cached?.until > Date.now()) return Promise.resolve(cached.value);
+    if (mediaPending.has(key)) return mediaPending.get(key);
+    var request = mediaTask(function() {
+      if (account !== previousAccount()) return null;
+      return readMediaJSON('/library/releases/' + encodeURIComponent(source.id) + '/media')
+        .then(value => account === previousAccount() ? cacheMedia(mediaCache, key, value, value.incomplete) : null);
+    }).catch(() => null).finally(() => mediaPending.delete(key));
+    mediaPending.set(key, request);
+    return request;
+  }
+  function applyReleaseMedia(rel, media) {
+    if (!media) return;
+    if (!coverURL(rel.coverUrl || rel.cover_url) && coverURL(media.coverUrl)) rel.coverUrl = media.coverUrl;
+    if (media.appleMusicUrl && !releaseLinks(rel).apple_music) {
+      rel.deepLinks = Object.assign({}, releaseLinks(rel), { apple_music: media.appleMusicUrl });
+      rel.deep_links = rel.deepLinks;
+    }
+  }
+  function observeCards(root, selector, action) {
+    if (!root?.querySelectorAll) return;
+    mediaObservers.get(root)?.disconnect();
+    if (typeof IntersectionObserver !== 'function') { $$(selector, root).slice(0, 8).forEach(card => action(card)); return; }
+    var observer = new IntersectionObserver(function(entries) {
+      entries.forEach(function(entry) {
+        if (!entry.isIntersecting) return;
+        observer.unobserve(entry.target);
+        if (entry.target.isConnected) action(entry.target);
+      });
+    }, { rootMargin: '180px' });
+    mediaObservers.set(root, observer);
+    $$(selector, root).forEach(card => observer.observe(card));
   }
 
   /* ── grouping ────────────────────────────────── */
@@ -146,6 +277,7 @@
   var SOURCE_LABELS = {
     apple_music: "AM",
     discogs: "DC",
+    musicbrainz: "MB",
     bandcamp: "BC",
     bandcamp_rss: "BC",
     bandcamp_search: "BC",
@@ -165,7 +297,8 @@
     var sources = [];
     if (links.apple_music) sources.push("apple_music");
     if (links.discogs) sources.push("discogs");
-    if (links.bandcamp) sources.push("bandcamp");
+    if (links.musicbrainz) sources.push("musicbrainz");
+    if (links.bandcamp || links.bc_album_id || links.bc_track_id || links._bc_manual_embed) sources.push("bandcamp");
     if (!sources.length) sources.push(rel.source || "?");
     return sources.map(function(s) {
       return '<span class="rel-src mono" title="' + s.replace(/_/g, " ") + '">' +
@@ -199,8 +332,9 @@
   function isReleasePurchased(rel) {
     var artist = releaseArtistName(rel);
     var title = rel.title || "";
+    var ids = (rel._releaseIds || [rel.id]).map(String);
     return state.purchase.some(function(p) {
-      if (p.releaseId && rel.id && String(p.releaseId) === String(rel.id)) return true;
+      if (p.releaseId && ids.includes(String(p.releaseId))) return true;
       return normName(p.artist || p.artistName || "") === normName(artist) &&
         normReleaseTitle(p.title || "") === normReleaseTitle(title);
     });
@@ -222,7 +356,7 @@
   }
 
   function findReleaseById(id) {
-    return liveReleases.concat(liveLabelReleases || []).find(function(r) { return String(r.id || "") === String(id || ""); }) || null;
+    return displayedReleases.get(String(id)) || liveReleases.concat(liveLabelReleases || []).find(function(r) { return String(r.id || "") === String(id || ""); }) || null;
   }
 
   function typeBadgeLabel(rel) {
@@ -246,7 +380,8 @@
       '<span class="rel-action-ico" aria-hidden="true">' + IC.play + '</span><span>' + title + '</span></button>' : '';
   }
 
-  function cardHTML(rel, idx) {
+  function cardHTML(rel, idx, options) {
+    var readOnly = options?.readOnly;
     var date = releaseDateValue(rel);
     var type = releaseTypeValue(rel);
     var artist = releaseArtistName(rel);
@@ -261,21 +396,21 @@
     var labelLink = BR.entityHistory.nameLink({ kind: 'label', name: label, id: rel.labelId || rel.label_id });
     var dateNote = /^\d{4}(?:-\d\d)?$/.test(date) ? 'Approximate date' : date > today ? 'Upcoming' : '';
     var meta = [date, dateNote, type].filter(Boolean).join(" \u00b7 ");
-    return '<div class="rel-card' + (isNew ? " rel-card-new" : "") + '" data-id="' + esc(rel.id) + '" data-artist-id="' + esc(artistId) + '" data-artist-name="' + esc(artist) + '" style="animation-delay:' + ((idx % 5) * 40) + 'ms">' +
+    return '<div class="rel-card' + (isNew ? " rel-card-new" : "") + '" data-id="' + esc(rel.id) + '" data-artist-id="' + esc(artistId) + '" data-artist-name="' + esc(artist) + '" style="animation-delay:' + (((idx || 0) % 5) * 40) + 'ms">' +
       artHTML(rel) +
       (isNew ? '<span class="rel-new mono">New</span>' : '') +
       '<span class="rel-type-badge mono">' + esc(typeBadgeLabel(rel)) + '</span>' +
-      '<div class="rel-danger-actions" aria-label="Remove actions">' +
+      (readOnly ? '' : '<div class="rel-danger-actions" aria-label="Remove actions">' +
         (demo ? '<button type="button" class="rel-act rel-del" title="Hide release" aria-label="Hide release" data-tip="Hide release">' : '<button type="button" class="rel-act rel-del" title="Delete release" aria-label="Delete release" data-tip="Delete release">') + (IC.trash || IC.x || "\u00d7") + '</button>' +
         (demo && !artistId ? '' : '<button type="button" class="rel-act rel-unfollow" title="Unfollow artist and delete artist releases" aria-label="Unfollow artist and delete all releases from this artist" data-tip="Unfollow artist">' + (IC.userX || IC.user || IC.trash) + '</button>') +
-      '</div>' +
+      '</div>') +
       '<div class="rel-save-actions">' + cardPlayerHTML(rel) +
-        '<button type="button" class="rel-card-action rel-queue' + (isQueued ? ' on' : '') + '" title="' + (isQueued ? 'Remove from playlist queue' : 'Add release to playlist queue') + '" aria-label="' + (isQueued ? 'Remove from playlist queue' : 'Add release to playlist queue') + '">' +
+        (readOnly ? '' : '<button type="button" class="rel-card-action rel-queue' + (isQueued ? ' on' : '') + '" title="' + (isQueued ? 'Remove from playlist queue' : 'Add release to playlist queue') + '" aria-label="' + (isQueued ? 'Remove from playlist queue' : 'Add release to playlist queue') + '">' +
           '<span class="rel-action-ico">' + (IC.queue || IC.plus) + '</span><span class="rel-action-label">' + (isQueued ? 'Queued' : 'Playlist') + '</span>' +
         '</button>' +
         '<button type="button" class="rel-card-action rel-buy' + (isPurchased ? ' on' : '') + '" title="' + purchaseActionLabel(isPurchased) + '" aria-label="' + purchaseActionLabel(isPurchased) + '">' +
           '<span class="rel-action-ico">' + (IC.card || IC.cart || IC.purchase || IC.plus) + '</span><span class="rel-action-label">' + (isPurchased ? 'In buy list' : 'Buy list') + '</span>' +
-        '</button>' +
+        '</button>') +
       '</div>' +
       '<div class="rel-srcs">' + sourceBadge(rel) + (demo && hasPreview(rel) ? '<span class="rel-src mono">Preview</span>' : '') + '</div>' +
       '<div class="rel-cap"><div class="a mono">' + artistLink + ' \u00b7 <span>' + esc(rel.title) + '</span></div>' +
@@ -385,7 +520,9 @@
   // Source pill (BANDCAMP/APPLE/DISCOGS) → canonical deepLinks key.
   var SRC_KEY = { BANDCAMP: "bandcamp", APPLE: "apple_music", DISCOGS: "discogs" };
   function matchesSrc(rel, pill) {
-    return !!releaseLinks(rel)[SRC_KEY[pill]];
+    var links = releaseLinks(rel);
+    return !!(links[SRC_KEY[pill]] || (pill === 'BANDCAMP' && (links.bc_album_id || links.bc_track_id || links._bc_manual_embed)) ||
+      (pill === 'APPLE' && (rel.amEmbedUrl || rel.am_embed_url)));
   }
 
   function filterAndSort(list) {
@@ -463,7 +600,7 @@
     var today = new Date().toISOString().slice(0, 10);
     // The enabled feed already scopes dated rows to the saved coverage.
     if (serverScopedFeed) cutoffStr = '0000-01-01';
-    var visible = liveReleases.filter(r => isReleased(r, cutoffStr, today));
+    var visible = displayRows(liveReleases.filter(r => isReleased(r, cutoffStr, today)));
     if (!visible.length) return emptyHTML();
     var bar = filterBarHTML();
     var filtered = filterAndSort(visible);
@@ -508,10 +645,52 @@
   function loadLabels(node) {
     window.API.getLabels().then(function(res) {
       if (res.labels) {
-        liveLabels = res.labels.map(function(l) { return { id: l.id, name: l.name, matchStatus: l.matchStatus, matchedLinks: l.matchedLinks, matchedArtwork: l.matchedArtwork, matchedName: l.matchedName, matchedProvider: l.matchedProvider }; });
+        liveLabels = res.labels.map(function(l) { return Object.assign(mapLabelRow(l), { matchStatus: l.matchStatus }); });
         renderLabelsView(node);
       }
     }).catch(function() {});
+  }
+
+  function labelCoverResult(label) {
+    if (demo) return Promise.resolve({ covers: [...new Set(demo.catalogue.releases.filter(r => editionText(r.label) === editionText(label.name))
+      .map(r => coverURL(r.coverUrl)).filter(Boolean))].slice(0, 4) });
+    if (!label?.id || !previousAccount()) return Promise.resolve({ covers: [] });
+    var account = previousAccount(), key = JSON.stringify([account, label.id, label.matchedProvider, label.matchedProviderId,
+      label.matchedLinks?.discogs, label.matchedLinks?.musicbrainz]);
+    var cached = labelCoverCache.get(key);
+    if (cached?.until > Date.now()) return Promise.resolve(cached.value);
+    if (mediaPending.has(key)) return mediaPending.get(key);
+    var request = mediaTask(function() {
+      if (account !== previousAccount()) return { covers: [] };
+      return readMediaJSON('/library/labels/' + encodeURIComponent(label.id) + '/release-covers').then(function(data) {
+        var covers = Array.isArray(data.covers) ? [...new Set(data.covers.map(coverURL).filter(Boolean))].slice(0, 4) : [];
+        return account === previousAccount() ? cacheMedia(labelCoverCache, key, { covers: covers, incomplete: data.incomplete }, data.incomplete || !covers.length) : { covers: [] };
+      });
+    }).catch(() => ({ covers: [] })).finally(() => mediaPending.delete(key));
+    mediaPending.set(key, request);
+    return request;
+  }
+
+  function labelCovers(label) {
+    return labelCoverResult(label).then(value => value.covers);
+  }
+
+  function paintLabelCovers(art, covers) {
+    if (!covers.length) return;
+    var mosaic = document.createElement('span');
+    mosaic.dataset.releaseCoverMosaic = '';
+    mosaic.style.cssText = 'position:absolute;inset:0;display:grid;grid-template-columns:repeat(' + (covers.length === 1 ? 1 : 2) + ',minmax(0,1fr));grid-auto-rows:minmax(0,1fr);background:var(--surface-2)';
+    covers.forEach(function(cover) {
+      var img = document.createElement('img');
+      img.alt = ''; img.loading = 'lazy';
+      img.style.cssText = 'width:100%;height:100%;object-fit:cover;min-height:0';
+      if (covers.length === 3 && mosaic.childNodes.length === 2) img.style.gridColumn = '1 / -1';
+      img.onerror = function() { img.remove(); if (!mosaic.childElementCount) mosaic.remove(); };
+      img.src = cover;
+      mosaic.append(img);
+    });
+    art.querySelector('[data-release-cover-mosaic]')?.remove();
+    art.append(mosaic);
   }
 
   function renderLabelsView(node) {
@@ -523,9 +702,11 @@
     }
     var html = '<div class="rel-grid">';
     liveLabels.forEach(function(l, i) {
+      var logo = coverURL(l.matchedArtwork);
       html += '<div class="rel-card lbl-card" data-label-id="' + esc(l.id) + '" style="animation-delay:' + (i % 5 * 40) + 'ms">' +
         '<div class="rel-art lbl-art">' +
-          (l.matchedArtwork ? '<img class="lbl-art-img" src="' + esc(l.matchedArtwork) + '" alt="" />' : '<span class="lbl-art-fallback">' + IC.library + '</span>') +
+          '<span class="lbl-art-fallback">' + IC.library + '</span>' +
+          (logo ? '<img class="lbl-art-img" src="' + esc(logo) + '" alt="" />' : '') +
         '</div>' +
         '<div class="rel-cap lbl-card-cap">' +
           '<div class="a lbl-card-name">' + BR.entityHistory.nameLink({ kind: 'label', name: l.name, id: l.id }) + '</div>' +
@@ -536,6 +717,25 @@
     labelsGrid.innerHTML = html;
     if (demo) applyRelSearch(node);
     animateCards(labelsGrid);
+
+    function loadSleeves(card, retried) {
+      var art = card.querySelector('.lbl-art');
+      var label = liveLabels.find(l => String(l.id) === card.dataset.labelId);
+      var account = previousAccount();
+      if (label && art) labelCoverResult(label).then(function(result) {
+        if (!card.isConnected || account !== previousAccount()) return;
+        paintLabelCovers(art, result.covers);
+        if (result.incomplete && !retried) setTimeout(function() {
+          if (card.isConnected && account === previousAccount()) loadSleeves(card, true);
+        }, mediaRetryDelay);
+      });
+    }
+    observeCards(labelsGrid, '.lbl-card', function(card) {
+      var logo = card.querySelector('.lbl-art-img');
+      if (!logo) loadSleeves(card);
+      else if (logo.complete && !logo.naturalWidth) { logo.remove(); loadSleeves(card); }
+      else logo.addEventListener('error', function() { logo.remove(); loadSleeves(card); }, { once: true });
+    });
 
     $$(".lbl-card", labelsGrid).forEach(function(card) {
       card.onclick = function(e) {
@@ -675,10 +875,8 @@
   function renderLabelReleases(label, labelReleases, node, fetchedMsg) {
     var grid = node.querySelector("#labelsGrid");
     if (!grid) return;
-    // Account API already groups editions with all known provider evidence.
-    // Never regroup those results on title, date or only one of their IDs.
-    if (demo) labelReleases = dedupeReleaseRows(labelReleases, label.name);
     liveLabelReleases = labelReleases;
+    labelReleases = displayRows(labelReleases, label.name);
 
     var filtered = labelReleases.filter(function(r) {
       return !r.dismissed;
@@ -1357,6 +1555,8 @@
   }
 
   function bindGrid(node) {
+    var scope = node.querySelector(state.relTab === 'labels' ? '#labelsGrid' : '#relGrid') || node;
+    if (!demo) observeCards(scope, '.rel-card[data-id]', hydrateReleaseCard);
     $$(".rel-card", node).forEach(function(card) {
       card.onclick = function(e) {
         if (e.target.closest(".rel-act, .rel-card-action, a")) return;
@@ -1364,13 +1564,7 @@
       };
       var rel = findReleaseById(card.dataset.id);
       if (!rel) return;
-      var playerBtn = card.querySelector('.rel-card-player');
-      if (playerBtn) playerBtn.onclick = function(e) {
-        e.stopPropagation();
-        var track = cardPreview(rel);
-        if (track) BR.player.playPreview(rel, track.name || rel.title, track.previewUrl, playerBtn);
-        else BR.player.open(rel, playerBtn);
-      };
+      bindCardPlayer(card, rel);
       var delBtn = card.querySelector(".rel-del");
       if (delBtn) delBtn.onclick = function(e) {
         e.stopPropagation();
@@ -1396,15 +1590,54 @@
     bindFilterBar(node);
   }
 
+  function bindCardPlayer(card, rel) {
+    var playerBtn = card.querySelector('.rel-card-player');
+    if (!playerBtn) return;
+    playerBtn.onclick = function(e) {
+      e.stopPropagation();
+      var track = cardPreview(rel);
+      if (track) BR.player.playPreview(rel, track.name || rel.title, track.previewUrl, playerBtn);
+      else BR.player.open(rel, playerBtn);
+    };
+  }
+
+  function hydrateReleaseCard(card, row, retried) {
+    var rel = row || findReleaseById(card.dataset.id);
+    if (!rel) return;
+    var playable = BR.player.sources(rel).some(source => source.src);
+    if (playable && coverURL(rel.coverUrl || rel.cover_url)) return;
+    var account = previousAccount();
+    releaseMedia(rel).then(function(media) {
+      if (!media || !card.isConnected || account !== previousAccount()) return;
+      applyReleaseMedia(rel, media);
+      var art = card.querySelector('.rel-art');
+      var cover = coverURL(rel.coverUrl || rel.cover_url);
+      if (cover && art && !art.querySelector('img')) art.insertAdjacentHTML('beforeend', coverImage(cover));
+      var actions = card.querySelector('.rel-save-actions');
+      if (!playable && actions && !actions.querySelector('.rel-card-player')) {
+        actions.insertAdjacentHTML('afterbegin', cardPlayerHTML(rel));
+        bindCardPlayer(card, rel);
+      }
+      var sources = card.querySelector('.rel-srcs');
+      if (sources) sources.innerHTML = sourceBadge(rel);
+      if (media.incomplete && !retried) setTimeout(function() {
+        if (card.isConnected && account === previousAccount()) hydrateReleaseCard(card, rel, true);
+      }, mediaRetryDelay);
+    });
+  }
+
   function dismissCard(id, card) {
     if (!id) return;
-    state.dismissed.add(id);
-    state.queue.delete(id);
+    var ids = new Set(findReleaseById(id)?._releaseIds || [id]);
+    ids.forEach(function(value) {
+      state.dismissed.add(value);
+      state.queue.delete(value);
+      window.API.dismissRelease(value).catch(function() {});
+    });
     BR.persist();
-    window.API.dismissRelease(id).catch(function() {});
     // Also remove from liveReleases so it doesn't come back on renderGrid
-    liveReleases = liveReleases.filter(function(r) { return r.id !== id; });
-    liveLabelReleases = (liveLabelReleases || []).filter(function(r) { return r.id !== id; });
+    liveReleases = liveReleases.filter(function(r) { return !ids.has(r.id); });
+    liveLabelReleases = (liveLabelReleases || []).filter(function(r) { return !ids.has(r.id); });
     state.liveReleaseCount = liveReleases.length;
     if (card) {
       // Find the preceding month separator so we can clean it up if the section empties
@@ -1676,11 +1909,17 @@
     return liveReleases;
   };
 
+  BR.releaseCards = Object.freeze({ group: dedupeReleaseRows, render: cardHTML, art: artHTML,
+    labelCovers: labelCovers, paintLabelCovers: paintLabelCovers,
+    // History cards are read-only unless the caller deliberately uses the Releases feed.
+    bindPlayer: bindCardPlayer,
+    hydrate: hydrateReleaseCard,
+  });
+
   /* ── detail sheet ────────────────────────────── */
-  function openDetail(id, onQueueChange) {
-    var rel = liveReleases.find(function(r) { return r.id === id; })
-           || liveLabelReleases.find(function(r) { return r.id === id; })
-           || (demo && demo.catalogue.releases.find(function(r) { return r.id === id; }));
+  function openDetail(id, onQueueChange, scopedRow) {
+    var rel = scopedRow?.id === id ? scopedRow :
+      findReleaseById(id) || (demo && demo.catalogue.releases.find(function(r) { return r.id === id; }));
     if (!rel) return;
 
     BR.player.openSheetId = id;
@@ -1702,8 +1941,9 @@
     // Fetch existing rich details, never as a side effect of loading a player.
     window.API.getRelease(id).then(function(res) {
       if (BR.player.openSheetId !== id) return;
-      var enriched = res.release || rel;
-      if (!enriched.coverUrl && rel.coverUrl) enriched.coverUrl = rel.coverUrl;
+      var enriched = Object.assign({}, rel, { deepLinks: Object.assign({}, releaseLinks(res.release), releaseLinks(rel)),
+        coverUrl: rel.coverUrl || res.release?.coverUrl,
+        tracks: rel.tracks?.length ? rel.tracks : res.release?.tracks });
       renderDetailSheet(enriched, onQueueChange);
     }).catch(function() {
       if (BR.player.openSheetId === id) renderDetailSheet(rel, onQueueChange);
@@ -1830,6 +2070,12 @@
         '<div id="sheetPlayerWrap">' + (demo ? '' : providers.some(function(p) { return p.src; }) ?
           '<button class="btn btn-sm btn-primary br-dock-entry" id="sheetPlayCta" type="button">' + IC.play + ' Listen</button>' :
           '<p class="br-dock-hint">' + (providers.length ? 'Listen on the original site.' : 'No playback source is available for this release.') + '</p>') + '</div>' +
+        (demo || providers.some(p => p.key === 'bandcamp' && p.src) ? '' :
+          '<details class="sheet-links"><summary>Add Bandcamp player</summary>' +
+          '<form id="sheetBandcampPlayer"><p>Copy the player from Bandcamp’s Share / Embed menu.</p>' +
+          '<label>Embed code or player URL <input name="embed" required maxlength="4000" /></label>' +
+          '<label><input type="checkbox" required name="confirmed" /> This player is for this release.</label>' +
+          '<button class="btn btn-sm" type="submit">Save Bandcamp player</button><p role="status"></p></form></details>') +
         tracksHTML +
       '</div>';
 
@@ -1840,6 +2086,52 @@
 
     var listen = document.getElementById("sheetPlayCta");
     if (listen) listen.onclick = function() { BR.player.open(rel, listen); };
+
+    if (!demo && !rel._mediaChecked && (!coverURL(rel.coverUrl || rel.cover_url) || !providers.some(p => p.src))) {
+      var footer = sheet.querySelector('.sheet-footer');
+      releaseMedia(rel).then(function(media) {
+        if (!media || !footer.isConnected) return;
+        var oldCover = rel.coverUrl, oldApple = releaseLinks(rel).apple_music;
+        applyReleaseMedia(rel, media);
+        rel._mediaChecked = !media.incomplete;
+        if ((oldCover !== rel.coverUrl || oldApple !== releaseLinks(rel).apple_music) && !sheet.querySelector('#sheetBandcampPlayer')?.matches(':focus-within')) {
+          renderDetailSheet(rel, onQueueChange);
+        }
+      });
+    }
+    var bandcampForm = demo ? null : sheet.querySelector('#sheetBandcampPlayer');
+    if (bandcampForm) bandcampForm.onsubmit = async function(event) {
+      event.preventDefault();
+      var form = new FormData(bandcampForm), submit = bandcampForm.querySelector('button'), status = bandcampForm.querySelector('[role=status]');
+      var account = previousAccount();
+      submit.disabled = true;
+      try {
+        var response = await fetch('/library/releases/' + encodeURIComponent(rel.id) + '/bandcamp-player', {
+          method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ embed: form.get('embed'), confirmed: form.get('confirmed') === 'on' }),
+        });
+        var result = await response.json();
+        if (!response.ok || !result.deepLinks?._bc_manual_embed) throw new Error(result.error || 'Could not save the player.');
+        if (account !== previousAccount()) return;
+        var readback = (await window.API.getRelease(rel.id))?.release;
+        if (releaseLinks(readback)._bc_manual_embed !== result.deepLinks._bc_manual_embed) throw new Error('Could not confirm the saved player.');
+        if (account !== previousAccount()) return;
+        var fields = { _bc_manual_embed: result.deepLinks._bc_manual_embed, _bc_manual_url: result.deepLinks._bc_manual_url };
+        liveReleases.concat(liveLabelReleases, [rel, displayedReleases.get(String(rel.id))]).filter(r => r?.id === rel.id).forEach(function(r) {
+          r.deepLinks = Object.assign({}, releaseLinks(r), fields); r.deep_links = r.deepLinks;
+        });
+        if (state.relTab === 'labels' && selectedLabelId) {
+          var label = liveLabels.find(l => l.id === selectedLabelId);
+          if (label) renderLabelReleases(label, liveLabelReleases, document);
+        } else renderGrid(document, releaseScrollSpot());
+        if (bandcampForm.isConnected) {
+          renderDetailSheet(rel, onQueueChange);
+          sheet.querySelector('#sheetPlayCta')?.focus();
+        }
+      } catch (error) {
+        status.textContent = error.message || 'Could not save the player.';
+      } finally { submit.disabled = false; }
+    };
 
 
 
