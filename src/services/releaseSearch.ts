@@ -8,6 +8,7 @@ import { getAppleDevToken } from "../utils/apple.js";
 import { canonicalProfile } from "../utils/profileLinks.js";
 import { MUSICBRAINZ_ID, musicBrainzIntelligence } from "./musicbrainz.js";
 import { dedupeReleaseSignals, type IdentityKind, type ReleaseSignal } from "./releaseMatching.js";
+import { createCatalogueLane } from "./catalogueLane.js";
 
 const APPLE_API = "https://api.music.apple.com";
 export const UA = "BandRaven/2.0 (+https://bandraven.com)";
@@ -322,26 +323,35 @@ export { getAppleDevToken };
 
 // ── Apple Music — releases by artist ID ─────────────────────
 
-export async function fetchAppleArtistAlbumPage(artistId: string, artistName: string, sf: string, token: string, offset = 0) {
-  const res = await fetch(
-    `${APPLE_API}/v1/catalog/${sf}/artists/${encodeURIComponent(artistId)}/albums?include%5Balbums%5D=artists&limit=25&offset=${offset}`,
-    { headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(8000) }
-  );
-  if (!res.ok) throw new Error("Apple Music releases unavailable");
-  const data = await res.json() as ApiRecord;
+const previousAppleCatalogue = createCatalogueLane(400);
+export async function fetchAppleArtistAlbumPage(artistId: string, artistName: string, sf: string, token: string, offset = 0, strict = false) {
+  const path = `/v1/catalog/${sf}/artists/${encodeURIComponent(artistId)}/albums`;
+  const url = `${APPLE_API}${path}?include%5Balbums%5D=artists&limit=25&offset=${offset}`;
+  const headers = { Authorization: `Bearer ${token}` };
+  const data = strict ? await previousAppleCatalogue(url, headers, d => {
+    if (!Array.isArray(d.data) || d.data.length > 25) return false;
+    if (d.next == null) return true;
+    if (typeof d.next !== "string" || !d.data.length) return false;
+    const next = new URL(d.next, APPLE_API);
+    return next.origin === APPLE_API && next.pathname === path && next.searchParams.get("offset") === String(offset + 25);
+  }) : await fetch(url, { headers, redirect: "error", signal: AbortSignal.timeout(8000) }).then(res => {
+    if (!res.ok) throw new Error("Apple Music releases unavailable");
+    return res.json() as Promise<ApiRecord>;
+  });
   if (!Array.isArray(data.data)) throw new Error("Invalid Apple Music release response");
   const releases = arr(data.data).filter(a => {
     if (bool(appleAttrs(a).isCompilation)) return false;
     const ids = appleAlbumArtistIds(a);
-    return ids.length ? ids.includes(artistId) : !!appleArtistCreditScore(a, artistName);
+    return strict ? ids.includes(artistId) && /^[1-9]\d{0,14}$/.test(str(a.id))
+      : ids.length ? ids.includes(artistId) : !!appleArtistCreditScore(a, artistName);
   });
   return { releases, hasNext: typeof data.next === "string" && !!data.next };
 }
 
-export async function appleArtistHistoryPage(artistId: string, artistName: string, sf: string, offset: number) {
+export async function appleArtistHistoryPage(artistId: string, artistName: string, sf: string, offset: number, strict = false) {
   const token = await getAppleDevToken();
   if (!token) return null;
-  const page = await fetchAppleArtistAlbumPage(artistId, artistName, sf, token, offset);
+  const page = await fetchAppleArtistAlbumPage(artistId, artistName, sf, token, offset, strict);
   return { ...page, releases: page.releases.map(a => ({
     ...mapAppleAlbum(a, artistName, sf), releaseDate: str(appleAttrs(a).releaseDate),
   })) };
@@ -533,7 +543,7 @@ async function fetchDiscogsArtistReleases(artistId: number, artistName: string, 
     .slice(0, 15);
 }
 
-function discogsEdition(r: ApiRecord, artistName: string): ReleaseResult[] {
+export function discogsEdition(r: ApiRecord, artistName: string): ReleaseResult[] {
   const id = String(r.id ?? "");
   const title = str(r.title);
   if (!/^[1-9]\d{0,14}$/.test(id) || !title || !artistName) return [];
@@ -755,6 +765,7 @@ export async function searchMusicBrainzReleases(kind: IdentityKind, mbid: string
     label: release.label,
     genre: null,
     deepLinks: { musicbrainz: release.url,
+      ...(release.releaseGroupMbid ? { _mb_release_group: release.releaseGroupMbid } : {}),
       ...(release.labelMbids.length ? { _label_mbids: release.labelMbids.join(",") } : {}),
       ...(release.barcode ? { _barcode: release.barcode } : {}),
       ...(release.catalogNumber ? { _catalog_number: release.catalogNumber } : {}),

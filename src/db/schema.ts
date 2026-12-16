@@ -1,4 +1,4 @@
-import { pgTable, text, varchar, timestamp, boolean, integer, jsonb, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, jsonb, uniqueIndex, index, primaryKey } from "drizzle-orm/pg-core";
 import { defineSignalsSchema } from "./signalsSchema.js";
 export { gigPreferences, gigSources, gigEvents, gigAlerts } from "./gigsSchema.js";
 
@@ -105,12 +105,39 @@ export const releases = pgTable("releases", {
   tracks: jsonb("tracks").$type<Array<{ n: number; name: string; dur?: string; previewUrl?: string }>>(),
   amEmbedUrl: text("am_embed_url"),
   isNew: boolean("is_new").default(false),
+  backfillOnly: boolean("backfill_only").notNull().default(false),
   dismissed: boolean("dismissed").default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [
   index("idx_releases_user").on(t.userId),
   index("idx_releases_artist").on(t.artistId),
+  index("idx_releases_user_feed").on(t.userId, t.releaseDate, t.id),
 ]);
+
+/* ══ previous release windows ═════════════════ */
+export const releaseBackfill = pgTable("release_backfill", {
+  userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  anchor: text("anchor").notNull(),
+  until: text("until_day").notNull(),
+  targets: text("targets").array().notNull(),
+  bridgeBefore: text("bridge_before"),
+  bridgeStarts: jsonb("bridge_starts").$type<Record<string, string>>().notNull().default({}),
+  resumeOlder: boolean("resume_older").notNull().default(false),
+});
+
+export const releaseBackfillJobs = pgTable("release_backfill_jobs", {
+  userId: text("user_id").notNull().references(() => releaseBackfill.userId, { onDelete: "cascade" }),
+  until: text("until_day").notNull(),
+  target: text("target").notNull(),
+  cursor: jsonb("cursor").$type<{ page: number; entry: number }>(), // null = complete
+  failures: integer("failures").notNull().default(0),
+  skipped: boolean("skipped").notNull().default(false),
+}, t => [primaryKey({ columns: [t.userId, t.until, t.target] })]);
+
+export const releaseBackfillMembership = pgTable("release_backfill_membership", {
+  releaseId: text("release_id").notNull().references(() => releases.id, { onDelete: "cascade" }),
+  target: text("target").notNull(),
+}, t => [primaryKey({ columns: [t.releaseId, t.target] }), index("idx_release_backfill_target").on(t.target)]);
 
 /* ══ library_labels ═══════════════════════════ */
 export const libraryLabels = pgTable("library_labels", {

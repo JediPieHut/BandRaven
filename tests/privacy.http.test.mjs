@@ -68,6 +68,18 @@ test("privacy boundaries on HTTP with a disposable Postgres cluster", { skip: !b
     globalThis.fetch = async (input, options) => {
       const url = new URL(input);
 
+      if (url.origin === 'https://api.discogs.com' && ['/artists/88401/releases','/labels/88402/releases','/artists/88403/releases'].includes(url.pathname)) {
+        const fixture = JSON.parse(require('node:fs').readFileSync(${JSON.stringify(join(dir, "previous-releases.json"))}, 'utf8'));
+        const label = url.pathname.includes('/labels/');
+        const second = url.searchParams.get('page') === '2';
+        if (label && second && !fixture.recovered) return new Response(null, {status:500});
+        const edition = (id, title, released) => ({id, title, released, year:Number(released.slice(0,4)), artist:'Backfill Act', role:'Main',type:'release'});
+        return Response.json({ pagination:{ pages: label ? 2 : 1 }, releases: url.pathname.includes('88403')
+          ? [edition(88430,'New follow, original window',fixture.since)]
+          : label && second ? [edition(88421,'Label only',fixture.until)]
+          : [edition(88420,'Shared edition',fixture.since),edition(88422,'Outside window',fixture.outside)] });
+      }
+
       if (url.href.startsWith('https://itunes.apple.com/search?') && url.searchParams.get('term') === 'Mëra, Æ & Co.') {
         return Response.json({ results: [
           { wrapperType: 'artist', artistName: 'Mëra, Æ & Co.', artistId: 9001 },
@@ -1005,5 +1017,84 @@ test("privacy boundaries on HTTP with a disposable Postgres cluster", { skip: !b
       ], { cwd: new URL('../', import.meta.url), env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: dir, BANDRAVEN_E2E_URL: base }, timeout: 100_000 });
       print(stdout); print(stderr);
     } catch (error) { print(error.stdout); print(error.stderr); throw error; }
+  });
+
+  await t.test("historical feed checkpoints partial provider pages, dedupes artist and label, and rewinds for a new follow", async () => {
+    await client.query(`INSERT INTO users (id,email,username,display_name,password_hash,email_verified)
+      VALUES ('history','history@example.test','history','History Fixture',$1,true)`, [hash]);
+    const account = await login("history", "192.0.2.83");
+    const path = "/library/releases/previous";
+    const get = async () => {
+      const r = await request(path, account);
+      assert.equal(r.status, 200);
+      return r.json();
+    };
+    const post = (body) => request(path, { ...account, method:"POST", body, timeout:25_000 });
+    assert.equal((await request(path)).status, 401);
+    assert.equal((await request(path, {method:"POST",body:{}})).status, 401);
+    const follow = (kind, name, url) => request('/library/import-link', { ...account, method:'POST', body:{kind,name,url} });
+    assert.equal((await follow('artist','Backfill Act','https://www.discogs.com/artist/88401')).status,200);
+    assert.equal((await follow('label','Backfill Press','https://www.discogs.com/label/88402')).status,200);
+    await client.query(`INSERT INTO watchlist_artists (id,user_id,name,normalized_name,discogs_id)
+      VALUES ('history-unverified','history','Unverified','unverified',88499)`);
+    const first = await get();
+    await client.query('SELECT pg_advisory_lock(29310913, 1)');
+    try { assert.equal((await post(first)).status,409); }
+    finally { await client.query('SELECT pg_advisory_unlock(29310913, 1)'); }
+    assert.match(first.since,/^\d{4}-\d{2}-\d{2}$/);
+    assert.ok(first.since < first.until);
+    const outside = new Date(Date.parse(first.until) + 86_400_000).toISOString().slice(0,10);
+    const fixture = join(dir,"previous-releases.json");
+    await writeFile(fixture,JSON.stringify({...first,outside}));
+    const r = await post(first);
+    assert.equal(r.status,200);
+    const partial = await r.json();
+    assert.equal(partial.partial,true);
+    assert.equal(partial.added,1);
+    assert.equal(partial.unlinked,1);
+    assert.deepEqual(partial.next,first);
+    assert.deepEqual(await get(),first);
+    const jobs = await client.query(`SELECT target,cursor FROM release_backfill_jobs WHERE user_id = 'history' AND until_day = $1 ORDER BY target`,[first.until]);
+    assert.deepEqual(jobs.rows.map(row => [JSON.parse(row.target)[0],row.cursor]),[['artist',null],['label',{page:2,entry:0}]]);
+    await writeFile(fixture,JSON.stringify({...first,outside,recovered:true}));
+    const complete = await (await post(first)).json();
+    assert.equal(complete.partial,false);
+    assert.equal(complete.added,1);
+    assert.equal(new Date(Date.parse(complete.next.until) + 86_400_000).toISOString().slice(0,10),first.since);
+    assert.deepEqual(await get(),complete.next);
+    const replay = await (await post(first)).json();
+    assert.equal(replay.added,0);
+    assert.deepEqual(replay.next,complete.next);
+    const fresh = await login('history', '192.0.2.83');
+    const feed = await (await request('/library/releases?months=1',fresh)).json();
+    assert.deepEqual(feed.releases.map(r => [r.title,r.isNew,r.deepLinks.discogs]),[
+      ['Label only',false,'https://www.discogs.com/release/88421'],['Shared edition',false,'https://www.discogs.com/release/88420']]);
+    assert.deepEqual((await (await request('/library/releases',tester)).json()).releases,[]);
+    assert.equal((await follow('artist','Another Backfill Act','https://www.discogs.com/artist/88403')).status,200);
+    assert.deepEqual(await get(),first);
+    const rewound = await (await post(first)).json();
+    assert.equal(rewound.partial,false);
+    assert.equal(rewound.added,1);
+    assert.deepEqual(await get(),complete.next);
+
+    await client.query(`INSERT INTO releases (id,user_id,artist_name,title,source,release_date)
+      SELECT 'page-' || n, 'history', 'Fixture', 'Fixture', 'musicbrainz', $1 FROM generate_series(1,205) n`,[first.since]);
+    await client.query(`INSERT INTO release_backfill_membership (release_id,target)
+      SELECT 'page-' || n, $1 FROM generate_series(1,205) n`,[jobs.rows[0].target]);
+    await client.query(`INSERT INTO releases (id,user_id,artist_id,artist_name,title,source,release_date)
+      SELECT 'ordinary-' || n, 'history', 'history-unverified', 'Fixture', 'Fixture', 'musicbrainz', CURRENT_DATE::text FROM generate_series(1,30) n`);
+    const ids = new Set();
+    let cursor = null, pages = 0;
+    do {
+      const { releases, nextCursor } = await (await request('/library/releases?months=1' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),fresh)).json();
+      for (const row of releases) { assert.ok(!ids.has(row.id)); ids.add(row.id); }
+      cursor = nextCursor;
+      assert.ok(++pages < 12);
+    } while (cursor);
+    assert.equal(ids.size,208 + (finitePlans ? 25 : 30));
+    assert.ok(pages > 1);
+    assert.equal((await request('/me/data', { ...fresh, method:'DELETE' })).status,200);
+    assert.deepEqual(await get(),first);
+    assert.equal((await client.query("SELECT 1 FROM release_backfill WHERE user_id = 'history'")).rowCount,0);
   });
 });

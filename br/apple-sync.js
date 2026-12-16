@@ -334,10 +334,8 @@
         renderQueueCards(cached);
       } else {
         queuePreview.innerHTML = '<div style="grid-column:1/-1;padding:8px 0;color:var(--text-3);font-size:12px">Loading…</div>';
-        window.API.getReleases().then(function(res) {
-          var rels = (res && res.releases) || [];
-          window.BR._liveReleases = rels;
-          renderQueueCards(rels);
+        BR.getReleaseFeed().then(function(rels) {
+          if (node.isConnected) renderQueueCards(rels);
         }).catch(function() { renderQueueCards([]); });
       }
     }

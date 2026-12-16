@@ -402,7 +402,31 @@ export function createMusicBrainzIntelligence(client: Client, now = () => new Da
       ...(archive ? { nextPage, incomplete: releases.some(row => row.date.length < 10) } : {}) };
   }
 
-  return { search, searchExact, profile, history, discogsProfileIds, soloArtistReleaseGroups };
+  async function previousReleasePage(kind: IdentityKind, mbid: string, since: string, until: string, page: number) {
+    const offset = (page - 1) * PAGE_SIZE;
+    const reply = await client.get("release", {
+      query: `${kind === "artist" ? "arid" : "laid"}:${mbid} AND date:[${since} TO ${until}]`,
+      limit: String(PAGE_SIZE), offset: String(offset),
+    }, 30 * 60_000, data => Array.isArray(data.releases) && Number.isSafeInteger(data.count) && Number(data.count) >= 0);
+    const count = Number(reply.data.count);
+    const rows = arr(reply.data.releases);
+    if (reply.stale || rows.length < Math.min(PAGE_SIZE, Math.max(0, count - offset))) throw new MusicBrainzError(503);
+    const releases = rows.flatMap(data => {
+      const id = idOf(data.id), title = text(data.title), artist = creditedName(data), date = text(data.date);
+      const labels = labelCredits(data);
+      const credits = kind === "artist" ? artistCredits(data) : labels;
+      if (!id || !title || !artist || !credits.some(credit => credit.ids?.musicbrainz === mbid)) return [];
+      return [{ id, title, artist, date, label: labels[0]?.name || null,
+        groupId: idOf(rec(data["release-group"]).id),
+        labelIds: [...new Set(labels.flatMap(credit => credit.ids?.musicbrainz || []))],
+        releaseType: text(rec(data["release-group"])["primary-type"]) || "Release",
+        barcode: text(data.barcode), catalogNumber: labels.length === 1 ? text(rec(arr(data["label-info"])[0])["catalog-number"]) : "",
+        format: arr(data.media).map(m => text(m.format)).filter(Boolean).join(" + ") }];
+    });
+    return { releases, hasNext: offset + rows.length < count };
+  }
+
+  return { search, searchExact, profile, history, discogsProfileIds, soloArtistReleaseGroups, previousReleasePage };
 }
 
 export const musicBrainzIntelligence = createMusicBrainzIntelligence(createMusicBrainzClient());

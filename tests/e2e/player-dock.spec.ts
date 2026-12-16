@@ -170,7 +170,7 @@ test('demo audio fails once, retries, keeps progress across navigation and stops
     await page.getByRole('button', { name: 'Pause preview', exact: true }).click();
     const pausedAt = await page.evaluate(() => (window as any).BR.player.audio.currentTime);
     expect(await page.evaluate(() => (window as any).BR.player.audio.paused)).toBe(true);
-    await page.getByRole('button', { name: 'Play preview', exact: true }).click();
+    await page.locator('#pdockPlay').and(page.getByRole('button', { name: 'Play preview', exact: true })).click();
     await advances(pausedAt + .2);
     await page.locator('#sheetClose').click();
     await page.locator('#tabbar').getByRole('button', { name: 'More', exact: true }).click();

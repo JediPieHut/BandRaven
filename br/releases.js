@@ -4,6 +4,9 @@
 
   var demo = window.BRDemo;
   var liveReleases = [];
+  var serverScopedFeed = false;
+  var feedRevision = 0;
+  var previous = {};
   var _loadedOnce = false; // false until the first release fetch resolves — drives skeletons
   var sheetAudio = null; // module-scoped so playback survives sheet swaps
   function normName(s) { return String(s || "").toLowerCase().normalize("NFC").replace(/[^\p{L}\p{M}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim(); }
@@ -181,10 +184,12 @@
   function releaseDateValue(rel) {
     return rel.releaseDate || rel.release_date || "";
   }
+  function exactDate(date) {
+    return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
+  }
   function isReleased(rel, cutoff, today) {
     var date = releaseDateValue(rel);
-    return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= cutoff && date <= today &&
-      Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
+    return date >= cutoff && date <= today && exactDate(date);
   }
 
   function releaseTypeValue(rel) {
@@ -231,6 +236,16 @@
   }
 
   /* ── card ────────────────────────────────────── */
+  function cardPreview(rel) {
+    return demo && Array.isArray(rel.tracks) && rel.tracks.find(function(track) { return BR.player.demoClip(track.previewUrl); });
+  }
+
+  function cardPlayerHTML(rel) {
+    var title = cardPreview(rel) ? 'Play preview' : BR.player.sources(rel).some(function(source) { return source.src; }) ? 'Open player' : '';
+    return title ? '<button type="button" class="rel-card-action rel-card-player">' +
+      '<span class="rel-action-ico" aria-hidden="true">' + IC.play + '</span><span>' + title + '</span></button>' : '';
+  }
+
   function cardHTML(rel, idx) {
     var date = releaseDateValue(rel);
     var type = releaseTypeValue(rel);
@@ -254,7 +269,7 @@
         (demo ? '<button type="button" class="rel-act rel-del" title="Hide release" aria-label="Hide release" data-tip="Hide release">' : '<button type="button" class="rel-act rel-del" title="Delete release" aria-label="Delete release" data-tip="Delete release">') + (IC.trash || IC.x || "\u00d7") + '</button>' +
         (demo && !artistId ? '' : '<button type="button" class="rel-act rel-unfollow" title="Unfollow artist and delete artist releases" aria-label="Unfollow artist and delete all releases from this artist" data-tip="Unfollow artist">' + (IC.userX || IC.user || IC.trash) + '</button>') +
       '</div>' +
-      '<div class="rel-save-actions" aria-label="Save release actions">' +
+      '<div class="rel-save-actions">' + cardPlayerHTML(rel) +
         '<button type="button" class="rel-card-action rel-queue' + (isQueued ? ' on' : '') + '" title="' + (isQueued ? 'Remove from playlist queue' : 'Add release to playlist queue') + '" aria-label="' + (isQueued ? 'Remove from playlist queue' : 'Add release to playlist queue') + '">' +
           '<span class="rel-action-ico">' + (IC.queue || IC.plus) + '</span><span class="rel-action-label">' + (isQueued ? 'Queued' : 'Playlist') + '</span>' +
         '</button>' +
@@ -446,6 +461,8 @@
     cutoff.setHours(0, 0, 0, 0);
     var cutoffStr = cutoff.toISOString().slice(0, 10);
     var today = new Date().toISOString().slice(0, 10);
+    // The enabled feed already scopes dated rows to the saved coverage.
+    if (serverScopedFeed) cutoffStr = '0000-01-01';
     var visible = liveReleases.filter(r => isReleased(r, cutoffStr, today));
     if (!visible.length) return emptyHTML();
     var bar = filterBarHTML();
@@ -832,6 +849,12 @@
         (demo ? '' : '<section class="follow-panel" id="relFollowPanel" aria-label="Find artists and labels" hidden></section>') +
         '<div id="syncPanel" style="display:none"></div>' +
         '<div id="relArtistsView"' + (tab === "labels" ? ' style="display:none"' : '') + '>' +
+          '<div class="rel-previous" id="relPrevious">' +
+            '<button type="button" class="btn btn-sm" id="relPreviousButton" disabled>Load previous 3 months</button>' +
+            '<div class="rel-previous-copy"><div id="relPreviousDates"></div>' +
+            '<div id="relPreviousStatus" role="status" aria-live="polite"></div>' +
+            '<a id="relPreviousLibrary" href="#library" hidden>Open Library</a></div>' +
+          '</div>' +
           '<div id="relGrid">' + (state.relView === "loading" || !_loadedOnce ? skeletonHTML() : gridHTML()) + '</div>' +
         '</div>' +
         '<div id="relLabelsView"' + (tab === "artists" ? ' style="display:none"' : '') + '>' +
@@ -902,9 +925,136 @@
       if (fab) fab.onclick = function() { if (demo) refreshDemoReleases(node, fab); else doSync(node); };
       bindEmptySeed(node);
 
-      if (demo || !liveReleases.length) loadReleases().then(function() { if (!demo || node.isConnected) renderGrid(node); });
+      bindPrevious(node);
+      loadReleases().then(function() { if (node.isConnected) renderGrid(node); });
     },
   };
+
+  function dateRange(range) {
+    if (range && exactDate(range.since) && exactDate(range.until) && range.since <= range.until) {
+      return { since: range.since, until: range.until };
+    }
+    throw new Error('Invalid previous release dates');
+  }
+
+  function rangeText(range) { return range.since + ' to ' + range.until; }
+  function sameRange(a, b) { return a.since === b.since && a.until === b.until; }
+  function previousAccount() { return demo ? 'demo' : state.user?.id; }
+  function releaseMonths() { return state._settings?.monthsBack || 3; }
+
+  function paintPrevious() {
+    var button = document.querySelector('#relPreviousButton');
+    if (!button) return;
+    button.textContent = previous.busy === 'dates' ? 'Checking dates' : previous.busy ? 'Loading previous releases' :
+      previous.refresh ? 'Retry updating releases' : previous.next ? 'Load previous 3 months' : 'Retry loading dates';
+    button.disabled = false;
+    button.setAttribute('aria-disabled', String(!!previous.busy));
+    document.querySelector('#relPreviousDates').textContent = previous.next ? 'Next: ' + rangeText(previous.next) : '';
+    document.querySelector('#relPreviousStatus').textContent = previous.message || '';
+    document.querySelector('#relPreviousLibrary').hidden = !previous.unlinked;
+  }
+
+  async function checkPrevious(view) {
+    view.busy = 'dates';
+    view.message = '';
+    view.unlinked = 0;
+    paintPrevious();
+    try {
+      view.months = releaseMonths();
+      view.next = dateRange(await window.API.getPreviousReleaseWindow(view.months));
+    }
+    catch (_) { view.message = 'Could not load previous release dates. Try again.'; }
+    finally {
+      view.busy = null;
+      if (view === previous && view.account === previousAccount()) paintPrevious();
+    }
+  }
+
+  function bindPrevious(node) {
+    var button = node.querySelector('#relPreviousButton');
+    if (!button) return;
+    var account = previousAccount();
+    if (previous.account !== account) previous = { account: account };
+    var view = previous;
+    node.querySelector('#relPreviousLibrary').onclick = function(event) {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      BR.goTo('library');
+    };
+    button.onclick = function() {
+      if (view.busy) return;
+      if (!view.next) checkPrevious(view);
+      else loadPrevious(view, node);
+    };
+    if (!view.busy && !view.refresh && !view.retryRange) checkPrevious(view);
+    else paintPrevious();
+  }
+
+  async function loadPrevious(view, node) {
+    var requested = view.retryRange || view.next;
+    var stillActive = function() { return node.isConnected && state.route === 'releases' && state.relTab !== 'labels'; };
+    var updated = false;
+    view.busy = 'releases';
+    view.message = '';
+    paintPrevious();
+    try {
+      if (!view.refresh) {
+        var total = 0, unlinked = 0, skipped = 0, partial = false, fault;
+        for (var attempt = 1; attempt <= 6; attempt++) {
+          var result;
+          try {
+            result = await window.API.loadPreviousReleaseWindow(requested, view.months);
+            if (!sameRange(requested, dateRange(result)) || !Number.isSafeInteger(result.added) || result.added < 0 || typeof result.partial !== 'boolean') {
+              throw new Error('Invalid previous release result');
+            }
+            view.next = dateRange(result.next);
+          } catch (error) {
+            fault = error;
+            break;
+          }
+          view.retryRange = null;
+          total += result.added;
+          partial = result.partial;
+          unlinked = result.unlinked || 0;
+          skipped = Math.max(skipped, result.skippedSources || 0);
+          // continueWindow attests to checkpoint progress even when no new rows were added.
+          if (!partial || result.continueWindow !== true || !sameRange(requested, view.next) || !stillActive() ||
+              view !== previous || view.account !== previousAccount() || attempt === 6) break;
+          view.message = total + ' added so far. Still checking ' + rangeText(requested) + '.';
+          paintPrevious();
+        }
+        var message = total ? total + (total === 1 ? ' release added for ' : ' releases added for ') : 'No releases added for ';
+        if (fault?.status === 409 && fault.next) {
+          view.next = dateRange(fault.next);
+          view.retryRange = null;
+          view.refresh = 'The next dates changed. Check them before loading more.';
+        } else {
+          if (fault) view.retryRange = requested;
+          if (fault && attempt === 1) throw fault;
+          var unfinished = fault || (partial && (!skipped || sameRange(requested, view.next)));
+          view.refresh = message + rangeText(requested) + '.' + (unfinished ? ' The scan didn’t finish.' : '');
+        }
+        if (skipped > 0) view.refresh += skipped === 1 ? ' 1 source was skipped.' : ' ' + skipped + ' sources were skipped.';
+        view.unlinked = unlinked;
+        if (unlinked > 0) view.refresh += unlinked === 1 ? ' 1 follow needs a supported catalogue link.' : ' ' + unlinked + ' follows need supported catalogue links.';
+      }
+      if (view !== previous || view.account !== previousAccount()) return;
+      if (!await loadReleases(view.months)) throw new Error('Release grid refresh failed');
+      if (view !== previous || view.account !== previousAccount()) return;
+      view.message = view.refresh;
+      view.refresh = null;
+      updated = true;
+    } catch (_) {
+      view.message = view.refresh ? 'Could not update the release grid. Try again.' : 'Could not load previous releases. Try again.';
+    } finally {
+      view.busy = null;
+      if (view === previous && view.account === previousAccount()) {
+        var spot = updated ? releaseScrollSpot() : null;
+        paintPrevious();
+        if (updated) renderGrid(document, spot);
+      }
+    }
+  }
 
   function handleLimitReached(btn) {
     if (btn) {
@@ -1008,15 +1158,34 @@
     });
   }
 
-  function renderGrid(node) {
+  function releaseScrollSpot() {
+    var main = document.querySelector('#main');
+    var grid = document.querySelector('#relGrid');
+    if (!main?.scrollTop || !grid) return null;
+    var headerBottom = document.querySelector('.rel-header').getBoundingClientRect().bottom;
+    var card = $$('.rel-card', grid).find(function(item) {
+      var rect = item.getBoundingClientRect();
+      return rect.height && rect.bottom > headerBottom && rect.top < main.getBoundingClientRect().bottom;
+    });
+    return card ? { id: card.dataset.id, top: card.getBoundingClientRect().top } : null;
+  }
+
+  function renderGrid(node, spot) {
     var scope = (node && node.isConnected) ? node : document;
     var g = scope.querySelector("#relGrid"); if (!g) return;
+    var main = document.querySelector('#main');
+    var scroll = main?.scrollTop;
     g.innerHTML = (state.relView === "loading" || !_loadedOnce) ? skeletonHTML() : gridHTML();
     animateCards(scope); bindGrid(scope);
     var cnt = scope.querySelector("#relCount");
     if (cnt) cnt.textContent = liveReleases.length;
     bindEmptySeed(scope);
     applyRelSearch(scope); // keep an active search applied across re-renders
+    if (scroll) main.scrollTop = scroll;
+    if (spot) {
+      var card = g.querySelector('.rel-card[data-id="' + CSS.escape(spot.id) + '"]');
+      if (card?.getClientRects().length) main.scrollTop += card.getBoundingClientRect().top - spot.top;
+    }
   }
 
   function purchaseActionLabel(saved) {
@@ -1195,6 +1364,13 @@
       };
       var rel = findReleaseById(card.dataset.id);
       if (!rel) return;
+      var playerBtn = card.querySelector('.rel-card-player');
+      if (playerBtn) playerBtn.onclick = function(e) {
+        e.stopPropagation();
+        var track = cardPreview(rel);
+        if (track) BR.player.playPreview(rel, track.name || rel.title, track.previewUrl, playerBtn);
+        else BR.player.open(rel, playerBtn);
+      };
       var delBtn = card.querySelector(".rel-del");
       if (delBtn) delBtn.onclick = function(e) {
         e.stopPropagation();
@@ -1447,21 +1623,58 @@
 
   function startArtPoll(node) {
     var polls = 0;
-    function artPoll() {
-      loadReleases().then(function() { renderGrid(node); polls++; if (polls < 8) setTimeout(artPoll, 4000); });
+    async function artPoll() {
+      if (!node.isConnected) return;
+      var revision = feedRevision;
+      var account = previousAccount();
+      try {
+        // Artwork work updates recent rows. Never traverse the archive on a timer
+        // or replace the full feed with the first page.
+        var page = await window.API.getReleases(null, releaseMonths());
+        if (!node.isConnected || revision !== feedRevision || account !== previousAccount()) return;
+        var covers = new Map((page.releases || []).map(function(row) { return [row.id, row.coverUrl || row.cover_url]; }));
+        var changed = false;
+        liveReleases.forEach(function(row) {
+          var cover = covers.get(row.id);
+          if (cover && (row.coverUrl || row.cover_url) !== cover) { row.coverUrl = cover; changed = true; }
+        });
+        if (changed) renderGrid(node, releaseScrollSpot());
+      } catch (_) { /* Retry tolerates transient artwork reads. */ }
+      finally { if (node.isConnected && ++polls < 8) setTimeout(artPoll, 4000); }
     }
     setTimeout(artPoll, 3000);
   }
 
-  async function loadReleases() {
+  async function loadReleases(months = releaseMonths()) {
+    var revision = ++feedRevision;
+    var account = previousAccount();
     try {
-      var res = await window.API.getReleases();
-      if (res.releases) liveReleases = res.releases;
-      if (res.releases) state.liveReleaseCount = res.releases.length;
+      var rows = new Map(), cursors = new Set(), cursor, scoped = !!demo;
+      do {
+        var res = await window.API.getReleases(cursor, months);
+        if (!Array.isArray(res.releases)) throw new Error('Release feed unavailable');
+        if (revision !== feedRevision || account !== previousAccount()) return false;
+        scoped = scoped || Object.hasOwn(res, 'nextCursor');
+        res.releases.forEach(function(row) { if (!rows.has(row.id)) rows.set(row.id, row); });
+        cursor = res.nextCursor;
+        if (cursor) {
+          if (cursors.has(cursor)) throw new Error('The release feed repeated a cursor');
+          cursors.add(cursor);
+        }
+      } while (cursor);
+      liveReleases = Array.from(rows.values());
+      serverScopedFeed = scoped;
+      state.liveReleaseCount = liveReleases.length;
       window.BR._liveReleases = liveReleases;
-    } catch (e) { console.error("loadReleases", e); }
-    finally { _loadedOnce = true; }
+      return true;
+    } catch (e) { console.error("loadReleases", e); return false; }
+    finally { if (revision === feedRevision) _loadedOnce = true; }
   }
+
+  BR.getReleaseFeed = async function() {
+    if (!_loadedOnce || !liveReleases.length) await loadReleases();
+    return liveReleases;
+  };
 
   /* ── detail sheet ────────────────────────────── */
   function openDetail(id, onQueueChange) {

@@ -5,7 +5,7 @@ import { zValidator } from "@hono/zod-validator";
 import crypto from "node:crypto";
 import type { HonoVariables } from "../types.js";
 import { db } from "../db/index.js";
-import { watchlistArtists, releases, releaseCatalog, libraryLabels, purchaseItems } from "../db/schema.js";
+import { watchlistArtists, releases, releaseCatalog, libraryLabels, purchaseItems, releaseBackfill, releaseBackfillJobs, releaseBackfillMembership, users } from "../db/schema.js";
 import { and, eq, desc, sql, gte, inArray, isNotNull, isNull, lt, or, getTableColumns } from "drizzle-orm";
 import type { InferSelectModel } from "drizzle-orm";
 
@@ -13,7 +13,7 @@ type WatchlistArtistRow = InferSelectModel<typeof watchlistArtists>;
 type LibraryLabelRow = InferSelectModel<typeof libraryLabels>;
 type ReleaseRow = InferSelectModel<typeof releases>;
 import { getPlan, maxMonthsBack, releasesQueryLimit } from "../utils/plans.js";
-import { searchAllReleases, searchMusicBrainzReleases, toReleaseSignal, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinSyncWindow, DEFAULT_MONTHS_BACK, bandcampLabelRootHost, UA, type ReleaseResult } from "../services/releaseSearch.js";
+import { searchAllReleases, searchMusicBrainzReleases, toReleaseSignal, lookupItunesTracklist, fetchDiscogsReleaseArtwork, getAppleDevToken, withinSyncWindow, DEFAULT_MONTHS_BACK, bandcampLabelRootHost, UA, exactReleaseDate, type ReleaseResult } from "../services/releaseSearch.js";
 import { dedupeReleaseSignals } from "../services/releaseMatching.js";
 import { mergeReleaseObservations, searchDiscogsLabelReleases, withinWindow } from "../services/releaseSearch.js";
 import { matchArtist } from "../services/artistMatch.js";
@@ -22,6 +22,7 @@ import { canonicalProfile } from "../utils/profileLinks.js";
 import { checkRate } from "../utils/rateLimit.js";
 import { enrichDiscogsFollow } from "../services/followEnrichment.js";
 import { followIdentity, FOLLOW_PROVIDERS, HISTORY_SOURCES, HISTORY_MAX_PAGE, historyPage, discogsHistoryPlayback, searchExactFollowCandidates, searchFollowCandidates, type FollowProvider } from "../services/entityHistory.js";
+import { addDays, subtractMonths, previousWindow, followingOlderWindow, windowFromUntil, PreviousBudget, PreviousBudgetExceeded, permanentPreviousFailure, readPreviousPage, type PreviousWindow, type PreviousCursor, type PreviousTarget } from "../services/previousReleases.js";
 
 const library = new Hono<{ Variables: HonoVariables }>();
 
@@ -536,6 +537,7 @@ library.patch("/library/artists/:id", zValidator("json", updateArtistSchema), as
 
   const owned = and(eq(watchlistArtists.id, artistId), eq(watchlistArtists.userId, userId));
   const error = await db.transaction(async (tx) => {
+    await historyMutationLock(tx, userId);
     if (name) await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`artists:${userId}`}))`);
     const [artist] = await tx.select().from(watchlistArtists).where(owned).limit(1).for("update");
     if (!artist) return { status: 404, message: "Artist not found" } as const;
@@ -598,7 +600,10 @@ library.patch("/library/artists/:id", zValidator("json", updateArtistSchema), as
     } else if (Object.keys(update).length && (artist.matchStatus === "matching" || (update.name && !artist.lockedIdentity))) {
       Object.assign(update, { matchStatus: "unmatched", lastChecked: null, ambiguousCandidates: null });
     }
-    if (Object.keys(update).length) await tx.update(watchlistArtists).set(update).where(owned);
+    if (Object.keys(update).length) {
+      await tx.update(watchlistArtists).set(update).where(owned);
+      await forgetHistoryTargets(tx, userId, retiredTargets("artist", artist, { ...artist, ...update }));
+    }
     return null;
   });
   if (error) return c.json({ error: error.message }, error.status);
@@ -611,7 +616,11 @@ const deleteSchema = z.object({ ids: z.array(z.string()).min(1).max(500) });
 library.delete("/library/artists", zValidator("json", deleteSchema), async (c) => {
   const userId = c.var.userId;
   const { ids } = c.req.valid("json");
-  await db.delete(watchlistArtists).where(and(eq(watchlistArtists.userId, userId), inArray(watchlistArtists.id, ids)));
+  await db.transaction(async tx => {
+    await historyMutationLock(tx, userId);
+    const removed = await tx.delete(watchlistArtists).where(and(eq(watchlistArtists.userId, userId), inArray(watchlistArtists.id, ids))).returning();
+    await forgetHistoryTargets(tx, userId, removed.flatMap(row => followPreviousTargets("artist", row).map(t => t.key)));
+  });
   return c.json({ ok: true });
 });
 
@@ -619,7 +628,18 @@ library.delete("/library/artists", zValidator("json", deleteSchema), async (c) =
 library.delete("/library/artists/:id/releases", async (c) => {
   const userId = c.var.userId;
   const artistId = c.req.param("id");
-  await db.delete(releases).where(and(eq(releases.artistId, artistId), eq(releases.userId, userId)));
+  await db.transaction(async tx => {
+    await historyMutationLock(tx, userId);
+    const [artist] = await tx.select().from(watchlistArtists).where(and(eq(watchlistArtists.userId, userId), eq(watchlistArtists.id, artistId)));
+    if (!artist) return;
+    const historicalIds = await forgetHistoryTargets(tx, userId, followPreviousTargets("artist", artist).map(t => t.key));
+    const ownRows = and(eq(releases.artistId, artistId), eq(releases.userId, userId));
+    const shared = sql`(${anyPreviousMembership} OR ${releases.deepLinks}->>'_label_mbids' IS NOT NULL OR ${releases.deepLinks}->>'_label_discogs_ids' IS NOT NULL)`;
+    await tx.update(releases).set({ artistId: null, isNew: false }).where(and(ownRows, shared));
+    await tx.delete(releases).where(ownRows);
+    if (historicalIds.length) await tx.delete(releases).where(and(eq(releases.userId, userId), eq(releases.backfillOnly, true),
+      inArray(releases.id, historicalIds), sql`NOT ${anyPreviousMembership}`));
+  });
   return c.json({ ok: true });
 });
 
@@ -813,11 +833,14 @@ library.get("/library/artists/:id", async (c) => {
 library.get("/library/artists/:id/releases", async (c) => {
   const userId = c.var.userId;
   const artistId = c.req.param("id");
-  const rows = await db.select().from(releases)
-    .where(and(eq(releases.userId, userId), eq(releases.artistId, artistId), eq(releases.dismissed, false)))
+  const [artist] = await db.select().from(watchlistArtists).where(and(eq(watchlistArtists.userId, userId), eq(watchlistArtists.id, artistId)));
+  if (!artist) return c.json({ releases: [] });
+  const result = await db.select().from(releases)
+    .where(and(eq(releases.userId, userId), eq(releases.dismissed, false), or(eq(releases.artistId, artistId),
+      previousMembership(followPreviousTargets("artist", artist)))))
     .orderBy(desc(releases.releaseDate))
     .limit(200);
-  return c.json({ releases: rows });
+  return c.json({ releases: result.map(row => ({ ...row, artistId })) });
 });
 
 
@@ -918,14 +941,40 @@ function linkedReleaseFields(stored: ReleaseRow, incoming: ReleaseResult): Parti
 
 // Group complete observations once. Conflicting or multiply plausible editions
 // stay separate, including when a previous observation has more provider links.
+type LibraryTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+const editionLock = (tx: LibraryTx, userId: string) => tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`editions:${userId}`}))`);
+async function historyMutationLock(tx: LibraryTx, userId: string) {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`release-previous:${userId}`}))`);
+  await editionLock(tx, userId);
+}
+const anyPreviousMembership = sql`EXISTS (SELECT 1 FROM ${releaseBackfillMembership} m WHERE m.release_id = ${releases.id})`;
+const previousMembership = (targets: PreviousTarget[]) => targets.length ? sql`EXISTS (SELECT 1 FROM ${releaseBackfillMembership} m
+  WHERE m.release_id = ${releases.id} AND m.target = ANY(${sql.param(targets.map(t => t.key))}::text[]))` : undefined;
+
+async function forgetHistoryTargets(tx: LibraryTx, userId: string, keys: string[]) {
+  if (!keys.length) return [];
+  const removed = await tx.delete(releaseBackfillMembership).where(and(inArray(releaseBackfillMembership.target, keys),
+    inArray(releaseBackfillMembership.releaseId, tx.select({ id: releases.id }).from(releases).where(eq(releases.userId, userId)))))
+    .returning({ id: releaseBackfillMembership.releaseId });
+  await tx.delete(releaseBackfillJobs).where(and(eq(releaseBackfillJobs.userId, userId), inArray(releaseBackfillJobs.target, keys)));
+  await tx.update(releaseBackfill).set({ targets: sql`ARRAY(SELECT value FROM unnest(${releaseBackfill.targets}) AS value
+    WHERE NOT (value = ANY(${sql.param(keys)}::text[])))` }).where(eq(releaseBackfill.userId, userId));
+  return [...new Set(removed.map(row => row.id))];
+}
+
+function retiredTargets(kind: PreviousTarget["kind"], before: WatchlistArtistRow | LibraryLabelRow, after: typeof before) {
+  const current = new Set(followPreviousTargets(kind, after).map(t => t.key));
+  return followPreviousTargets(kind, before).map(t => t.key).filter(key => !current.has(key));
+}
 async function saveReleaseEditions(userId: string, results: ReleaseResult[], options: {
   artistId?: string; labelIdentity?: { id: string; mbid?: string; discogs?: number }; labelName?: string; maxAdded?: number; isNew?: boolean;
   artistIdentity?: ReturnType<typeof artistReleaseIdentity>; trackOnly?: string[];
   progress?: (done: number, added: number) => void;
-}) {
+  previousTarget?: string;
+}, existingTx?: LibraryTx) {
   const scope = options.artistId ? eq(releases.artistId, options.artistId) : isNull(releases.artistId);
-  return db.transaction(async tx => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`editions:${userId}:${options.artistId ?? "labels"}`}))`);
+  const save = async (tx: LibraryTx) => {
+    await editionLock(tx, userId);
     if (options.artistId && options.artistIdentity) {
       const [row] = await tx.select().from(watchlistArtists)
         .where(and(eq(watchlistArtists.userId, userId), eq(watchlistArtists.id, options.artistId))).for('share');
@@ -942,38 +991,83 @@ async function saveReleaseEditions(userId: string, results: ReleaseResult[], opt
       const [row] = await tx.select().from(libraryLabels).where(ownedLabel(userId, id)).for("share");
       if (!row || (mbid ? labelMusicBrainzId(row) !== mbid : labelMusicBrainzId(row) || labelDiscogsId(row) !== discogs)) return 0;
     }
-    const existing = await tx.select().from(releases).where(and(eq(releases.userId, userId), scope));
+    const existing = await tx.select().from(releases).where(and(eq(releases.userId, userId), options.previousTarget ? undefined : or(scope, eq(releases.backfillOnly, true))));
     // A master link identifies a provider listing, not a particular pressing.
     // Avoid re-inserting that exact listing, without using it to merge editions.
     const masterKey = (links?: Record<string, string> | null) => /^https:\/\/www\.discogs\.com\/master\/\d+$/.test(links?.discogs ?? "") ? links?.discogs : undefined;
-    const masters = new Set(existing.map(row => masterKey(row.deepLinks)).filter(Boolean));
+    const masters = new Map(existing.flatMap(row => {
+      const key = masterKey(row.deepLinks);
+      return key ? [[key, row] as const] : [];
+    }));
     type Observation = ReturnType<typeof librarySignal> & { stored?: ReleaseRow; incoming?: ReleaseResult };
     const signals: Observation[] = [...existing.map(stored => ({ ...librarySignal(stored), stored })),
       ...results.map(incoming => ({ ...toReleaseSignal(incoming), incoming }))];
+    const exactExisting = new Map<string, ReleaseRow>();
+    const editionKeys = (ids?: Record<string, string>) => Object.entries(ids ?? {}).map(([provider, id]) => `${provider}:${id}`);
+    const mbGroups = new Map<string, ReleaseRow>();
+    const rememberGroup = (stored: ReleaseRow) => {
+      const group = stored.deepLinks?._mb_release_group;
+      if (group && (stored.dismissed || !mbGroups.has(group))) mbGroups.set(group, stored);
+    };
+    if (options.previousTarget) for (const { stored, ids } of signals) {
+      if (!stored) continue;
+      rememberGroup(stored);
+      for (const key of editionKeys(ids)) if (stored.dismissed || !exactExisting.has(key)) exactExisting.set(key, stored);
+    }
     let added = 0, done = 0;
     for (const group of dedupeReleaseSignals(signals)) {
       const incoming = group.flatMap(s => s.incoming ?? []);
       if (!incoming.length) continue;
       if (options.maxAdded && added >= options.maxAdded) break;
-      const stored = group.find(s => s.stored)?.stored;
       const first = incoming[0];
-      const master = masterKey(first.deepLinks);
-      if (master && masters.has(master)) continue;
       const combined = mergeReleaseObservations(first, incoming.slice(1));
+      const master = masterKey(first.deepLinks);
+      if (!options.previousTarget && master && masters.has(master)) continue;
+      // Even if conflicting legacy links prevent grouping, don't create another row for the same provider edition.
+      const exact = editionKeys(toReleaseSignal(first).ids).flatMap(key => exactExisting.get(key) ?? []);
+      const mbGroup = combined.deepLinks._mb_release_group;
+      const groupCard = options.previousTarget && mbGroup ? mbGroups.get(mbGroup) : undefined;
+      const edition = exact.find(row => row.dismissed) || (options.previousTarget && group.find(s => s.stored?.dismissed)?.stored)
+        || exact[0] || group.find(s => s.stored)?.stored || (master ? masters.get(master) : undefined);
+      const stored = groupCard || edition;
+      let releaseId: string;
       if (stored) {
-        await tx.update(releases).set(linkedReleaseFields(stored, combined)).where(and(eq(releases.id, stored.id), eq(releases.userId, userId)));
+        releaseId = stored.id;
+        // A group card may stand for several editions. Keep its own playback and pressing metadata intact.
+        if (!groupCard || groupCard.id === edition?.id) {
+          const promoted = !options.previousTarget && stored.backfillOnly;
+          const fields = { ...linkedReleaseFields(stored, combined),
+            ...(options.artistId && !stored.artistId ? { artistId: options.artistId } : {}),
+            ...(promoted ? { backfillOnly: false, createdAt: new Date(), isNew: !stored.dismissed && Boolean(options.isNew) } : {}),
+          };
+          await tx.update(releases).set(fields).where(and(eq(releases.id, stored.id), eq(releases.userId, userId)));
+          if (options.previousTarget) {
+            const updated = { ...stored, ...fields };
+            rememberGroup(updated);
+            for (const key of editionKeys(librarySignal(updated).ids)) exactExisting.set(key, updated);
+          }
+        }
       } else {
-        await tx.insert(releases).values({ ...combined, id: crypto.randomUUID(), userId, artistId: options.artistId,
+        releaseId = crypto.randomUUID();
+        const row = { ...combined, id: releaseId, userId, artistId: options.artistId || null,
           releaseDate: combined.releaseDate || null, label: options.labelName || combined.label,
-          isNew: Boolean(options.isNew && withinWindow(combined, '0000-01-01')) });
-        if (master) masters.add(master);
+          isNew: Boolean(options.isNew && withinWindow(combined, '0000-01-01')), dismissed: false, createdAt: new Date(),
+          backfillOnly: Boolean(options.previousTarget) };
+        await tx.insert(releases).values(row);
+        if (master) masters.set(master, row);
+        if (options.previousTarget) {
+          rememberGroup(row);
+          for (const key of editionKeys(librarySignal(row).ids)) exactExisting.set(key, row);
+        }
         added++;
       }
+      if (options.previousTarget) await tx.insert(releaseBackfillMembership).values({ releaseId, target: options.previousTarget }).onConflictDoNothing();
       done += incoming.length;
       options.progress?.(done, added);
     }
     return added;
-  });
+  };
+  return existingTx ? save(existingTx) : db.transaction(save);
 }
 
 async function syncArtistReleases(userId: string, artist: WatchlistArtistRow, monthsBack: number, progress?: (done: number, added: number) => void, onIncomplete?: (provider: string) => void) {
@@ -983,7 +1077,7 @@ async function syncArtistReleases(userId: string, artist: WatchlistArtistRow, mo
   if (progress) {
     // Backfill art only via a verified Discogs edition link, outside DB locks.
     const existing = await db.select({ deepLinks: releases.deepLinks }).from(releases)
-      .where(and(eq(releases.userId, userId), eq(releases.artistId, artist.id)));
+      .where(and(eq(releases.userId, userId), or(eq(releases.artistId, artist.id), eq(releases.backfillOnly, true))));
     const seen = new Set(existing.map(row => row.deepLinks?.discogs));
     await reuseEditionArtwork(results, identity).catch(() => {});
     for (const row of results) if (!row.coverUrl && row.deepLinks.discogs && !seen.has(row.deepLinks.discogs)) {
@@ -995,29 +1089,217 @@ async function syncArtistReleases(userId: string, artist: WatchlistArtistRow, mo
   return added;
 }
 
+const releaseFeedCutoff = (months: string | undefined, status: string) => subtractMonths(new Date().toISOString().slice(0, 10), clampMonths(months, maxMonthsBack(status)));
+
+function followPreviousTargets(kind: PreviousTarget["kind"], row: WatchlistArtistRow | LibraryLabelRow): PreviousTarget[] {
+  const providers: PreviousTarget["provider"][] = kind === "label" ? ["musicbrainz", "discogs"] :
+    ("lockedIdentity" in row && row.lockedIdentity && row.explicitFollow !== false ? ["apple_music", "musicbrainz", "discogs"] : []);
+  return providers.flatMap(provider => {
+    const link = row.matchedLinks?.[provider];
+    const id = row.matchedProvider === provider ? row.matchedProviderId : null;
+    const fallback = provider === "apple_music" ? `https://music.apple.com/de/artist/${id}`
+      : provider === "discogs" ? `https://www.discogs.com/${kind}/${id}` : `https://musicbrainz.org/${kind}/${id}`;
+    const identity = followIdentity(kind, provider, link ?? (id ? fallback : ""));
+    if (!identity) return [];
+    const storefront = provider === "apple_music" ? identity.storefront || "de" : undefined;
+    return [{ key: JSON.stringify([kind, row.id, provider, identity.id, storefront]), kind, id: identity.id, provider, name: row.name, storefront }];
+  });
+}
+
+async function previousTargets(userId: string, database: typeof db | LibraryTx = db, lock = false) {
+  const artistQuery = database.select().from(watchlistArtists).where(eq(watchlistArtists.userId, userId));
+  const labelQuery = database.select().from(libraryLabels).where(eq(libraryLabels.userId, userId));
+  const artists = await (lock ? artistQuery.for("share") : artistQuery);
+  const labels = await (lock ? labelQuery.for("share") : labelQuery);
+  const targets: PreviousTarget[] = [];
+  let unlinked = 0;
+  for (const [kind, rows] of [["artist", artists.filter(row => row.explicitFollow !== false)], ["label", labels]] as const) {
+    for (const row of rows) {
+      const current = followPreviousTargets(kind, row);
+      if (current.length) targets.push(...current); else unlinked++;
+    }
+  }
+  return { targets: targets.sort((a, b) => a.key.localeCompare(b.key)), unlinked };
+}
+
+type PreviousState = InferSelectModel<typeof releaseBackfill>;
+const storedPreviousWindow = (state: PreviousState | undefined, until: string) =>
+  state?.bridgeStarts[until] ? { since: state.bridgeStarts[until], until } : windowFromUntil(until);
+function selectPreviousWindow(state: PreviousState | undefined, targets: PreviousTarget[], cutoff: string) {
+  if (!state) return { window: previousWindow(cutoff), bridgeBefore: null, insertedBridge: false };
+  const rewind = targets.some(t => !state.targets.includes(t.key));
+  if (state.bridgeBefore) return { window: storedPreviousWindow(state, state.anchor), insertedBridge: false,
+    bridgeBefore: rewind ? addDays(state.bridgeStarts[state.anchor], -1) : state.bridgeBefore };
+  const since = addDays(state.anchor, 1);
+  if (since < cutoff && (!state.resumeOlder || rewind)) {
+    // Cover a moving cutoff in bounded, contiguous slices before returning to the older cursor.
+    const until = addDays([cutoff, subtractMonths(since, -3)].sort()[0], -1);
+    return { window: { since, until }, bridgeBefore: rewind ? state.anchor : state.until, insertedBridge: true };
+  }
+  return { window: storedPreviousWindow(state, rewind ? state.anchor : state.until), bridgeBefore: null, insertedBridge: false };
+}
+
+library.get("/library/releases/previous", async c => {
+  c.header("Cache-Control", "no-store");
+  const [{ targets }, [state]] = await Promise.all([
+    previousTargets(c.var.userId), db.select().from(releaseBackfill).where(eq(releaseBackfill.userId, c.var.userId)),
+  ]);
+  return c.json(selectPreviousWindow(state, targets, releaseFeedCutoff(c.req.query("months"), c.var.user.subscriptionStatus || "free")).window);
+});
+
+const daySchema = z.string().refine(day => /^[1-9]/.test(day) && exactReleaseDate(day));
+const previousRequest = z.object({ since: daySchema, until: daySchema }).strict().refine(w => w.since <= w.until);
+library.post("/library/releases/previous", bodyLimit({ maxSize: 1024 }), zValidator("json", previousRequest), async c => {
+  c.header("Cache-Control", "no-store");
+  const userId = c.var.userId;
+  const requested = c.req.valid("json");
+  if (!checkRate(`previous-releases:${userId}`, 12, 60_000)) return c.json({ error: "Try again in a minute.", continueWindow: false }, 429);
+  const cutoff = releaseFeedCutoff(c.req.query("months"), c.var.user.subscriptionStatus || "free");
+  return db.transaction(async tx => {
+    // One scan across all app processes using this database; never queue expensive HTTP requests.
+    const { rows: [permit] } = await tx.execute<{ allowed: boolean }>(sql`SELECT pg_try_advisory_xact_lock(29310913, 1) AS allowed`);
+    if (!permit.allowed) return c.json({ error: "A previous-release scan is already running. Try again shortly.", continueWindow: false }, 409);
+    const { rows: [accountPermit] } = await tx.execute<{ allowed: boolean }>(sql`SELECT pg_try_advisory_xact_lock(hashtext(${`release-previous:${userId}`})) AS allowed`);
+    if (!accountPermit.allowed) return c.json({ error: "Library is changing. Try again shortly.", continueWindow: false }, 409);
+
+    const [{ targets, unlinked }, [state]] = await Promise.all([
+      previousTargets(userId, tx), tx.select().from(releaseBackfill).where(eq(releaseBackfill.userId, userId)),
+    ]);
+    const { window, bridgeBefore, insertedBridge } = selectPreviousWindow(state, targets, cutoff);
+    const anchor = !state || insertedBridge ? window.until : state.anchor;
+    if (window.since !== requested.since || window.until !== requested.until) {
+      if (state && requested.until <= state.anchor && storedPreviousWindow(state, requested.until).since === requested.since) {
+        const seen = await tx.select().from(releaseBackfillJobs)
+          .where(and(eq(releaseBackfillJobs.userId, userId), eq(releaseBackfillJobs.until, requested.until)));
+        const active = new Set(targets.map(t => t.key));
+        const finished = seen.filter(job => active.has(job.target) && job.cursor === null);
+        if (targets.length && finished.length === targets.length) {
+          const skippedSources = finished.filter(job => job.skipped).length;
+          return c.json({ ...requested, added: 0, partial: skippedSources > 0, skippedSources, continueWindow: false, next: window,
+            ...(unlinked ? { unlinked } : {}) });
+        }
+      }
+      return c.json({ error: "The next window changed. Confirm the new dates before retrying.", continueWindow: false, next: window }, 409);
+    }
+
+    const jobs = await tx.select().from(releaseBackfillJobs).where(and(eq(releaseBackfillJobs.userId, userId), eq(releaseBackfillJobs.until, window.until)));
+    const saved = new Map(jobs.map(job => [job.target, job]));
+    const initialCursor = { page: 1, entry: 0 };
+    const changed = new Map<string, { rows: ReleaseResult[]; cursor: PreviousCursor | null; failures: number; skipped: boolean }>();
+    const budget = new PreviousBudget(), blocked = new Set<string>();
+    let providerFailed = false;
+    while (budget.available) {
+      let attempted = false;
+      for (const target of targets) {
+        if (!budget.available) break;
+        const prior = changed.get(target.key) ?? saved.get(target.key);
+        const cursor = prior?.cursor;
+        if (cursor === null || blocked.has(target.key)) continue;
+        attempted = true;
+        const before = cursor ?? initialCursor;
+        const result = await readPreviousPage(target, window, before, budget).catch(error => ({
+          rows: [], cursor: before, skipped: false,
+          stopped: error instanceof PreviousBudgetExceeded ? "budget" as const : permanentPreviousFailure(error) ? "permanent" as const : "provider" as const,
+        }));
+        const failed = result.stopped === "provider" || result.stopped === "permanent";
+        const sameCheckpoint = result.cursor?.page === before.page && result.cursor.entry === before.entry;
+        const failures = (failed ? 1 : 0) + (sameCheckpoint ? prior?.failures ?? 0 : 0);
+        const terminal = result.stopped === "permanent" || failures >= 3;
+        const skipped = Boolean(prior?.skipped || result.skipped || terminal);
+        changed.set(target.key, { rows: [...(changed.get(target.key)?.rows ?? []), ...result.rows],
+          cursor: terminal ? null : result.cursor, failures, skipped });
+        if (result.stopped) blocked.add(target.key);
+        providerFailed ||= failed;
+      }
+      if (!attempted) break;
+    }
+    const budgetExhausted = !budget.available;
+
+    // Do not write observations for profiles removed or corrected while awaiting providers.
+    const [account] = await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("key share");
+    if (!account) return c.json({ error: "Account not found.", continueWindow: false }, 404);
+    await editionLock(tx, userId);
+    const current = await previousTargets(userId, tx, true);
+    const initialKeys = new Set(targets.map(t => t.key));
+    const jobFor = (key: string) => changed.get(key) ?? saved.get(key);
+    const pending = !current.targets.length || current.targets.some(t => jobFor(t.key)?.cursor !== null);
+    const skippedSources = current.targets.filter(t => jobFor(t.key)?.skipped).length;
+    const stateUpdate = { userId, anchor, until: pending ? window.until : bridgeBefore ?? followingOlderWindow(window).until,
+      bridgeBefore: pending ? bridgeBefore : null,
+      bridgeStarts: insertedBridge ? { ...state?.bridgeStarts, [window.until]: window.since } : state?.bridgeStarts ?? {},
+      // Once caught up, honour the older action through another cutoff change or daily drift.
+      resumeOlder: bridgeBefore ? !pending && (addDays(window.until, 1) >= cutoff || addDays(window.until, 1) < subtractMonths(window.since, -3))
+        : pending && Boolean(state?.resumeOlder),
+      targets: current.targets.map(t => t.key).filter(key => initialKeys.has(key)) };
+    await tx.insert(releaseBackfill).values(stateUpdate).onConflictDoUpdate({ target: releaseBackfill.userId, set: stateUpdate });
+    let added = 0;
+    for (const target of current.targets) {
+      const result = changed.get(target.key);
+      if (!result) continue;
+      if (result.rows.length) added += await saveReleaseEditions(userId, result.rows, { previousTarget: target.key }, tx);
+      const { cursor, failures, skipped } = result;
+      await tx.insert(releaseBackfillJobs).values({ userId, until: window.until, target: target.key, cursor, failures, skipped })
+        .onConflictDoUpdate({ target: [releaseBackfillJobs.userId, releaseBackfillJobs.until, releaseBackfillJobs.target], set: { cursor, failures, skipped } });
+    }
+    // A follow added mid-request rewinds on the next read, even when it was once scanned in this window.
+    const newTarget = current.targets.some(t => !initialKeys.has(t.key));
+    const nextWindow = selectPreviousWindow(stateUpdate, current.targets, cutoff).window;
+    const advanced = current.targets.some(({ key }) => {
+      const progress = changed.get(key);
+      if (!progress) return false;
+      const before = saved.get(key)?.cursor ?? initialCursor;
+      const after = progress.cursor;
+      return after === null || after.page > before.page || (after.page === before.page && after.entry > before.entry);
+    });
+    const continueWindow = pending && !newTarget && current.targets.length === targets.length && budgetExhausted && !providerFailed && advanced
+      && nextWindow.since === window.since && nextWindow.until === window.until;
+    return c.json({ ...window, added, partial: pending || newTarget || skippedSources > 0, skippedSources, continueWindow, next: nextWindow,
+      ...(current.unlinked ? { unlinked: current.unlinked } : {}) });
+  });
+});
+
 /* ── GET /library/releases ──────────────────── */
 library.get("/library/releases", async (c) => {
   const userId = c.var.userId;
   const user = c.var.user;
   const max = releasesQueryLimit(user.subscriptionStatus || "free");
   // Honor the user's sync window (Settings › Library › Sync Window), capped by plan.
-  const cutoffStr = cutoffString(clampMonths(c.req.query("months"), maxMonthsBack(user.subscriptionStatus || "free")));
-  const result = await db.select().from(releases)
+  const cutoffStr = releaseFeedCutoff(c.req.query("months"), user.subscriptionStatus || "free");
+  const before = c.req.query("cursor") ?? c.req.query("before");
+  // IDs are opaque PostgreSQL text; old rows are not guaranteed to have UUID IDs.
+  const key = before?.match(/^(\d{4}-\d{2}-\d{2}):([^\0]+)$/u);
+  if (before !== undefined && (!key || !exactReleaseDate(key[1]))) return c.json({ error: "Invalid release page cursor." }, 400);
+  const { targets } = await previousTargets(userId);
+  const membership = previousMembership(targets);
+  const artistTargets = targets.filter(t => t.kind === "artist").map(t => t.key);
+  // Keep the legacy singular display/action ID without limiting ownership to one follow.
+  const artistId = !artistTargets.length ? releases.artistId : sql<string | null>`COALESCE(${releases.artistId},
+    (SELECT m.target::jsonb->>1 FROM ${releaseBackfillMembership} m WHERE m.release_id = ${releases.id}
+      AND m.target = ANY(${sql.param(artistTargets)}::text[]) ORDER BY m.target LIMIT 1))`;
+  const eligible = and(eq(releases.userId, userId), eq(releases.dismissed, false),
+    sql`${releases.releaseDate} <= ${new Date().toISOString().slice(0, 10)}`,
+    sql`CASE WHEN ${releases.releaseDate} ~ '^[1-9][0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+      THEN right(${releases.releaseDate}, 2)::int <= extract(day from (make_date(left(${releases.releaseDate}, 4)::int, substring(${releases.releaseDate}, 6, 2)::int, 1) + interval '1 month - 1 day'))
+      ELSE false END`,
+    // Old Discogs scans sometimes stored a bare year as January 1.
+    sql`(${releases.source} IS DISTINCT FROM 'discogs' OR right(${releases.releaseDate}, 6) <> '-01-01' OR ${releases.deepLinks}->>'_discogs_exact_date' = ${releases.releaseDate})`);
+  const order = [desc(releases.releaseDate), desc(releases.id)];
+  const recent = and(eq(releases.backfillOnly, false), isNotNull(releases.artistId), gte(releases.releaseDate, cutoffStr));
+  // Pagination must not lift finite plans' total cap on ordinary recent releases.
+  const ordinary = Number.isFinite(getPlan(user.subscriptionStatus || "free").maxReleasesShown)
+    ? inArray(releases.id, db.select({ id: releases.id }).from(releases).where(and(eligible, recent)).orderBy(...order).limit(max))
+    : recent;
+  const result = await db.select({ ...getTableColumns(releases), artistId }).from(releases)
     .where(and(
-      eq(releases.userId, userId),
-      eq(releases.dismissed, false),
-      isNotNull(releases.artistId),
-      gte(releases.releaseDate, cutoffStr),
-      sql`${releases.releaseDate} <= ${new Date().toISOString().slice(0, 10)}`,
-      sql`CASE WHEN ${releases.releaseDate} ~ '^[1-9][0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
-        THEN right(${releases.releaseDate}, 2)::int <= extract(day from (make_date(left(${releases.releaseDate}, 4)::int, substring(${releases.releaseDate}, 6, 2)::int, 1) + interval '1 month - 1 day'))
-        ELSE false END`,
-      // Old Discogs scans sometimes stored a bare year as January 1.
-      sql`(${releases.source} IS DISTINCT FROM 'discogs' OR right(${releases.releaseDate}, 6) <> '-01-01' OR ${releases.deepLinks}->>'_discogs_exact_date' = ${releases.releaseDate})`
+      eligible,
+      or(ordinary, membership),
+      key ? or(lt(releases.releaseDate, key[1]), and(eq(releases.releaseDate, key[1]), lt(releases.id, key[2]))) : undefined,
     ))
-    .orderBy(desc(releases.releaseDate))
-    .limit(max);
-  return c.json({ releases: result });
+    .orderBy(...order)
+    .limit(max + 1);
+  const page = result.slice(0, max);
+  const last = page.at(-1);
+  return c.json({ releases: page, nextCursor: result.length > max && last ? `${last.releaseDate}:${last.id}` : null });
 });
 
 /* ── Purchase list ──────────────────────────── */
@@ -1180,7 +1462,7 @@ library.post("/library/releases/artwork", async (c) => {
   const userId = c.var.userId;
   const missing = await db.select({ id: releases.id, deepLinks: releases.deepLinks, source: releases.source, coverUrl: releases.coverUrl })
     .from(releases)
-    .where(and(eq(releases.userId, userId), eq(releases.dismissed, false)));
+    .where(and(eq(releases.userId, userId), eq(releases.dismissed, false), eq(releases.backfillOnly, false)));
   const noArt = missing.filter(r => !r.coverUrl);
 
   // Run in background — respond immediately
@@ -1511,6 +1793,7 @@ library.patch("/library/labels/:id", async (c) => {
   const { discogs, bandcamp, musicbrainz } = parsed.data.matchedLinks;
   const owned = ownedLabel(c.var.userId, c.req.param("id"));
   const found = await db.transaction(async (tx) => {
+    await historyMutationLock(tx, c.var.userId);
     const [label] = await tx.select().from(libraryLabels).where(owned).limit(1).for("update");
     if (!label) return false;
     const prior = label.matchedLinks || {};
@@ -1535,12 +1818,14 @@ library.patch("/library/labels/:id", async (c) => {
         : provider === 'bandcamp' ? links.bandcampArtistId ?? null
         : discogsLabelLinkId(links.discogs || '') ?? null;
       const retain = provider && provider === label.matchedProvider && prior[provider] === links[provider];
-      await tx.update(libraryLabels).set({
+      const fields = {
         matchedLinks: links, matchStatus: provider ? 'matched' : 'unmatched',
         matchedProvider: provider, matchedProviderId: providerId,
         matchedName: retain ? label.matchedName : null,
         matchedArtwork: retain ? label.matchedArtwork : null,
-      }).where(owned);
+      };
+      await tx.update(libraryLabels).set(fields).where(owned);
+      await forgetHistoryTargets(tx, c.var.userId, retiredTargets("label", label, { ...label, ...fields }));
     }
     return true;
   });
@@ -1553,7 +1838,11 @@ const deleteLabelSchema = z.object({ ids: z.array(z.string()).min(1).max(500) })
 library.delete("/library/labels", zValidator("json", deleteLabelSchema), async (c) => {
   const userId = c.var.userId;
   const { ids } = c.req.valid("json");
-  await db.delete(libraryLabels).where(and(eq(libraryLabels.userId, userId), inArray(libraryLabels.id, ids)));
+  await db.transaction(async tx => {
+    await historyMutationLock(tx, userId);
+    const removed = await tx.delete(libraryLabels).where(and(eq(libraryLabels.userId, userId), inArray(libraryLabels.id, ids))).returning();
+    await forgetHistoryTargets(tx, userId, removed.flatMap(row => followPreviousTargets("label", row).map(t => t.key)));
+  });
   return c.json({ ok: true });
 });
 
@@ -1623,11 +1912,12 @@ library.get("/library/labels/:id/releases", async (c) => {
   const discogs = labelDiscogsId(label);
   const namesakes = mbid || discogs ? [] : await db.select({ id: libraryLabels.id }).from(libraryLabels)
     .where(and(eq(libraryLabels.userId, userId), eq(libraryLabels.name, label.name))).limit(2);
-  const membership = or(mbid ? sql`${mbid} = ANY(string_to_array(${releases.deepLinks}->>'_label_mbids', ','))` : undefined,
+  const normalMembership = or(mbid ? sql`${mbid} = ANY(string_to_array(${releases.deepLinks}->>'_label_mbids', ','))` : undefined,
     discogs ? sql`${String(discogs)} = ANY(string_to_array(${releases.deepLinks}->>'_label_discogs_ids', ','))` : undefined,
     namesakes.length === 1 ? and(eq(releases.label, label.name), sql`(${releases.deepLinks}->>'_label_mbids') IS NULL AND (${releases.deepLinks}->>'_label_discogs_ids') IS NULL`) : sql`false`);
   const rows = await db.select().from(releases)
-    .where(and(eq(releases.userId, userId), membership, eq(releases.dismissed, false)))
+    .where(and(eq(releases.userId, userId), eq(releases.dismissed, false), or(
+      and(eq(releases.backfillOnly, false), normalMembership), previousMembership(followPreviousTargets("label", label)))))
     .orderBy(desc(releases.releaseDate))
     .limit(200);
   return c.json({ releases: dedupeReleaseRows(rows, label.name), label: { ...label, syncIssue: labelSyncIssue(label) } });

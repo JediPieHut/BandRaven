@@ -151,10 +151,25 @@ window.API = {
     }).then(function(r) { return r.json(); });
   },
   /* ── releases ───────────────────────────────── */
-  getReleases: function() {
-    var mb = (window.BR.state._settings && window.BR.state._settings.monthsBack) || 3;
-    return fetch("/library/releases?limit=200&months=" + mb, { credentials: "same-origin" })
+  getReleases: function(cursor, months = window.BR.state._settings?.monthsBack || 3) {
+    var query = new URLSearchParams({ limit: 200, months: months });
+    if (cursor) query.set('cursor', cursor);
+    return fetch("/library/releases?" + query, { credentials: "same-origin" })
       .then(function(r) { return r.json(); });
+  },
+  getPreviousReleaseWindow: function(months) {
+    return fetch("/library/releases/previous?" + new URLSearchParams({ months: months }), { credentials: "same-origin" })
+      .then(function(r) { if (!r.ok) throw new Error('Previous release dates unavailable'); return r.json(); });
+  },
+  loadPreviousReleaseWindow: function(range, months) {
+    return fetch("/library/releases/previous?" + new URLSearchParams({ months: months }), {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ since: range.since, until: range.until })
+    }).then(async function(r) {
+      var result = await r.json();
+      if (r.ok) return result;
+      throw Object.assign(new Error('Previous releases unavailable'), { status: r.status, next: result?.next });
+    });
   },
   startReleaseSync: function() {
     return fetch("/library/releases/sync", { method: "POST", credentials: "same-origin" })

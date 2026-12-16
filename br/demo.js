@@ -30,6 +30,7 @@
     [1, '#152936', '#7fe1d1', '#326b87', '#e8fcbd'], [2, '#262522', '#efd574', '#8d7141', '#fff1be'],
     [3, '#212940', '#b6baff', '#425acb', '#ede4ff'], [4, '#262f23', '#c4e888', '#54694a', '#f1f5d0'],
     [0, '#392039', '#efbad1', '#8f4e62', '#fff0d6'], [2, '#372225', '#ff9273', '#805a9b', '#fdf0dc'],
+    [3, '#202d2a', '#b9c9ae', '#4b706a', '#eeeed9'],
   ];
   function sleeve(index, imprint) {
     const [motif, bg, ink, mid, light] = sleeves[index];
@@ -77,6 +78,7 @@
     ['SY-008', 4, 2, 'Split Feeder', 'Single', 79, [['Split Feeder', '6:03']]],
     ['QR-014', 5, 1, 'Antenna Garden', 'Album', 114, [['Antenna Garden', '7:14'], ['Thread Count', '5:40']]],
     ['FM-034', 0, 0, 'Blackwater Index', 'EP', 198, [['Blackwater Index', '6:01'], ['Outflow', '7:03']]],
+    ['QR-012', 1, 1, 'Trace Memory', 'EP', 141, [['Trace Memory', '6:32'], ['Spare Channel', '5:44']]],
   ];
   function daysAgo(days) {
     const day = new Date();
@@ -122,6 +124,10 @@
             item && (item.kind === 'artist' || item.kind === 'label') && restored[item.kind + 's'].includes(item.id) &&
             typeof item.starred === 'boolean' && Array.isArray(item.tags) && item.tags.length <= 20 &&
             item.tags.every(tag => typeof tag === 'string' && tag.length > 0 && tag.length <= 40));
+          if (typeof parsed.previousSince === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.previousSince) &&
+              Number.isFinite(Date.parse(parsed.previousSince)) && new Date(parsed.previousSince).toISOString().slice(0, 10) === parsed.previousSince) {
+            restored.previousSince = parsed.previousSince;
+          }
           return restored;
         }
       } catch (_) { /* Invalid demo data: use seeds and repair on the next write. */ }
@@ -197,10 +203,7 @@
     return { releases: releases.filter((r) => !state.dismissed.includes(r.id) && predicate(r))
       .sort((a, b) => b.releaseDate.localeCompare(a.releaseDate)).map(releaseRow) };
   }
-  function monthsCutoff() {
-    const requested = Number.parseInt(window.BR?.state?._settings?.monthsBack, 10);
-    const months = requested > 0 ? Math.min(requested, 120) : 3;
-    const cutoff = new Date();
+  function monthsBefore(cutoff, months) {
     // Clamp month-end dates rather than spilling into the following month.
     const day = cutoff.getUTCDate();
     cutoff.setUTCDate(1);
@@ -208,6 +211,20 @@
     const monthEnd = new Date(Date.UTC(cutoff.getUTCFullYear(), cutoff.getUTCMonth() + 1, 0)).getUTCDate();
     cutoff.setUTCDate(Math.min(day, monthEnd));
     return cutoff.toISOString().slice(0, 10);
+  }
+  function monthsCutoff() {
+    const requested = Number.parseInt(window.BR?.state?._settings?.monthsBack, 10);
+    return monthsBefore(new Date(), requested > 0 ? Math.min(requested, 120) : 3);
+  }
+  function feedCutoff() {
+    const current = monthsCutoff();
+    return state.previousSince && state.previousSince < current ? state.previousSince : current;
+  }
+  function previousWindow() {
+    const boundary = new Date(feedCutoff());
+    const since = monthsBefore(new Date(boundary), 3);
+    boundary.setUTCDate(boundary.getUTCDate() - 1);
+    return { since, until: boundary.toISOString().slice(0, 10) };
   }
   function syncArtist(id) {
     if (!state.artists.includes(id)) return { error: 'Not found' };
@@ -284,8 +301,19 @@
       return { ok: true };
     },
     getReleases() {
-      const cutoff = monthsCutoff();
+      const cutoff = feedCutoff();
       return listing((r) => artistVisible(r) && r.releaseDate >= cutoff);
+    },
+    getPreviousReleaseWindow: previousWindow,
+    loadPreviousReleaseWindow(requested) {
+      const range = previousWindow();
+      if (requested.since !== range.since || requested.until !== range.until) {
+        throw Object.assign(new Error('The previous release dates changed'), { status: 409, next: range });
+      }
+      state.previousSince = range.since;
+      persist();
+      const added = listing(r => artistVisible(r) && r.releaseDate >= range.since && r.releaseDate <= range.until).releases.length;
+      return { ...range, added, partial: false, next: previousWindow() };
     },
     // The real client returns all followed artists here; artist.js filters by ID.
     getArtistReleases: () => listing(artistVisible),

@@ -462,12 +462,16 @@ app.post("/admin/users/:id/wipe-library", async (c) => {
   if (String(c.var.user.id) === userId) return c.json({ error: "Refusing to wipe your own library from admin" }, 400);
   await clearGigs(userId);
   const { db } = await import("./db/index.js");
-  const { releases, watchlistArtists, libraryLabels, purchaseItems } = await import("./db/schema.js");
+  const { releases, watchlistArtists, libraryLabels, purchaseItems, releaseBackfill } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
-  await db.delete(purchaseItems).where(eq(purchaseItems.userId, userId));
-  await db.delete(releases).where(eq(releases.userId, userId));
-  await db.delete(watchlistArtists).where(eq(watchlistArtists.userId, userId));
-  await db.delete(libraryLabels).where(eq(libraryLabels.userId, userId));
+  await db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`release-previous:${userId}`}))`);
+    await tx.delete(releaseBackfill).where(eq(releaseBackfill.userId, userId));
+    await tx.delete(purchaseItems).where(eq(purchaseItems.userId, userId));
+    await tx.delete(releases).where(eq(releases.userId, userId));
+    await tx.delete(watchlistArtists).where(eq(watchlistArtists.userId, userId));
+    await tx.delete(libraryLabels).where(eq(libraryLabels.userId, userId));
+  });
   await wipePrivateSignals(userId);
   return c.json({ ok: true });
 });
@@ -549,9 +553,11 @@ app.delete("/me/data", sessionMiddleware, async (c) => {
   const userId = c.var.userId;
   await clearGigs(userId);
   const { db } = await import("./db/index.js");
-  const { releases, watchlistArtists, libraryLabels, purchaseItems } = await import("./db/schema.js");
+  const { releases, watchlistArtists, libraryLabels, purchaseItems, releaseBackfill } = await import("./db/schema.js");
   const { eq } = await import("drizzle-orm");
   await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`release-previous:${userId}`}))`);
+    await tx.delete(releaseBackfill).where(eq(releaseBackfill.userId, userId));
     // Social settings own the alias, invites, friendships and listening shares.
     // Friendship and source-artist cascades remove direct and public artist shares.
     await tx.execute(sql`DELETE FROM social_settings WHERE user_id=${userId}`);
@@ -1061,20 +1067,16 @@ app.post("/me/apple/playlists/weekly-sync", sessionMiddleware, async (c) => {
   const tokens = await getAppleTokensForUser(userId);
   if (!tokens) return c.json({ error: "Apple Music not connected" }, 403);
 
-  const { db } = await import("./db/index.js");
-  const { releases } = await import("./db/schema.js");
-  const { eq, and, gte, isNotNull } = await import("drizzle-orm");
+  const { weeklyAppleReleases } = await import("./db/releaseQueries.js");
 
-  // Find releases from the current week (Monday → now)
+  // Find releases newly synced this week (Monday → now), regardless of edition date.
   const now = new Date();
   const monday = new Date(now);
   monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
   monday.setHours(0, 0, 0, 0);
   const weekStr = monday.toISOString().slice(0, 10);
 
-  const weekReleases = await db.select({ id: releases.id, title: releases.title, artistName: releases.artistName, deepLinks: releases.deepLinks, amEmbedUrl: releases.amEmbedUrl })
-    .from(releases)
-    .where(and(eq(releases.userId, userId), gte(releases.createdAt, monday), isNotNull(releases.amEmbedUrl)));
+  const weekReleases = await weeklyAppleReleases(userId, monday);
 
   if (!weekReleases.length) {
     return c.json({ ok: true, added: 0, message: "No Apple Music releases found this week" });

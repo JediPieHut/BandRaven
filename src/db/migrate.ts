@@ -171,6 +171,27 @@ export async function migrate() {
       );
       CREATE INDEX IF NOT EXISTS idx_releases_user ON releases(user_id);
       CREATE INDEX IF NOT EXISTS idx_releases_artist ON releases(artist_id);
+      CREATE INDEX IF NOT EXISTS idx_releases_user_feed ON releases(user_id, release_date, id);
+      ALTER TABLE releases ADD COLUMN IF NOT EXISTS backfill_only BOOLEAN NOT NULL DEFAULT false;
+      CREATE TABLE IF NOT EXISTS release_backfill (
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        anchor TEXT NOT NULL, until_day TEXT NOT NULL, targets TEXT[] NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS release_backfill_jobs (
+        user_id TEXT NOT NULL REFERENCES release_backfill(user_id) ON DELETE CASCADE,
+        until_day TEXT NOT NULL, target TEXT NOT NULL, cursor JSONB,
+        PRIMARY KEY (user_id, until_day, target)
+      );
+      CREATE TABLE IF NOT EXISTS release_backfill_membership (
+        release_id TEXT NOT NULL REFERENCES releases(id) ON DELETE CASCADE,
+        target TEXT NOT NULL, PRIMARY KEY (release_id, target)
+      );
+      ALTER TABLE release_backfill ADD COLUMN IF NOT EXISTS bridge_before TEXT;
+      ALTER TABLE release_backfill ADD COLUMN IF NOT EXISTS bridge_starts JSONB NOT NULL DEFAULT '{}';
+      ALTER TABLE release_backfill ADD COLUMN IF NOT EXISTS resume_older BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE release_backfill_jobs ADD COLUMN IF NOT EXISTS failures INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE release_backfill_jobs ADD COLUMN IF NOT EXISTS skipped BOOLEAN NOT NULL DEFAULT false;
+      CREATE INDEX IF NOT EXISTS idx_release_backfill_target ON release_backfill_membership(target);
 
       CREATE TABLE IF NOT EXISTS purchase_items (
         id TEXT PRIMARY KEY,
